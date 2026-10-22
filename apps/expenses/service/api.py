@@ -6,6 +6,15 @@ from fastapi import APIRouter, Depends, Path, Query
 
 from server.sdk import AppContext, AppError, get_app_context
 
+from .accounts import (
+    create_account,
+    delete_account,
+    edit_account,
+    find_account,
+    restore_account,
+    set_balance,
+    to_account_out,
+)
 from .budgets import active_limits, check_limits, versions, write_limits
 from .categories import (
     OTHER,
@@ -19,9 +28,15 @@ from .categories import (
     update_category,
     user_categories,
 )
-from .ledger import month_budgets, month_range, previous_month, totals
+from .ledger import assets_out, month_budgets, month_range, previous_month, totals
 from .models import (
     MONTH_PATTERN,
+    AccountDeleted,
+    AccountEdit,
+    AccountIn,
+    AccountOut,
+    AssetsOut,
+    BalanceIn,
     BudgetIn,
     CategoryDeleted,
     CategoryIn,
@@ -44,6 +59,14 @@ ExpenseId = Annotated[str, Path(pattern=r"^[0-9a-f]{24}$")]
 MONTH_CAP = 500
 MonthQuery = Annotated[str, Query(pattern=MONTH_PATTERN)]
 CurrencyPath = Annotated[str, Path(pattern=r"^[A-Z]{3}$")]
+AccountId = Annotated[str, Path(pattern=r"^[0-9a-f]{24}$")]
+CurrencyQuery = Annotated[str | None, Query(pattern=r"^[A-Z]{3}$")]
+
+
+def _check_today(today: date | None) -> None:
+    # The device's calendar day. A day further than one from the server's UTC date is a wrong clock, not a time zone.
+    if today is not None and abs((today - datetime.now(UTC).date()).days) > 1:
+        raise AppError("expenses_bad_day", status_code=422)
 
 
 @router.get("/categories", response_model=list[CategoryOut])
@@ -76,10 +99,7 @@ async def undo_remove_category(key: CategoryPath, body: CategoryDeleted, ctx: Ap
 
 @router.get("/expenses", response_model=ExpenseMonth)
 async def read_month(month: MonthQuery, ctx: AppContext = Ctx, today: date | None = None) -> ExpenseMonth:
-    # The device's calendar day; it makes the current month's per-day and pace numbers. A day further than
-    # one from the server's UTC date is a wrong clock, not a time zone.
-    if today is not None and abs((today - datetime.now(UTC).date()).days) > 1:
-        raise AppError("expenses_bad_day", status_code=422)
+    _check_today(today)
     start, end = month_range(month)
     rows = (
         await ctx.repo(Expense)
@@ -159,3 +179,37 @@ async def restore_expense(expense_id: ExpenseId, body: ExpenseIn, ctx: AppContex
     if expense is None:
         raise AppError("expenses_not_found", status_code=404)
     return to_out(expense)
+
+
+@router.get("/assets", response_model=AssetsOut)
+async def read_assets(ctx: AppContext = Ctx, currency: CurrencyQuery = None, today: date | None = None) -> AssetsOut:
+    # `today` dates the last point; without one the server's UTC date stands in.
+    _check_today(today)
+    return await assets_out(ctx, currency, today or datetime.now(UTC).date())
+
+
+@router.post("/accounts", response_model=AccountOut, status_code=201)
+async def add_account(body: AccountIn, ctx: AppContext = Ctx) -> AccountOut:
+    return to_account_out(await create_account(ctx, body))
+
+
+@router.put("/accounts/{account_id}", response_model=AccountOut)
+async def put_account(account_id: AccountId, body: AccountEdit, ctx: AppContext = Ctx) -> AccountOut:
+    return to_account_out(await edit_account(ctx, account_id, body))
+
+
+@router.put("/accounts/{account_id}/balance", response_model=AccountOut)
+async def put_balance(account_id: AccountId, body: BalanceIn, ctx: AppContext = Ctx) -> AccountOut:
+    row = await find_account(ctx, account_id)
+    return to_account_out(await set_balance(ctx, row, body.balance, body.as_of))
+
+
+@router.delete("/accounts/{account_id}", response_model=AccountDeleted)
+async def remove_account(account_id: AccountId, ctx: AppContext = Ctx) -> AccountDeleted:
+    # The account and its whole history: the only body /restore takes (spec §3).
+    return await delete_account(ctx, account_id)
+
+
+@router.post("/accounts/{account_id}/restore", response_model=AccountOut)
+async def undo_remove_account(account_id: AccountId, body: AccountDeleted, ctx: AppContext = Ctx) -> AccountOut:
+    return to_account_out(await restore_account(ctx, account_id, body))

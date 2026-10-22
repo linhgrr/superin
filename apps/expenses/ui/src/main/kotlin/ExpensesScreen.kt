@@ -12,7 +12,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.*
@@ -24,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -35,6 +39,12 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.superin.apps.expenses.generated.AccountDeleted
+import com.superin.apps.expenses.generated.AccountEdit
+import com.superin.apps.expenses.generated.AccountIn
+import com.superin.apps.expenses.generated.AccountOut
+import com.superin.apps.expenses.generated.AssetsOut
+import com.superin.apps.expenses.generated.BalanceIn
 import com.superin.apps.expenses.generated.BudgetIn
 import com.superin.apps.expenses.generated.BudgetPace
 import com.superin.apps.expenses.generated.BudgetRow
@@ -50,6 +60,7 @@ import com.superin.apps.expenses.generated.ExpenseUpdate
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.ui.AccessoryButton
 import com.superin.platform.sdk.ui.CapsuleChip
+import com.superin.platform.sdk.ui.CapsuleSegmentedControl
 import com.superin.platform.sdk.ui.IllustratedState
 import com.superin.platform.sdk.ui.InsetGroup
 import com.superin.platform.sdk.ui.InsetSeparator
@@ -57,13 +68,14 @@ import com.superin.platform.sdk.ui.LargeTitle
 import com.superin.platform.sdk.ui.MascotPose
 import com.superin.platform.sdk.ui.MonthSwitcher
 import com.superin.platform.sdk.ui.RaisedCard
-import com.superin.platform.sdk.ui.ScreenContent
 import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.SectionHeader
 import com.superin.platform.sdk.ui.SettingsRow
+import com.superin.platform.sdk.ui.SuperinErrorRetry
 import com.superin.platform.sdk.ui.SuperinMessageSnackbar
 import com.superin.platform.sdk.ui.SuperinRefreshBox
 import com.superin.platform.sdk.ui.SuperinScaffold
+import com.superin.platform.sdk.ui.SuperinSkeleton
 import com.superin.platform.sdk.ui.insetGroupItem
 import com.superin.platform.sdk.ui.isRefreshing
 import com.superin.platform.sdk.ui.theme.AnimatedRow
@@ -73,6 +85,7 @@ import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import com.superin.platform.sdk.ui.theme.rowMotion
 import com.superin.platform.sdk.ui.theme.semanticsOnlyWhen
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import java.math.BigDecimal
 import java.time.LocalDate
@@ -84,6 +97,18 @@ import java.util.Locale
 /** The editor's target while adding: a stored id is a Mongo ObjectId, never empty (NotesScreen's NEW_NOTE). */
 private const val NEW_EXPENSE = ""
 
+/** The account sheet's target while adding, as [NEW_EXPENSE]. */
+private const val NEW_ACCOUNT = ""
+
+/** The two views under the large title (spec §4.1), in the switch's order. */
+internal enum class ExpensesView { Spending, Assets }
+
+/** The switch's place in the list, under the large title. */
+private const val SWITCH_INDEX = 1
+
+/** A failed first load's share of the viewport under the title and the switch, in either view. */
+internal const val FIRST_LOAD_ERROR_HEIGHT = 0.6f
+
 /** A row's category tile: AppTile's 40dp list size. */
 private val CategoryTileSize = 40.dp
 
@@ -91,16 +116,24 @@ private val CategoryTileSize = 40.dp
 private val RowTextIndent = Spacing.base + CategoryTileSize + Spacing.md
 
 /**
- * Integration half: collects the ViewModel and hands its methods on, so [ExpensesScreen] stays a
+ * Integration half: collects both ViewModels and hands their methods on, so [ExpensesScreen] stays a
  * pure function of state.
  *
  * @param editExpenseId and [editMonth] come from Expenses' chat card: open that month, then that
  *   expense's editor once it is loaded.
  * @param openBudget comes from the budget chat card: a currency whose budget editor opens once
  *   the month is loaded.
+ * @param openAssets comes from a link or the net-worth card: the Assets view, perhaps an account's sheet.
  */
 @Composable
-fun ExpensesRoute(vm: ExpensesViewModel, editExpenseId: String?, editMonth: YearMonth?, openBudget: String?) {
+fun ExpensesRoute(
+    vm: ExpensesViewModel,
+    assetsVm: AssetsViewModel,
+    editExpenseId: String?,
+    editMonth: YearMonth?,
+    openBudget: String?,
+    openAssets: AssetsTarget? = null,
+) {
     // A card's Edit lands here with the expense's month; jump there once per arrival. Spent in the
     // effect and saved, so recreating the Activity does not snap the user back to it.
     var pendingMonth by rememberSaveable(editMonth) { mutableStateOf(editMonth?.toString()) }
@@ -111,6 +144,8 @@ fun ExpensesRoute(vm: ExpensesViewModel, editExpenseId: String?, editMonth: Year
     }
     var pendingEdit by rememberSaveable(editExpenseId) { mutableStateOf(editExpenseId) }
     var pendingBudget by rememberSaveable(openBudget) { mutableStateOf(openBudget) }
+    // The same for the Assets view: spent once, so a rotation leaves the user where they went.
+    var pendingAssets by rememberSaveable(openAssets) { mutableStateOf(openAssets) }
     ExpensesScreen(
         state = vm.state.collectAsStateWithLifecycle().value,
         today = LocalDate.now(),
@@ -133,6 +168,17 @@ fun ExpensesRoute(vm: ExpensesViewModel, editExpenseId: String?, editMonth: Year
         onOpenBudgetConsumed = { pendingBudget = null },
         onSaveBudget = vm::saveBudget,
         onTurnOffBudget = vm::turnOffBudget,
+        assets = assetsVm.state.collectAsStateWithLifecycle().value,
+        openAssets = pendingAssets,
+        onOpenAssetsConsumed = { pendingAssets = null },
+        onOpenAssets = assetsVm::open,
+        onRefreshAssets = assetsVm::refresh,
+        onSelectAssetsCurrency = assetsVm::selectCurrency,
+        onCreateAccount = assetsVm::createAccount,
+        onSaveAccount = assetsVm::saveAccount,
+        onDeleteAccount = assetsVm::deleteAccount,
+        onRestoreAccount = assetsVm::restoreAccount,
+        onAssetsErrorShown = assetsVm::errorShown,
     )
 }
 
@@ -151,10 +197,17 @@ fun ExpensesRoute(vm: ExpensesViewModel, editExpenseId: String?, editMonth: Year
  * @param onSaveBudget sets every category's limit from the given month onward.
  * @param onTurnOffBudget turns the budget off from the given month onward and hands back the limits DELETE
  *   returned, which Undo sends back to [onSaveBudget] for that same month.
+ * @param assets the Assets view's state, from its own ViewModel.
+ * @param openAssets the Assets view to show, and maybe an account to open once it is loaded; the
+ *   Screen calls [onOpenAssetsConsumed] when it has taken it.
+ * @param onOpenAssets the Assets view came on screen; the String is the currency its first open asks for.
+ * @param onSaveAccount sends what changed: the details, the balance, or both (null when unchanged). The
+ *   first callback runs once the details are stored, the second once the whole save is.
+ * @param onDeleteAccount hands back what DELETE returned, which is what Undo sends to [onRestoreAccount].
  */
 @Composable
 fun ExpensesScreen(
-    // The whole ScreenState: ScreenContent below is the one place that matches on it.
+    // The whole ScreenState: the Spending view's items below match on it, under the title and the switch.
     state: ScreenState<ExpensesContent>,
     today: LocalDate,
     editExpenseId: String?,
@@ -176,6 +229,23 @@ fun ExpensesScreen(
     onOpenBudgetConsumed: () -> Unit,
     onSaveBudget: (String, Map<String, String>, YearMonth, () -> Unit) -> Unit,
     onTurnOffBudget: (String, YearMonth, (BudgetIn) -> Unit) -> Unit,
+    assets: ScreenState<AssetsOut>,
+    openAssets: AssetsTarget?,
+    onOpenAssetsConsumed: () -> Unit,
+    onOpenAssets: (String?) -> Unit,
+    onRefreshAssets: () -> Unit,
+    onSelectAssetsCurrency: (String) -> Unit,
+    onCreateAccount: (AccountIn, () -> Unit) -> Unit,
+    onSaveAccount: (
+        id: String,
+        edit: AccountEdit?,
+        balance: BalanceIn?,
+        onDetailsSaved: () -> Unit,
+        onSuccess: () -> Unit,
+    ) -> Unit,
+    onDeleteAccount: (String, (AccountDeleted) -> Unit) -> Unit,
+    onRestoreAccount: (AccountDeleted) -> Unit,
+    onAssetsErrorShown: () -> Unit,
 ) {
     val locale = LocalConfiguration.current.locales[0]
     val data = state as? ScreenState.Data
@@ -198,6 +268,19 @@ fun ExpensesScreen(
     var budgetSeed by rememberSaveable { mutableStateOf<BudgetDraft?>(null) }
     var budgetDraft by rememberSaveable { mutableStateOf<BudgetDraft?>(null) }
     var budgetAttempted by rememberSaveable(budgetFor) { mutableStateOf(false) }
+    // Which view shows (spec §4.1): Spending unless a card or a link asks for Assets. Saved across a rotation.
+    var view by rememberSaveable { mutableStateOf(ExpensesView.Spending) }
+    val assetsData = assets as? ScreenState.Data
+    val assetsLoaded = assetsData?.value
+    // The account sheet: which account (NEW_ACCOUNT while adding), what it opened with, what has been typed,
+    // whether it tried a save or a delete, and whether it opens on the balance.
+    var accountFor by rememberSaveable { mutableStateOf<String?>(null) }
+    var accountSeed by rememberSaveable { mutableStateOf<AccountDraft?>(null) }
+    var accountDraft by rememberSaveable { mutableStateOf<AccountDraft?>(null) }
+    var accountAttempted by rememberSaveable(accountFor) { mutableStateOf(false) }
+    var focusBalance by rememberSaveable { mutableStateOf(false) }
+    // A card's or a link's account, held until the Assets view has loaded.
+    var pendingAccount by rememberSaveable { mutableStateOf<String?>(null) }
     val inlineError = (target != null && actionAttempted) ||
         (managing && categoryAttempted) ||
         (budgetFor != null && budgetAttempted)
@@ -239,16 +322,43 @@ fun ExpensesScreen(
         if (budgetAttempted) onErrorShown()
     }
 
+    // And for the account sheet, whose failures are the Assets view's.
+    fun closeAccount() {
+        accountFor = null
+        accountSeed = null
+        accountDraft = null
+        focusBalance = false
+        if (accountAttempted) onAssetsErrorShown()
+    }
+
     fun openBudgetEditor(currency: String) {
         val month = loaded ?: return
         val budget = month.budgets.find { it.currency == currency } ?: return
         // Sheets never stack: the budget editor replaces whichever one is open.
         if (target != null) closeEditor()
         if (managing) closeCategories()
+        if (accountFor != null) closeAccount()
         val start = BudgetDraft.of(budget, month.categories)
         budgetFor = currency
         budgetSeed = start
         budgetDraft = start
+    }
+
+    fun openAccountSheet(account: AccountOut?, kind: String = ASSET) {
+        // Sheets never stack.
+        if (target != null) closeEditor()
+        if (managing) closeCategories()
+        if (budgetFor != null) closeBudget()
+        val start = account?.let { AccountDraft.of(it, today) } ?: AccountDraft.new(
+            kind,
+            newAccountCurrency(assetsLoaded?.currency, loaded?.selectedCurrency, locale),
+            today,
+        )
+        accountFor = account?.id ?: NEW_ACCOUNT
+        accountSeed = start
+        accountDraft = start
+        // A row opens on its balance, the field most often changed (spec §4.3).
+        focusBalance = account != null
     }
 
     LaunchedEffect(editExpenseId, items) {
@@ -256,6 +366,8 @@ fun ExpensesScreen(
         // Sheets never stack: a card's Edit replaces the categories sheet or the budget editor.
         if (managing) closeCategories()
         if (budgetFor != null) closeBudget()
+        if (accountFor != null) closeAccount()
+        view = ExpensesView.Spending
         openEditor(expense)
         onEditConsumed()
     }
@@ -264,6 +376,7 @@ fun ExpensesScreen(
     LaunchedEffect(openBudget, loaded?.budgets) {
         val currency = openBudget?.takeIf { c -> loaded?.budgets?.any { it.currency == c } == true }
             ?: return@LaunchedEffect
+        view = ExpensesView.Spending
         onSelectCurrency(currency)
         openBudgetEditor(currency)
         onOpenBudgetConsumed()
@@ -274,6 +387,54 @@ fun ExpensesScreen(
     // and keeping later errors out of the snackbar.
     val budgetGone = budgetFor != null && loaded != null && loaded.budgets.none { it.currency == budgetFor }
     LaunchedEffect(budgetGone) { if (budgetGone) closeBudget() }
+
+    // A card or a link asks for the Assets view (plan 1 deviation 1): show it, ask for the card's currency on the
+    // view's first open, and hold its account until the view has loaded.
+    LaunchedEffect(openAssets) {
+        val asked = openAssets ?: return@LaunchedEffect
+        // Sheets never stack: arriving on Assets closes whichever Spending sheet is open.
+        if (target != null) closeEditor()
+        if (managing) closeCategories()
+        if (budgetFor != null) closeBudget()
+        view = ExpensesView.Assets
+        onOpenAssets(asked.currency)
+        pendingAccount = asked.account
+        onOpenAssetsConsumed()
+    }
+    // The Assets view loads when it shows: a tap on the switch, or a view restored after process death. The first
+    // open asks for the Spending view's currency (spec §4.2); a card's, asked above, went first.
+    // The key, not the live state: a card's effect may have changed the view before this one first runs.
+    val shownView = view
+    LaunchedEffect(shownView) {
+        if (shownView == ExpensesView.Assets) onOpenAssets(loaded?.selectedCurrency)
+    }
+    // Spent once the view has loaded, found or not: an account gone since the link was made is ignored (spec §4.5).
+    LaunchedEffect(pendingAccount, assetsLoaded?.accounts) {
+        val id = pendingAccount ?: return@LaunchedEffect
+        val accounts = assetsLoaded?.accounts ?: return@LaunchedEffect
+        pendingAccount = null
+        accounts.find { it.id == id }?.let { openAccountSheet(it) }
+    }
+    // A reload can drop the open account (deleted elsewhere, or the view moved to another currency): the sheet
+    // closes, as the budget editor does.
+    val openAccountId = accountFor?.takeIf { it != NEW_ACCOUNT }
+    val accountGone = openAccountId != null &&
+        assetsLoaded != null &&
+        assetsLoaded.accounts.none { it.id == openAccountId }
+    LaunchedEffect(accountGone) { if (accountGone) closeAccount() }
+
+    // The one list both views share. A tap on the switch needs it on screen, so the title and the switch stay where
+    // they are; a card or a link can change the view with the list scrolled past them, and the new view then starts
+    // at its top. The first value is the restored one, not a change.
+    val listState = rememberLazyListState()
+    LaunchedEffect(listState) {
+        snapshotFlow { view }.drop(1).collect {
+            if (listState.firstVisibleItemIndex > SWITCH_INDEX) listState.scrollToItem(0)
+        }
+    }
+    // Two currencies are never summed: the list, like the total, is the selected one's. The server sends the month
+    // newest day first, so grouping keeps the days in order.
+    val days = remember(loaded) { loaded?.let(::daysOf).orEmpty() }
 
     // Delete at once, then offer Undo, as RemindersScreen; only on success.
     val snackbar = remember { SnackbarHostState() }
@@ -332,45 +493,103 @@ fun ExpensesScreen(
         }
     }
 
+    // Deleting an account closes its sheet first, as deleting a category does; Undo restores exactly what
+    // DELETE returned, history included.
+    val accountDeletedText = stringResource(R.string.expenses_account_deleted)
+    fun deleteAccount(id: String) {
+        accountAttempted = true
+        onDeleteAccount(id) { removed ->
+            closeAccount()
+            scope.launch {
+                snackbar.currentSnackbarData?.dismiss()
+                val result = snackbar.showSnackbar(accountDeletedText, undoLabel, duration = SnackbarDuration.Long)
+                if (result == SnackbarResult.ActionPerformed) onRestoreAccount(removed)
+            }
+        }
+    }
+
+    fun saveAccount(id: String, open: AccountDraft) {
+        accountAttempted = true
+        val seedNow = accountSeed ?: return
+        if (!open.isValid) return
+        if (id == NEW_ACCOUNT) {
+            onCreateAccount(open.toInput()) { closeAccount() }
+        } else {
+            // Only what changed (spec §4.3). Details that went through on a try whose balance failed become the
+            // seed's, so the retry re-sends only what still differs from what the server holds.
+            onSaveAccount(
+                id,
+                open.toEdit().takeIf { open.detailsChanged(seedNow) },
+                open.toBalance().takeIf { open.balanceChanged(seedNow) },
+                // Only while this account's sheet is still the open one.
+                { if (accountFor == id) accountSeed = accountSeed?.withDetailsOf(open) },
+                { closeAccount() },
+            )
+        }
+    }
+
     // No imePadding: the accessory rides the keyboard by the union rule (spec §2). The scaffold
     // hosts the one snackbar, Undo and errors alike, above the accessory.
     SuperinScaffold(
         snackbarHostState = snackbar,
         accessory = {
-            // Present from the start, enabled once a month stands: a first load in flight has no
-            // month to add to.
-            AccessoryButton(
-                com.superin.platform.sdk.R.drawable.superin_ic_add_circle,
-                label = stringResource(R.string.expenses_add),
-                onClick = { openEditor(null) },
-                enabled = state is ScreenState.Data,
-            )
+            // The accessory follows the view (plan 1 deviation 8): its label cross-fades, and the outgoing one is
+            // not spoken. Present from the start, enabled once its view has loaded.
+            Crossfade(view, animationSpec = Motion.fast(), label = "accessory") { shown ->
+                if (shown == ExpensesView.Spending) {
+                    AccessoryButton(
+                        com.superin.platform.sdk.R.drawable.superin_ic_add_circle,
+                        label = stringResource(R.string.expenses_add),
+                        onClick = { openEditor(null) },
+                        modifier = Modifier.semanticsOnlyWhen(shown == view),
+                        enabled = state is ScreenState.Data,
+                    )
+                } else {
+                    AccessoryButton(
+                        com.superin.platform.sdk.R.drawable.superin_ic_add_circle,
+                        label = stringResource(R.string.expenses_account_add),
+                        onClick = { openAccountSheet(null) },
+                        modifier = Modifier.semanticsOnlyWhen(shown == view),
+                        enabled = assets is ScreenState.Data,
+                    )
+                }
+            }
         },
     ) { padding ->
-        // `modifier` reaches only Loading and Error; Data lays out its own list with contentPadding.
-        ScreenContent(
-            state,
-            onRetry = onRefresh,
-            modifier = Modifier.fillMaxSize().padding(padding),
-            title = stringResource(R.string.expenses_title),
-        ) { content, _ ->
-            SuperinRefreshBox(
-                isRefreshing = state.isRefreshing,
-                onRefresh = onRefresh,
-                topInset = padding.calculateTopPadding(),
-                modifier = Modifier.fillMaxSize(),
-            ) {
-                ExpensesList(
-                    content,
+        // One list for both views, as the Store's All | Installed (spec §4.6): the large title and the switch are fixed
+        // items that never move, and the switch changes only the items under them, which leave and arrive with
+        // rowMotion while the capsule glides. The pull refreshes the view on screen.
+        val spending = view == ExpensesView.Spending
+        ExpensesViews(
+            view = view,
+            onView = { view = it },
+            padding = padding,
+            refreshing = if (spending) state.isRefreshing else assets.isRefreshing,
+            onRefresh = if (spending) onRefresh else onRefreshAssets,
+            listState = listState,
+        ) {
+            if (spending) {
+                spendingItems(
+                    state,
+                    days,
                     today,
                     locale,
-                    padding,
-                    onPreviousMonth,
-                    onNextMonth,
-                    onSelectCurrency,
-                    ::openEditor,
+                    onRetry = onRefresh,
+                    onPreviousMonth = onPreviousMonth,
+                    onNextMonth = onNextMonth,
+                    onSelectCurrency = onSelectCurrency,
+                    onOpen = ::openEditor,
                     onManage = { managing = true },
                     onOpenBudget = ::openBudgetEditor,
+                )
+            } else {
+                assetsItems(
+                    assets,
+                    locale,
+                    onRetry = onRefreshAssets,
+                    onSelectCurrency = onSelectAssetsCurrency,
+                    onOpenAccount = { openAccountSheet(it) },
+                    onAdd = { kind -> openAccountSheet(null, kind) },
                 )
             }
         }
@@ -380,6 +599,13 @@ fun ExpensesScreen(
         snackbar,
         onShown = onErrorShown,
         onRetry = onRefresh.takeIf { data?.reloadFailed == true },
+    )
+    // The Assets view's failures share the one snackbar; one the account sheet tried shows inside the sheet instead.
+    SuperinMessageSnackbar(
+        assetsData?.error.takeUnless { accountFor != null && accountAttempted },
+        snackbar,
+        onShown = onAssetsErrorShown,
+        onRetry = onRefreshAssets.takeIf { assetsData?.reloadFailed == true },
     )
 
     val id = target
@@ -472,19 +698,65 @@ fun ExpensesScreen(
             },
         )
     }
+
+    val accountId = accountFor
+    val accountOpen = accountDraft
+    if (accountId != null && accountOpen != null) {
+        AccountSheet(
+            editing = accountId != NEW_ACCOUNT,
+            draft = accountOpen,
+            onDraft = { accountDraft = it },
+            dirty = accountOpen != accountSeed,
+            // The Assets view's currencies, then the Spending view's: a new account is most likely in one of them.
+            currencies = assetsLoaded?.currencies.orEmpty() + loaded?.currencies.orEmpty(),
+            today = today,
+            focusBalance = focusBalance,
+            // Read off the state: the sheet's scrim hides the snackbar, and a failed save never closes it.
+            error = if (accountAttempted) assetsData?.error else null,
+            onSave = { saveAccount(accountId, accountOpen) },
+            onDelete = { deleteAccount(accountId) }.takeIf { accountId != NEW_ACCOUNT },
+            deleteName = accountSeed?.name.orEmpty(),
+            onDismiss = ::closeAccount,
+        )
+    }
 }
 
 /**
- * The loaded month as one LazyColumn under the floating chrome: the large title, the month
- * capsule, then the empty state, or the summary and the days as inset groups. One list, so the
- * title scrolls away with the rows (spec §2) and every row moves with [rowMotion].
+ * Both views as one LazyColumn under the floating chrome (spec §2, §4.1), as the Store's list: the large title and the
+ * switch are its first two items and never move; [content] adds the view's own items under them. One list, so the
+ * title scrolls away with the rows and every row moves with [rowMotion].
  */
 @Composable
-private fun ExpensesList(
-    content: ExpensesContent,
+internal fun ExpensesViews(
+    view: ExpensesView,
+    onView: (ExpensesView) -> Unit,
+    padding: PaddingValues,
+    refreshing: Boolean,
+    onRefresh: () -> Unit,
+    listState: LazyListState = rememberLazyListState(),
+    content: LazyListScope.() -> Unit,
+) {
+    SuperinRefreshBox(refreshing, onRefresh, padding.calculateTopPadding(), Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = padding) {
+            item(key = "title") { LargeTitle(stringResource(R.string.expenses_title)) }
+            // An item, so it scrolls away with the title (plan 1 deviation 8).
+            item(key = "switch") { ViewSwitch(view, onView) }
+            content()
+        }
+    }
+}
+
+/**
+ * The Spending view under the title and the switch: the first load's skeleton or its retry, else the month capsule,
+ * then the empty state, or the summary and the days as inset groups. Its keys are never the Assets view's, so a switch
+ * is one set of rows leaving and another arriving.
+ */
+private fun LazyListScope.spendingItems(
+    state: ScreenState<ExpensesContent>,
+    days: Map<String, List<ExpenseOut>>,
     today: LocalDate,
     locale: Locale,
-    padding: PaddingValues,
+    onRetry: () -> Unit,
     onPreviousMonth: () -> Unit,
     onNextMonth: () -> Unit,
     onSelectCurrency: (String) -> Unit,
@@ -492,84 +764,113 @@ private fun ExpensesList(
     onManage: () -> Unit,
     onOpenBudget: (String) -> Unit,
 ) {
+    val content = when (state) {
+        ScreenState.Loading -> return item(key = "spending-loading") { SuperinSkeleton(rowMotion()) }
+        is ScreenState.Error -> return item(key = "spending-error") {
+            SuperinErrorRetry(state.message, onRetry, rowMotion().fillParentMaxHeight(FIRST_LOAD_ERROR_HEIGHT))
+        }
+        is ScreenState.Data -> state.value
+    }
     // Empty only with nothing to show at all: a month with a budget, or last month's spending to
     // suggest one from, keeps its summary even before its first expense.
     val empty = content.items.isEmpty() && content.budgets.isEmpty()
-    // Two currencies are never summed: the list, like the total, is the selected one's. The
-    // server sends the month newest day first, so grouping keeps the days in order. Totals
-    // are a key too: they decide whether the month has two currencies.
-    val days = remember(content.items, content.totals, content.selectedCurrency) {
-        content.items
-            .filter { content.currencies.size < 2 || it.currency == content.selectedCurrency }
-            .groupBy { it.spentOn }
+    item(key = "month") {
+        // There on an empty month too: one the user can step back from.
+        MonthSwitcher(
+            content.month,
+            onPreviousMonth,
+            onNextMonth,
+            content.canGoNext,
+            rowMotion().padding(horizontal = Spacing.screenMargin),
+        )
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
-        item(key = "title") { LargeTitle(stringResource(R.string.expenses_title)) }
-        item(key = "month") {
-            // There on an empty month too: one the user can step back from.
-            MonthSwitcher(
-                content.month,
-                onPreviousMonth,
-                onNextMonth,
-                content.canGoNext,
-                rowMotion().padding(horizontal = Spacing.screenMargin),
-            )
-        }
-        if (empty) {
-            item(key = "empty") {
-                // An item, so the pull reaches it through the list and it fades with the rows; centred
-                // in the viewport, as the shell's empty states are. The way into the categories sheet
-                // is the page's foot, inside it: a separate item after a viewport-high one stayed half
-                // under the accessory on a device.
-                Column(rowMotion().fillParentMaxHeight()) {
-                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        IllustratedState(
-                            MascotPose.Rest,
-                            title = stringResource(R.string.expenses_empty_title),
-                            body = stringResource(R.string.expenses_empty_body),
-                        )
-                    }
-                    ManageCategoriesRow(onManage)
-                }
-            }
-        } else {
-            item(key = "summary") {
-                MonthSummary(
-                    content,
-                    locale,
-                    onSelectCurrency,
-                    onOpenBudget,
-                    rowMotion().padding(horizontal = Spacing.screenMargin),
-                )
-            }
-            days.forEach { (day, rows) ->
-                // A day is never an ObjectId or one of the keys above, so it cannot collide.
-                item(key = day) { SectionHeader(dayLabel(LocalDate.parse(day), today, locale), rowMotion()) }
-                itemsIndexed(rows, key = { _, row -> row.id }) { i, row ->
-                    ExpenseRow(
-                        expense = row,
-                        categories = content.categories,
-                        locale = locale,
-                        onOpen = { onOpen(row) },
-                        modifier = rowMotion().insetGroupItem(i, rows.size),
-                        separator = i > 0,
+    if (empty) {
+        item(key = "empty") {
+            // An item, so the pull reaches it through the list and it fades with the rows; centred
+            // in the viewport, as the shell's empty states are. The way into the categories sheet
+            // is the page's foot, inside it: a separate item after a viewport-high one stayed half
+            // under the accessory on a device.
+            Column(rowMotion().fillParentMaxHeight()) {
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    IllustratedState(
+                        MascotPose.Rest,
+                        title = stringResource(R.string.expenses_empty_title),
+                        body = stringResource(R.string.expenses_empty_body),
                     )
                 }
+                ManageCategoriesRow(onManage)
             }
         }
-        // Last, after the days: the way into the categories sheet (spec 1.5). An empty month has it
-        // inside its empty item.
-        if (!empty) {
-            item(key = "manage") { ManageCategoriesRow(onManage, rowMotion()) }
+        return
+    }
+    item(key = "summary") {
+        MonthSummary(
+            content,
+            locale,
+            onSelectCurrency,
+            onOpenBudget,
+            rowMotion().padding(horizontal = Spacing.screenMargin),
+        )
+    }
+    days.forEach { (day, rows) ->
+        // A day is never an ObjectId or one of the keys above, so it cannot collide.
+        item(key = day) { SectionHeader(dayLabel(LocalDate.parse(day), today, locale), rowMotion()) }
+        itemsIndexed(rows, key = { _, row -> row.id }) { i, row ->
+            ExpenseRow(
+                expense = row,
+                categories = content.categories,
+                locale = locale,
+                onOpen = { onOpen(row) },
+                modifier = rowMotion().insetGroupItem(i, rows.size),
+                separator = i > 0,
+            )
         }
     }
+    // Last, after the days: the way into the categories sheet (spec 1.5). An empty month has it
+    // inside its empty item.
+    item(key = "manage") { ManageCategoriesRow(onManage, rowMotion()) }
 }
+
+/** The month's rows by day, of the selected currency when there are two (two currencies are never summed). */
+private fun daysOf(content: ExpensesContent): Map<String, List<ExpenseOut>> = content.items
+    .filter { content.currencies.size < 2 || it.currency == content.selectedCurrency }
+    .groupBy { it.spentOn }
 
 /** The way into the categories sheet (spec 1.5): the foot of the month, full or empty. */
 @Composable
 private fun ManageCategoriesRow(onManage: () -> Unit, modifier: Modifier = Modifier) {
     InsetGroup(modifier.padding(top = Spacing.xl, bottom = Spacing.base)) {
         SettingsRow(stringResource(R.string.expenses_categories_manage), onClick = onManage, chevron = true)
+    }
+}
+
+/** "Spending | Assets" under the large title (spec §4.1): each view draws it with its own segment selected. */
+@Composable
+internal fun ViewSwitch(view: ExpensesView, onView: (ExpensesView) -> Unit, modifier: Modifier = Modifier) {
+    CapsuleSegmentedControl(
+        listOf(stringResource(R.string.expenses_view_spending), stringResource(R.string.expenses_view_assets)),
+        selectedIndex = view.ordinal,
+        onSelect = { onView(ExpensesView.entries[it]) },
+        modifier = modifier.padding(horizontal = Spacing.screenMargin, vertical = Spacing.xs),
+    )
+}
+
+/** A chip per currency, only when there are two or more; each view has its own (spec §4.2). */
+@Composable
+internal fun CurrencyChips(currencies: List<String>, selected: String?, onSelect: (String) -> Unit) {
+    AnimatedRow(currencies.takeIf { it.size >= 2 }) { codes ->
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .selectableGroup()
+                .horizontalScroll(rememberScrollState())
+                .padding(bottom = Spacing.sm),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        ) {
+            codes.forEach { code ->
+                CapsuleChip(code == selected, onClick = { onSelect(code) }, label = code, singleChoice = true)
+            }
+        }
     }
 }
 
@@ -594,25 +895,7 @@ private fun MonthSummary(
 ) {
     // No spacedBy: a hidden piece must leave no gap, so each piece carries its own spacing.
     Column(modifier) {
-        AnimatedRow(content.currencies.takeIf { it.size >= 2 }) { currencies ->
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .selectableGroup()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(bottom = Spacing.sm),
-                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-            ) {
-                currencies.forEach { code ->
-                    CapsuleChip(
-                        code == content.selectedCurrency,
-                        onClick = { onSelectCurrency(code) },
-                        label = code,
-                        singleChoice = true,
-                    )
-                }
-            }
-        }
+        CurrencyChips(content.currencies, content.selectedCurrency, onSelectCurrency)
         val budget = content.selectedBudget
         // A month with a budget but no spending yet still has a hero: its total is 0.
         val total = content.selectedTotal
@@ -710,12 +993,10 @@ private fun comparisonText(
 ): String? {
     val difference = BigDecimal(current.total) - BigDecimal(previous.total)
     if (difference.signum() == 0) return null
-    // LLLL: the standalone month name, which reads right mid-sentence in both languages.
-    val monthName = DateTimeFormatter.ofPattern("LLLL", locale).format(previousMonth)
     return stringResource(
         if (difference.signum() < 0) R.string.expenses_vs_previous_down else R.string.expenses_vs_previous_up,
         formatMoney(difference.abs().toPlainString(), current.currency, locale),
-        monthName,
+        monthInSentence(previousMonth, locale),
     )
 }
 
@@ -958,6 +1239,17 @@ private fun ExpensesScreenPreview(
             onOpenBudgetConsumed = {},
             onSaveBudget = { _, _, _, _ -> },
             onTurnOffBudget = { _, _, _ -> },
+            assets = ScreenState.Loading,
+            openAssets = null,
+            onOpenAssetsConsumed = {},
+            onOpenAssets = {},
+            onRefreshAssets = {},
+            onSelectAssetsCurrency = {},
+            onCreateAccount = { _, _ -> },
+            onSaveAccount = { _, _, _, _, _ -> },
+            onDeleteAccount = { _, _ -> },
+            onRestoreAccount = {},
+            onAssetsErrorShown = {},
         )
     }
 }

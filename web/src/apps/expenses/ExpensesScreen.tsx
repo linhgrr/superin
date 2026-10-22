@@ -1,13 +1,12 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion, useIsPresent } from "motion/react";
 import type { PlatformContext } from "@/platform/AppEntry";
-import { addMonths, dayOrNull, deviceTimeZone, formatDate, monthName, monthOf, ymdIn } from "@/platform/dates";
+import { addMonths, dayOrNull, deviceTimeZone, formatDate, monthOf, ymdIn } from "@/platform/dates";
 import { useT, type Translator } from "@/platform/i18n";
 import { useControllerState, usePluginController } from "@/platform/PluginController";
 import type { ScreenState } from "@/platform/screenState";
 import { AnimatedRow } from "@/platform/ui/AnimatedRow";
-import { CapsuleChip } from "@/platform/ui/CapsuleChip";
 import { FadeSwap } from "@/platform/ui/FadeSwap";
 import { GlideHeight } from "@/platform/ui/GlideHeight";
 import { IllustratedState } from "@/platform/ui/IllustratedState";
@@ -21,27 +20,29 @@ import { ScreenContent } from "@/platform/ui/ScreenContent";
 import { SectionHeader } from "@/platform/ui/SectionHeader";
 import { useErrorSnackbar, useSnackbar } from "@/platform/ui/Snackbar";
 import type { UserMessage } from "@/platform/userMessage";
+import { AccountSheet } from "./AccountSheet";
+import { AssetsController } from "./AssetsController";
+import { assetsItems, CurrencyChips, TEXT_INDENT, ViewItem, ViewSwitch, type ExpensesView } from "./AssetsView";
 import { BudgetEditorSheet } from "./BudgetEditorSheet";
 import { BudgetCategoryCard, BudgetHero, CategoryBarRow } from "./BudgetViews";
 import { CategoriesSheet, CategoryGlyph } from "./CategoriesSheet";
 import {
-  createExpensesApi, type BudgetIn, type CategoryDeleted, type CategoryIn, type CategoryOut, type CurrencyBudget, type CurrencyTotal,
-  type Expense,
+  createExpensesApi, type AccountOut, type AssetsOut, type BudgetIn, type CategoryDeleted, type CategoryIn, type CategoryOut,
+  type CurrencyBudget, type CurrencyTotal, type Expense,
 } from "./expensesApi";
 import {
   canGoNext, currencies, ExpensesController, isCurrentMonth, previousTotal, selectedBudget, selectedTotal, type ExpensesContent,
 } from "./ExpensesController";
 import { ExpenseEditorSheet } from "./ExpenseEditorSheet";
 import {
+  ASSET, accountBalanceChanged, accountDetailsChanged, accountDraftNew, accountDraftOf, accountDraftToBalance, accountDraftToEdit,
+  accountDraftToInput, accountDraftValid, accountDraftWithDetailsOf, assetsTargetOf, newAccountCurrency, type AccountDraft,
   budgetDraftOf, budgetDraftToLimits, budgetDraftValid, categoryDeletedText, comparisonOf, draftOf, draftToInputOrNull, draftToUpdate,
-  draftValid, formatMoney, lookOf, newExpenseCurrency, newExpenseDay, OTHER_KEY, relativeDay, type BudgetDraft, type ExpenseDraft,
+  draftValid, formatMoney, lookOf, monthInSentence, newExpenseCurrency, newExpenseDay, OTHER_KEY, relativeDay, type BudgetDraft, type ExpenseDraft,
 } from "./expensesLogic";
 
 /** The editor's target while adding: a stored id is a Mongo ObjectId, never empty (ExpensesScreen.kt NEW_EXPENSE). */
 const NEW_EXPENSE = "";
-
-/** Where a row's text starts: the row's 16px inset, the 40px category tile, the 12px gap. The separator lines up on it. */
-const TEXT_INDENT = 68;
 
 /**
  * The editor (ExpensesScreen.kt's `target`, `seed`, `draft` and `actionAttempted`): which expense (NEW_EXPENSE to
@@ -67,6 +68,22 @@ const sameLimits = (a: BudgetDraft, b: BudgetDraft) => {
   const keys = Object.keys(a.limits);
   return keys.length === Object.keys(b.limits).length && keys.every((k) => a.limits[k] === b.limits[k]);
 };
+
+/** The account sheet's target while adding (ExpensesScreen.kt NEW_ACCOUNT), as NEW_EXPENSE. */
+const NEW_ACCOUNT = "";
+
+/**
+ * The account sheet (ExpensesScreen.kt's `accountFor`, `accountSeed`, `accountDraft`, `accountAttempted` and
+ * `focusBalance`): which account (NEW_ACCOUNT to add), the fields it opened with, what has been typed since, whether
+ * Save or Delete was tried in it, and whether it opens on the balance. Closing keeps it with `open` false.
+ */
+export type AccountEditor = {
+  target: string; seed: AccountDraft; draft: AccountDraft; attempted: boolean; focusBalance: boolean; open: boolean;
+};
+
+const sameAccountDraft = (a: AccountDraft, b: AccountDraft) =>
+  a.kind === b.kind && a.type === b.type && a.emoji === b.emoji && a.name === b.name && a.currency === b.currency
+  && a.balance === b.balance && a.asOf === b.asOf;
 
 /**
  * Expenses' integration half (ExpensesScreen.kt ExpensesRoute, ExpensesAppEntry.kt Content): the controller's state
@@ -130,6 +147,67 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
   const items = data?.value.items;
   const categories = data?.value.categories ?? [];
 
+  // The Assets view (ExpensesScreen.kt `view`, AssetsViewModel): its own controller, and which view shows. A card or a
+  // link opens on Assets (plan 1 deviation 1); nothing about the choice is remembered. The shell mounts a fresh screen
+  // for every visit, so the target is read once, before any sheet can be open.
+  const a = usePluginController(() => new AssetsController(createExpensesApi(platform.http)));
+  const assets = useControllerState(a);
+  const assetsData = assets.kind === "data" ? assets : null;
+  const [target] = useState(() => assetsTargetOf(params));
+  const [view, setView] = useState<ExpensesView>(target ? "assets" : "spending");
+  // The view loads when it shows (ExpensesScreen.kt LaunchedEffect(view)). Its first open asks for a card's currency
+  // (none for a plain link: the server's first), else the Spending view's; a later one keeps the view's own.
+  const onAssetsShown = useEffectEvent(() => a.open(target ? target.currency : (data?.value.selectedCurrency ?? null)));
+  useEffect(() => {
+    if (view === "assets") onAssetsShown();
+  }, [view]);
+
+  // The account sheet, as the other sheets: closed with `open` false so it slides out still showing its fields.
+  const [accountEditor, setAccountEditor] = useState<AccountEditor | null>(null);
+  const accountOpen = accountEditor?.open === true;
+  const accountAttempted = accountOpen && accountEditor.attempted;
+  // One a render closes (another sheet opening, its account gone) forgets its attempt's failure here.
+  const accountAttemptedNow = useRef(false);
+  useEffect(() => {
+    if (!accountOpen && accountAttemptedNow.current) a.errorShown();
+  }, [accountOpen, a]);
+  useEffect(() => {
+    accountAttemptedNow.current = accountAttempted;
+  }, [accountAttempted]);
+
+  // Sheets never stack. Only state is set here, so a render may call it; the effects above forget a closed sheet's
+  // attempt.
+  function openAccountSheet(account: AccountOut | null, kind: string = ASSET) {
+    setEditor((e) => e && { ...e, open: false });
+    setManaging(false);
+    setCategoryAttempted(false);
+    setBudgetEditor((b) => b && { ...b, open: false });
+    const seed = account
+      ? accountDraftOf(account, today)
+      : accountDraftNew(kind, newAccountCurrency(assetsData?.value.currency ?? null, data?.value.selectedCurrency ?? null, locale), today);
+    // A row opens on its balance, the field most often changed (spec §4.3).
+    setAccountEditor({ target: account?.id ?? NEW_ACCOUNT, seed, draft: seed, attempted: false, focusBalance: account !== null, open: true });
+  }
+  const closeAccount = (attempted: boolean) => {
+    if (attempted) a.errorShown();
+    setAccountEditor((x) => x && { ...x, open: false });
+  };
+
+  // A card's or a link's account opens once the view has loaded, found or not: one gone since is ignored (spec §4.5).
+  // Adjusted while rendering, as the card's Edit is.
+  const [pendingAccount, setPendingAccount] = useState<string | null>(target?.account ?? null);
+  if (pendingAccount !== null && assetsData) {
+    setPendingAccount(null);
+    const found = assetsData.value.accounts.find((x) => x.id === pendingAccount);
+    if (found) openAccountSheet(found);
+  }
+  // A reload can drop the open account (deleted elsewhere, or the view moved to another currency): the sheet closes, as
+  // the budget editor does.
+  if (accountOpen && accountEditor.target !== NEW_ACCOUNT && assetsData
+    && !assetsData.value.accounts.some((x) => x.id === accountEditor.target)) {
+    setAccountEditor({ ...accountEditor, open: false });
+  }
+
   function openEditor(expense: Expense | null) {
     const seed: ExpenseDraft = expense
       ? draftOf(expense, categories)
@@ -166,6 +244,7 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
     // Sheets never stack: the budget editor replaces whichever one is open.
     if (editor?.open) close(editor.attempted);
     if (managing) closeCategories();
+    if (accountOpen) closeAccount(accountAttempted);
     const seed = budgetDraftOf(budget, month.categories);
     setBudgetEditor({ currency, budget, seed, draft: seed, attempted: false, open: true });
   }
@@ -176,6 +255,9 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
   const arrived = pendingEdit !== null ? items?.find((e) => e.id === pendingEdit) : undefined;
   if (arrived) {
     setPendingEdit(null);
+    // The expense is on Spending, and its editor replaces the account sheet too.
+    setView("spending");
+    if (accountOpen) setAccountEditor({ ...accountEditor, open: false });
     // Sheets never stack: a card's Edit replaces the categories sheet or the budget editor (an attempt's failure is
     // forgotten above).
     setManaging(false);
@@ -192,6 +274,9 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
   const budgetArrived = pendingBudget !== null ? data?.value.budgets.find((b) => b.currency === pendingBudget) : undefined;
   if (budgetArrived && data) {
     setPendingBudget(null);
+    // The budget is on Spending, and its editor replaces the account sheet too.
+    setView("spending");
+    if (accountOpen) setAccountEditor({ ...accountEditor, open: false });
     setCardCurrency(budgetArrived.currency);
     // Sheets never stack: the budget editor replaces whichever one is open (the categories sheet's and the expense
     // editor's attempts are forgotten above).
@@ -219,6 +304,13 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
     reloadFailed: data?.reloadFailed === true,
     onRetry: () => c.refresh(),
     onErrorShown: () => c.errorShown(),
+  });
+  // The Assets view's failures share the one snackbar; one the account sheet tried shows inside the sheet instead.
+  useErrorSnackbar({
+    error: accountAttempted ? undefined : assetsData?.error,
+    reloadFailed: assetsData?.reloadFailed === true,
+    onRetry: () => a.refresh(),
+    onErrorShown: () => a.errorShown(),
   });
 
   const save = () => {
@@ -284,6 +376,39 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
       });
     });
   };
+
+  // Closed only once the write landed, so a failed save keeps the draft in the fields. Only what changed (spec §4.3).
+  // Details that went through on a try whose balance failed become the seed's, so the retry re-sends only what still
+  // differs from what the server holds.
+  const saveAccount = () => {
+    if (!accountEditor) return;
+    const { target: id, draft, seed } = accountEditor;
+    setAccountEditor({ ...accountEditor, attempted: true });
+    if (!accountDraftValid(draft)) return;
+    if (id === NEW_ACCOUNT) {
+      a.createAccount(accountDraftToInput(draft), () => closeAccount(true));
+      return;
+    }
+    a.saveAccount(
+      id,
+      accountDetailsChanged(draft, seed) ? accountDraftToEdit(draft) : null,
+      accountBalanceChanged(draft, seed) ? accountDraftToBalance(draft) : null,
+      {
+        // Only while this account's sheet is still the open one.
+        onDetailsSaved: () => setAccountEditor((x) => (x && x.open && x.target === id ? { ...x, seed: accountDraftWithDetailsOf(x.seed, draft) } : x)),
+        onSuccess: () => closeAccount(true),
+      },
+    );
+  };
+  // The sheet closes once DELETE succeeds; a failed delete keeps it open with its error. Undo restores exactly what
+  // DELETE returned, history included.
+  const removeAccount = (id: string) => {
+    setAccountEditor((x) => x && { ...x, attempted: true });
+    a.deleteAccount(id, (deleted) => {
+      closeAccount(true);
+      snackbar.show({ text: t("expenses_account_deleted"), action: { label: t("expenses_undo"), onClick: () => a.restoreAccount(deleted) }, long: true });
+    });
+  };
   return (
     <ExpensesScreen
       state={state}
@@ -334,6 +459,18 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
         setCategoryAttempted(false);
         setManaging(true);
       }}
+      view={view}
+      onView={setView}
+      assets={assets}
+      assetsRefreshing={assetsData?.refreshing === true}
+      onRefreshAssets={() => a.refresh()}
+      onSelectAssetsCurrency={(code) => a.selectCurrency(code)}
+      onOpenAccount={openAccountSheet}
+      accountEditor={accountEditor}
+      onAccountDraft={(draft) => setAccountEditor((x) => x && { ...x, draft })}
+      onSaveAccount={saveAccount}
+      onDeleteAccount={removeAccount}
+      onDismissAccount={() => closeAccount(accountAttempted)}
     />
   );
 }
@@ -353,12 +490,18 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
  * @param onOpenBudget a currency's budget editor: the ring's card, or "Set a budget".
  * @param onTurnOffBudget turns the currency's budget off from the month on screen; the route offers Undo.
  * @param onBudgetManageCategories swaps the budget editor for the categories sheet.
+ * @param view which view shows; `onView` is the switch.
+ * @param assets the Assets view's state, from its own controller.
+ * @param onOpenAccount an account to edit, or null for a new one of `kind`.
+ * @param accountEditor the account sheet's state; null until the first open.
  */
 export function ExpensesScreen({
   state, refreshing, today, editor, managing, categoryAttempted,
   onRefresh, onPreviousMonth, onNextMonth, onSelectCurrency, onOpen, onDraft, onSave, onDelete, onDismissEditor,
   onAddCategory, onManage, onCreateCategory, onUpdateCategory, onDeleteCategory, onDismissCategories, onCategoryPageChange,
   budgetEditor, onOpenBudget, onBudgetDraft, onSaveBudget, onTurnOffBudget, onDismissBudget, onBudgetManageCategories,
+  view, onView, assets, assetsRefreshing, onRefreshAssets, onSelectAssetsCurrency, onOpenAccount, accountEditor, onAccountDraft,
+  onSaveAccount, onDeleteAccount, onDismissAccount,
 }: {
   state: ScreenState<ExpensesContent>;
   refreshing: boolean;
@@ -389,37 +532,81 @@ export function ExpensesScreen({
   onTurnOffBudget(currency: string): void;
   onDismissBudget(): void;
   onBudgetManageCategories(): void;
+  view: ExpensesView;
+  onView(v: ExpensesView): void;
+  assets: ScreenState<AssetsOut>;
+  assetsRefreshing: boolean;
+  onRefreshAssets(): void;
+  onSelectAssetsCurrency(code: string): void;
+  onOpenAccount(account: AccountOut | null, kind?: string): void;
+  accountEditor: AccountEditor | null;
+  onAccountDraft(draft: AccountDraft): void;
+  onSaveAccount(): void;
+  onDeleteAccount(id: string): void;
+  onDismissAccount(): void;
 }) {
-  const { t } = useT();
+  const translator = useT();
+  const { t } = translator;
   const data = state.kind === "data" ? state : null;
   const error: UserMessage | null = data?.error ?? null;
   // Only an expense still in the loaded month can be deleted and put back.
   const editing = editor && editor.target !== NEW_EXPENSE ? data?.value.items.find((e) => e.id === editor.target) : undefined;
   // The budget as the month has it now; the one the editor opened on only while it slides out after a reload dropped it.
   const budget = budgetEditor && (data?.value.budgets.find((b) => b.currency === budgetEditor.currency) ?? budgetEditor.budget);
+  const assetsData = assets.kind === "data" ? assets : null;
+  const spending = view === "spending";
   return (
     <PluginScaffold
       accessory={
-        // Present from the start, enabled once a month stands: a first load in flight has no month to add to.
-        <AccessoryButton icon="superin_ic_add_circle" label={t("expenses_add")} onClick={() => onOpen(null)} disabled={!data} />
+        // The accessory follows the view (plan 1 deviation 8): its label cross-fades, and only the new one is read.
+        // Present from the start, enabled once its view has loaded.
+        <div className="relative grid">
+          <AnimatePresence mode="popLayout" initial={false}>
+            <FadeSwap key={view}>
+              {view === "spending" ? (
+                <AccessoryButton icon="superin_ic_add_circle" label={t("expenses_add")} onClick={() => onOpen(null)} disabled={!data} />
+              ) : (
+                <AccessoryButton
+                  icon="superin_ic_add_circle"
+                  label={t("expenses_account_add")}
+                  onClick={() => onOpenAccount(null)}
+                  disabled={!assetsData}
+                />
+              )}
+            </FadeSwap>
+          </AnimatePresence>
+        </div>
       }
     >
-      <ScreenContent state={state} onRetry={onRefresh} title={t("expenses_title")} inlineError={false}>
-        {(content) => (
-          <PullToRefresh refreshing={refreshing} onRefresh={onRefresh} className="flex-1">
-            <ExpensesList
-              content={content}
-              today={today}
-              onPreviousMonth={onPreviousMonth}
-              onNextMonth={onNextMonth}
-              onSelectCurrency={onSelectCurrency}
-              onOpen={onOpen}
-              onManage={onManage}
-              onOpenBudget={onOpenBudget}
-            />
-          </PullToRefresh>
-        )}
-      </ScreenContent>
+      {/* One list for both views, as the Store's All | Installed (ExpensesScreen.kt, spec §4.6): the large title and the
+          switch are fixed items that never move, and the switch changes only the items under them, which leave and
+          arrive with itemMotion while the capsule glides. The pull refreshes the view on screen. */}
+      <PullToRefresh
+        refreshing={spending ? refreshing : assetsRefreshing}
+        onRefresh={spending ? onRefresh : onRefreshAssets}
+        className="flex-1"
+      >
+        <div className="relative flex flex-1 flex-col">
+          <AnimatePresence initial={false} mode="popLayout">
+            <ViewItem key="title">
+              <LargeTitle>{t("expenses_title")}</LargeTitle>
+            </ViewItem>
+            {/* An item, so it scrolls away with the title (plan 1 deviation 8). */}
+            <ViewItem key="switch" className="px-4">
+              <ViewSwitch view={view} onView={onView} />
+            </ViewItem>
+            {spending
+              ? spendingItems({
+                state, today, translator, onRetry: onRefresh, onPreviousMonth, onNextMonth, onSelectCurrency, onOpen, onManage,
+                onOpenBudget,
+              })
+              : assetsItems({
+                state: assets, t, onRetry: onRefreshAssets, onSelectCurrency: onSelectAssetsCurrency, onOpenAccount,
+                onAdd: (kind) => onOpenAccount(null, kind),
+              })}
+          </AnimatePresence>
+        </div>
+      </PullToRefresh>
       {editor && (
         <ExpenseEditorSheet
           open={editor.open}
@@ -473,6 +660,25 @@ export function ExpensesScreen({
           onDismiss={onDismissBudget}
         />
       )}
+      {accountEditor && (
+        <AccountSheet
+          open={accountEditor.open}
+          editing={accountEditor.target !== NEW_ACCOUNT}
+          draft={accountEditor.draft}
+          dirty={!sameAccountDraft(accountEditor.draft, accountEditor.seed)}
+          // The Assets view's currencies, then the Spending view's: a new account is most likely in one of them.
+          currencies={[...(assetsData?.value.currencies ?? []), ...(data ? currencies(data.value) : [])]}
+          today={today}
+          focusBalance={accountEditor.focusBalance}
+          // Only once Save or Delete was tried in this sheet: before that, a standing error is a refresh's.
+          error={accountEditor.attempted ? assetsData?.error ?? null : null}
+          onDraft={onAccountDraft}
+          onSave={onSaveAccount}
+          onDelete={accountEditor.target !== NEW_ACCOUNT ? () => onDeleteAccount(accountEditor.target) : null}
+          deleteName={accountEditor.seed.name}
+          onDismiss={onDismissAccount}
+        />
+      )}
     </PluginScaffold>
   );
 }
@@ -499,69 +705,75 @@ function daysOf(content: ExpensesContent): [string, Expense[]][] {
 }
 
 /**
- * The loaded month as one column: the large title, the month capsule, then the empty state, or the summary and
- * the days as inset groups, and last the way into the categories sheet. Every item moves with rowMotion.
+ * The Spending view (ExpensesScreen.kt spendingItems) under the large title and the switch: the first load's skeleton or
+ * its retry, else the month capsule, then the empty state, or the summary and the days as inset groups, and last the way
+ * into the categories sheet. Each item is a keyed ViewItem for the list's AnimatePresence; no key is an Assets one, so
+ * a switch is one set of items leaving and another arriving.
  */
-function ExpensesList({ content, today, onPreviousMonth, onNextMonth, onSelectCurrency, onOpen, onManage, onOpenBudget }: {
-  content: ExpensesContent;
+function spendingItems({
+  state, today, translator, onRetry, onPreviousMonth, onNextMonth, onSelectCurrency, onOpen, onManage, onOpenBudget,
+}: {
+  state: ScreenState<ExpensesContent>;
   today: string;
+  translator: Translator;
+  onRetry(): void;
   onPreviousMonth(): void;
   onNextMonth(): void;
   onSelectCurrency(code: string): void;
   onOpen(expense: Expense): void;
   onManage(): void;
   onOpenBudget(currency: string): void;
-}) {
-  const translator = useT();
+}): ReactNode[] {
   const { t } = translator;
+  if (state.kind !== "data") {
+    // The skeleton, or the retry centred in the spare height; ScreenContent cross-fades the two.
+    return [
+      <ViewItem key="spending-state" className="flex flex-1 flex-col">
+        <ScreenContent state={state} onRetry={onRetry} inlineError={false}>{() => null}</ScreenContent>
+      </ViewItem>,
+    ];
+  }
+  const content = state.value;
   // Empty only with nothing to show at all: a month with a budget, or last month's spending to suggest one from, keeps
   // its summary even before its first expense.
   const empty = content.items.length === 0 && content.budgets.length === 0;
-  return (
-    <div className="relative flex flex-1 flex-col">
-      <AnimatePresence initial={false} mode="popLayout">
-        <motion.div key="title" {...itemMotion}>
-          <LargeTitle>{t("expenses_title")}</LargeTitle>
-        </motion.div>
-        {/* There on an empty month too: one the user can step back from. */}
-        <motion.div key="month" {...itemMotion} className="px-4">
-          <MonthSwitcher month={content.month} canGoNext={canGoNext(content)} onPrevious={onPreviousMonth} onNext={onNextMonth} />
-        </motion.div>
-        {empty && (
-          // Centred in the spare height, and inside the pull, as the shell's empty states are.
-          <motion.div key="empty" {...itemMotion} className="flex flex-1 flex-col justify-center">
-            <IllustratedState pose="rest" title={t("expenses_empty_title")} body={t("expenses_empty_body")} />
-          </motion.div>
-        )}
-        {!empty && (
-          <motion.div key="summary" {...itemMotion} className="px-4">
-            <MonthSummary content={content} onSelectCurrency={onSelectCurrency} onOpenBudget={onOpenBudget} />
-          </motion.div>
-        )}
-        {/* A day is never an ObjectId or one of the keys above, so the keys cannot collide. */}
-        {!empty && daysOf(content).map(([day, rows]) => (
-          <motion.div key={day} {...itemMotion}>
-            <SectionHeader>{dayLabel(day, today, translator)}</SectionHeader>
-            <InsetGroup className="relative">
-              <AnimatePresence initial={false} mode="popLayout">
-                {rows.map((row, i) => (
-                  <motion.div key={row.id} {...itemMotion}>
-                    <ExpenseRow expense={row} categories={content.categories} separator={i > 0} onOpen={() => onOpen(row)} />
-                  </motion.div>
-                ))}
-              </AnimatePresence>
-            </InsetGroup>
-          </motion.div>
-        ))}
-        {/* Last, after the days or the empty state: the way into the categories sheet (spec §1.5). */}
-        <motion.div key="manage" {...itemMotion} className="pt-8 pb-4">
-          <InsetGroup>
-            <InsetRow title={t("expenses_categories_manage")} chevron onClick={onManage} />
-          </InsetGroup>
-        </motion.div>
-      </AnimatePresence>
-    </div>
-  );
+  return [
+    // There on an empty month too: one the user can step back from.
+    <ViewItem key="month" className="px-4">
+      <MonthSwitcher month={content.month} canGoNext={canGoNext(content)} onPrevious={onPreviousMonth} onNext={onNextMonth} />
+    </ViewItem>,
+    empty ? (
+      // Centred in the spare height, and inside the pull, as the shell's empty states are.
+      <ViewItem key="empty" className="flex flex-1 flex-col justify-center">
+        <IllustratedState pose="rest" title={t("expenses_empty_title")} body={t("expenses_empty_body")} />
+      </ViewItem>
+    ) : (
+      <ViewItem key="summary" className="px-4">
+        <MonthSummary content={content} onSelectCurrency={onSelectCurrency} onOpenBudget={onOpenBudget} />
+      </ViewItem>
+    ),
+    // A day is never an ObjectId or one of the keys above, so the keys cannot collide.
+    ...(empty ? [] : daysOf(content)).map(([day, rows]) => (
+      <ViewItem key={day}>
+        <SectionHeader>{dayLabel(day, today, translator)}</SectionHeader>
+        <InsetGroup className="relative">
+          <AnimatePresence initial={false} mode="popLayout">
+            {rows.map((row, i) => (
+              <motion.div key={row.id} {...itemMotion}>
+                <ExpenseRow expense={row} categories={content.categories} separator={i > 0} onOpen={() => onOpen(row)} />
+              </motion.div>
+            ))}
+          </AnimatePresence>
+        </InsetGroup>
+      </ViewItem>
+    )),
+    // Last, after the days or the empty state: the way into the categories sheet (spec §1.5).
+    <ViewItem key="manage" className="pt-8 pb-4">
+      <InsetGroup>
+        <InsetRow title={t("expenses_categories_manage")} chevron onClick={onManage} />
+      </InsetGroup>
+    </ViewItem>,
+  ];
 }
 
 /**
@@ -573,7 +785,6 @@ function MonthSummary({ content, onSelectCurrency, onOpenBudget }: {
   onSelectCurrency(code: string): void;
   onOpenBudget(currency: string): void;
 }) {
-  const { t } = useT();
   const codes = currencies(content);
   const budget = selectedBudget(content);
   // A month with a budget but no spending yet still has a hero: its total is 0.
@@ -582,13 +793,7 @@ function MonthSummary({ content, onSelectCurrency, onOpenBudget }: {
   return (
     // No gap: a hidden piece must leave none, so each piece carries its own spacing.
     <div className="flex flex-col">
-      <AnimatedRow shown={codes.length >= 2}>
-        <div role="radiogroup" aria-label={t("expenses_field_currency")} className="flex gap-2 overflow-x-auto pb-2">
-          {codes.map((code) => (
-            <CapsuleChip key={code} single selected={code === content.selectedCurrency} onClick={() => onSelectCurrency(code)} label={code} />
-          ))}
-        </div>
-      </AnimatedRow>
+      <CurrencyChips codes={codes} selected={content.selectedCurrency} onSelect={onSelectCurrency} />
       {/* Swaps the two heroes with a cross-fade, the height gliding between them; within one, the ring and the bars ease
           to new numbers. The outgoing hero only fades, so one is read aloud. */}
       {total && (
@@ -636,7 +841,7 @@ function TotalHero({ content, total, offer, onOpenBudget }: {
     ? t(
       difference.down ? "expenses_vs_previous_down" : "expenses_vs_previous_up",
       formatMoney(difference.amount, total.currency, locale),
-      monthName(addMonths(content.month, -1), locale),
+      monthInSentence(addMonths(content.month, -1), locale),
     )
     : null;
   return (

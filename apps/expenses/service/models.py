@@ -35,6 +35,17 @@ CategoryName = Annotated[str, StringConstraints(strip_whitespace=True, min_lengt
 CategoryEmoji = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=16)]
 MONTH_PATTERN = r"^\d{4}-(0[1-9]|1[0-2])$"
 Month = Annotated[str, Field(pattern=MONTH_PATTERN)]
+# An account's balance (spec §1.1, plan 1 deviation 2): >= 0, a debt's being what is owed. Two decimals like an
+# amount, but under 10**13 (max_digits alone lets a whole number carry 14 digits), so a house in VND fits.
+Balance = Annotated[DecimalAnnotation, Field(ge=0, lt=10**13, max_digits=15, decimal_places=2), *_STRING]
+AccountName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
+# Pattern-checked strings, not enums (plan 1 deviation 6): a closed Kotlin enum breaks an older build on a new type.
+# accounts.check_type holds the lists.
+AccountKind = Annotated[str, Field(pattern=r"^(asset|debt)$")]
+AccountType = Annotated[str, Field(pattern=r"^[a-z_]{1,20}$")]
+# A snapshot's field is named `date`; annotating it `Day` keeps pydantic, which resolves annotations against the class
+# namespace, from reading the type as the field.
+Day = date
 
 
 class Expense(Document):
@@ -83,6 +94,42 @@ class ExpenseBudget(Document):
     class Settings:
         name = "expenses.budgets"
         indexes = [IndexModel([("user_id", 1), ("currency", 1), ("from_month", 1)], unique=True)]
+
+
+class ExpenseAccount(Document):
+    """One account the user keeps a balance for (spec §1.1). `balance` is always the latest-dated snapshot's; it stays
+    a stored field because Phase 3 links goals to accounts."""
+
+    user_id: str
+    name: str
+    # None: the type's glyph, which the clients draw (plan 1 deviation 7).
+    emoji: str | None = None
+    kind: str
+    type: str
+    # Fixed at creation.
+    currency: str
+    balance: Money
+    # The user's local date of that snapshot.
+    balance_date: date
+    created_at: UtcMillis = Field(default_factory=utc_now)
+
+    class Settings:
+        name = "expenses.accounts"
+        # The list reads by user, oldest first; no position and no reorder (spec §1.1).
+        indexes = [IndexModel([("user_id", 1), ("created_at", 1)])]
+
+
+class AccountSnapshot(Document):
+    """An account's balance on one local day (spec §1.2): a write for the same day replaces it."""
+
+    user_id: str
+    account_id: str
+    date: Day
+    balance: Money
+
+    class Settings:
+        name = "expenses.snapshots"
+        indexes = [IndexModel([("user_id", 1), ("account_id", 1), ("date", 1)], unique=True)]
 
 
 class CategoryIn(BaseModel):
@@ -209,6 +256,94 @@ class ExpenseMonth(BaseModel):
     budgets: list[CurrencyBudget]
 
 
+class AccountIn(BaseModel):
+    """POST /accounts' body (spec §3). Every field required, as_of included: the generated Kotlin leaves a defaulted
+    property out of the body, and the server's UTC today is not the device's local one."""
+
+    name: AccountName
+    emoji: CategoryEmoji | None
+    kind: AccountKind
+    type: AccountType
+    currency: Currency
+    balance: Balance
+    as_of: date
+
+
+class AccountEdit(BaseModel):
+    """PUT /accounts/{id}: the details only. The currency is fixed and no snapshot is written (spec §3)."""
+
+    name: AccountName
+    emoji: CategoryEmoji | None
+    kind: AccountKind
+    type: AccountType
+
+
+class BalanceIn(BaseModel):
+    """PUT /accounts/{id}/balance (spec §2's as-of rule). Both required, as AccountIn's as_of is."""
+
+    balance: Balance
+    as_of: date
+
+
+class AccountOut(BaseModel):
+    """Also inside AccountDeleted, a request body: no defaulted field."""
+
+    id: str
+    name: str
+    emoji: str | None
+    kind: str
+    type: str
+    currency: str
+    balance: Money
+    balance_date: date
+
+
+class SnapshotRow(BaseModel):
+    date: Day
+    balance: Balance
+
+
+# ponytail: caps one account's history, 10 years of daily updates. A balance write on a new day past it is refused
+# (expenses_history_full), so a delete can always hand the whole history back; a restore body is the client's word,
+# so it is bounded too.
+SNAPSHOT_CAP = 3700
+
+
+class AccountDeleted(BaseModel):
+    """What DELETE /accounts/{id} answers and the only body its restore takes (spec §3). Every field required: it is
+    both a response and a request body."""
+
+    id: ObjectIdStr
+    account: AccountOut
+    # Kept on restore, so the account comes back in its place in the list.
+    created_at: UtcMillis
+    # Oldest first. ponytail: the whole history goes to the client for Undo, as a category's moved ids do.
+    snapshots: Annotated[list[SnapshotRow], Field(min_length=1, max_length=SNAPSHOT_CAP)]
+
+
+class MonthNet(BaseModel):
+    month: str
+    # None while nothing in this currency has a snapshot by the month's end (spec §2).
+    net: Money | None
+
+
+class AssetsOut(BaseModel):
+    """GET /assets (spec §3), plan 1's fields: plan 2 adds loans and people. Response only."""
+
+    # Every currency with an account: most accounts first, then A-Z.
+    currencies: list[str]
+    # The requested one if listed, else currencies[0]; None with no account at all.
+    currency: str | None
+    net: Money
+    assets_total: Money
+    debts_total: Money
+    change_vs_last_month: Money | None
+    # 12, oldest first.
+    months: list[MonthNet]
+    # This currency's, assets first, then debts, each oldest first.
+    accounts: list[AccountOut]
+
+
 def to_out(expense: Expense) -> ExpenseOut:
     return ExpenseOut(
         id=str(expense.id),
@@ -228,4 +363,4 @@ def to_mongo(fields: dict) -> dict:
     return Encoder().encode(fields)
 
 
-DOCUMENTS = [Expense, ExpenseCategory, ExpenseBudget]
+DOCUMENTS = [Expense, ExpenseCategory, ExpenseBudget, ExpenseAccount, AccountSnapshot]

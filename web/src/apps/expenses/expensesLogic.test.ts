@@ -1,8 +1,12 @@
 import { describe, expect, test } from "vitest";
 import type { components } from "@/generated/api";
 import { makeTranslator, type Locale } from "@/platform/strings";
-import type { CategoryOut, CurrencyBudget } from "./expensesApi";
+import type { AccountOut, CategoryOut, CurrencyBudget } from "./expensesApi";
 import {
+  accountBalanceChanged, accountDetailsChanged, accountDraftNew, accountDraftOf, accountDraftToBalance, accountDraftToEdit,
+  accountDraftToInput, accountDraftValid, accountDraftWithDetailsOf, accountDraftWithKind, accountGlyph, ASSET_TYPES, assetAccounts,
+  assetsTargetOf, countedAmount, DEBT_TYPES, debtAccounts, monthInSentence, netWorthCardOf, newAccountCurrency, parseBalance,
+  signedMoney, sparkline, type AccountDraft,
   barTone, budgetCardOf, budgetDraftOf, budgetDraftToLimits, budgetDraftTotal, budgetDraftValid, categoryDeletedText, categoryPillText,
   DEFAULT_KEYS, comparisonOf, defaultCurrency, defaultIcon, defaultLabelKey, draftOf, draftToInput, draftToInputOrNull, draftToUpdate,
   draftValid, expenseCardOf, expensesNotification, expensesToolLabel, firstGrapheme, formatMoney, fractionOf, groupAmount, isPositive, limitLineOf, lookOf,
@@ -361,6 +365,34 @@ test("a budget card parses its params and an expense card is not a budget card",
   expect(budgetCardOf(expense)).toBeNull();
 });
 
+test("a net-worth card parses its params, and another Expenses card is not one", () => {
+  const params: Record<string, string> = {
+    currency: "VND", net: "10000000", assetsTotal: "12000000", debtsTotal: "2000000", change: "1000000", accountName: "VCB",
+    accountBalance: "12000000", event: "balance_set",
+  };
+  const card: components["schemas"]["ChatCard"] = { app_id: "expenses", title: "VND", params, id: "c1" };
+  expect(netWorthCardOf(card)).toEqual({
+    currency: "VND", net: "10000000", assetsTotal: "12000000", debtsTotal: "2000000", change: "1000000", accountName: "VCB",
+    accountBalance: "12000000", event: "balance_set", cardId: "c1",
+  });
+  // No point a month ago: no change line.
+  expect(netWorthCardOf({ ...card, params: { ...params, change: "" } })!.change).toBeNull();
+  for (const key of Object.keys(params).filter((k) => k !== "change")) {
+    expect(netWorthCardOf({ ...card, params: without(params, key) }), key).toBeNull();
+  }
+  expect(netWorthCardOf({ ...card, params: { ...params, net: "lots" } })).toBeNull();
+  // The plain read names no account.
+  const read = netWorthCardOf({ ...card, params: { ...params, event: "net_worth", accountName: "", accountBalance: "" } });
+  expect([read?.event, read?.accountName]).toEqual(["net_worth", null]);
+  const budget = {
+    currency: "VND", totalLimit: "1", totalSpent: "0", dailyLeft: "", fromMonth: "2026-10", categoryCount: "1", openBudget: "VND",
+    event: "budget_set",
+  };
+  expect(netWorthCardOf({ ...card, params: budget })).toBeNull();
+  // Kotlin's params = null: the wire type has no null, only an absent map.
+  expect(netWorthCardOf({ ...card, params: undefined })).toBeNull();
+});
+
 // Not in the Kotlin file: the parse at its edges, as YearMonth.parse and toIntOrNull read them.
 test("a budget card refuses a month out of range and a per-day figure that is not a number", () => {
   const params = {
@@ -618,4 +650,157 @@ test("anything else is not Expenses' push", () => {
   expect(expensesNotification(warning("expenses_budget_pace"), LOCALE)).toBeNull();
   expect(expensesNotification(without(warning("expenses_budget_full"), "currency"), LOCALE)).toBeNull();
   expect(expensesNotification({ type: "expenses_weekly_recap", currency: "USD", weekSpent: "1" }, LOCALE)).toBeNull();
+});
+
+test("view=assets, an account id or a net-worth card opens the Assets view", () => {
+  expect(assetsTargetOf({ view: "assets" })).toEqual({ account: null, currency: null });
+  expect(assetsTargetOf({ account: "a1" })).toEqual({ account: "a1", currency: null });
+  const card = {
+    currency: "VND", net: "8000000", assetsTotal: "10000000", debtsTotal: "2000000", change: "", accountName: "VCB",
+    accountBalance: "10000000", event: "balance_set",
+  };
+  expect(assetsTargetOf(card)).toEqual({ account: null, currency: "VND" });
+  expect(assetsTargetOf({ ...card, event: "net_worth" })).toEqual({ account: null, currency: "VND" });
+  expect(assetsTargetOf({})).toBeNull();
+  expect(assetsTargetOf({ expenseId: "e1", currency: "USD", event: "logged" })).toBeNull();
+  expect(assetsTargetOf({ openBudget: "VND", currency: "VND", event: "budget_set" })).toBeNull();
+});
+
+// AssetsLogicTest.kt
+const TODAY = "2026-10-05";
+const VCB: AccountOut = {
+  id: "a1", name: "VCB", emoji: null, kind: "asset", type: "bank", currency: "VND", balance: "12000000.00", balance_date: "2026-10-01",
+};
+
+test("a balance is a number of at least 0 with up to two decimals", () => {
+  expect(parseBalance(" 12,5 ")).toBe("12.5");
+  expect(parseBalance("0")).toBe("0");
+  expect(parseBalance("12.50")).toBe("12.50");
+  expect(parseBalance("007")).toBe("7");
+  expect(parseBalance("1234567890123.45")).toBe("1234567890123.45");
+  for (const bad of ["12345678901234", "-1", "1.234", "", "12tr"]) expect(parseBalance(bad), bad).toBeNull();
+});
+
+test("a new account starts as a bank asset as of today", () => {
+  expect(accountDraftNew("asset", "VND", TODAY)).toEqual({
+    kind: "asset", type: "bank", emoji: "", name: "", currency: "VND", balance: "", asOf: TODAY,
+  });
+  expect(accountDraftNew("debt", "VND", TODAY).type).toBe("credit_card");
+});
+
+test("switching the kind resets a type the new kind does not have, and keeps other", () => {
+  const bank = accountDraftNew("asset", "VND", TODAY);
+  expect(accountDraftWithKind(bank, "debt").type).toBe("credit_card");
+  expect(accountDraftWithKind(accountDraftWithKind(bank, "debt"), "asset").type).toBe("bank");
+  const other = accountDraftWithKind({ ...bank, type: "other" }, "debt");
+  expect([other.kind, other.type]).toEqual(["debt", "other"]);
+});
+
+test("a draft needs a name, a balance and a type of its kind", () => {
+  const vcb: AccountDraft = { kind: "asset", type: "bank", emoji: "", name: "VCB", currency: "VND", balance: "12000000", asOf: TODAY };
+  expect(accountDraftValid(vcb)).toBe(true);
+  expect(accountDraftValid({ ...vcb, name: "  " })).toBe(false);
+  expect(accountDraftValid({ ...vcb, name: "x".repeat(41) })).toBe(false);
+  expect(accountDraftValid({ ...vcb, balance: "" })).toBe(false);
+  expect(accountDraftValid({ ...vcb, balance: "-5" })).toBe(false);
+  expect(accountDraftValid({ ...vcb, type: "loan" })).toBe(false);
+  expect(accountDraftValid({ ...vcb, kind: "debt", type: "loan" })).toBe(true);
+});
+
+test("an account opens on its own fields and today's date, with the balance without trailing zeros", () => {
+  expect(accountDraftOf(VCB, TODAY)).toEqual({
+    kind: "asset", type: "bank", emoji: "", name: "VCB", currency: "VND", balance: "12000000", asOf: TODAY,
+  });
+  const cash = accountDraftOf({ ...VCB, emoji: "💰", balance: "0.50" }, TODAY);
+  expect([cash.emoji, cash.balance]).toEqual(["💰", "0.5"]);
+});
+
+test("only changed details or a changed balance or date count as changes", () => {
+  const seed = accountDraftOf(VCB, TODAY);
+  expect(accountDetailsChanged(seed, seed)).toBe(false);
+  expect(accountBalanceChanged(seed, seed)).toBe(false);
+  expect(accountDetailsChanged({ ...seed, name: "VCB " }, seed)).toBe(false);
+  expect(accountDetailsChanged({ ...seed, name: "VCB Gold" }, seed)).toBe(true);
+  expect(accountDetailsChanged({ ...seed, emoji: "💳" }, seed)).toBe(true);
+  expect(accountDetailsChanged(accountDraftWithKind(seed, "debt"), seed)).toBe(true);
+  expect(accountBalanceChanged({ ...seed, balance: "12000000.00" }, seed)).toBe(false);
+  expect(accountBalanceChanged({ ...seed, balance: "13000000" }, seed)).toBe(true);
+  expect(accountBalanceChanged({ ...seed, asOf: "2026-10-04" }, seed)).toBe(true);
+  expect(accountDetailsChanged({ ...seed, balance: "13000000" }, seed)).toBe(false);
+});
+
+test("the body sends the trimmed name, a missing emoji as null, and a plain balance", () => {
+  const draft: AccountDraft = {
+    kind: "debt", type: "credit_card", emoji: "", name: " Visa ", currency: "USD", balance: "1,5", asOf: TODAY,
+  };
+  expect(accountDraftToInput(draft)).toEqual({
+    name: "Visa", emoji: null, kind: "debt", type: "credit_card", currency: "USD", balance: "1.5", as_of: TODAY,
+  });
+  expect(accountDraftToEdit(draft)).toEqual({ name: "Visa", emoji: null, kind: "debt", type: "credit_card" });
+  expect(accountDraftToBalance(draft)).toEqual({ balance: "1.5", as_of: TODAY });
+  expect(accountDraftToEdit({ ...draft, emoji: "💳" }).emoji).toBe("💳");
+});
+
+test("saved details become the seed's, so only the balance still differs", () => {
+  const seed = accountDraftOf(VCB, TODAY);
+  const typed = accountDraftWithKind({ ...seed, name: "VCB Gold", emoji: "💳", balance: "13000000" }, "debt");
+  const after = accountDraftWithDetailsOf(seed, typed);
+  expect(accountDetailsChanged(typed, after)).toBe(false);
+  expect(accountBalanceChanged(typed, after)).toBe(true);
+  expect([after.balance, after.asOf]).toEqual([seed.balance, seed.asOf]);
+});
+
+test("each type has its own glyph, and an emoji wins over it", () => {
+  expect(ASSET_TYPES.map((type) => accountGlyph("asset", type))).toEqual(["💵", "🏦", "📱", "🐷", "📈", "🏠", "💼"]);
+  expect(DEBT_TYPES.map((type) => accountGlyph("debt", type))).toEqual(["💳", "🧾", "📄"]);
+  expect(accountGlyph("asset", "other", "🚗")).toBe("🚗");
+  expect(accountGlyph("asset", "crypto")).toBe("💼");
+});
+
+test("the sparkline spreads the months evenly and scales between the lowest and highest net", () => {
+  const points = sparkline(["-100", "0", "100", "300"]).map((p) => p!);
+  [0, 1 / 3, 2 / 3, 1].forEach((x, i) => expect(points[i].x).toBeCloseTo(x, 6));
+  [0, 0.25, 0.5, 1].forEach((y, i) => expect(points[i].y).toBeCloseTo(y, 6));
+});
+
+test("a flat sparkline sits in the middle, and months before the first point have none", () => {
+  const points = sparkline([null, null, "5", "5"]);
+  expect(points.slice(0, 2)).toEqual([null, null]);
+  expect(points[2]!.x).toBeCloseTo(2 / 3, 6);
+  expect([points[2]!.y, points[3]!.x, points[3]!.y]).toEqual([0.5, 1, 0.5]);
+  expect(sparkline([null, null])).toEqual([null, null]);
+});
+
+test("the counted figure moves from the old net to the new one in the currency's own digits", () => {
+  expect([0, 0.25, 0.5, 1].map((p) => countedAmount("1000000", "2000000", p, "VND"))).toEqual([
+    "1000000", "1250000", "1500000", "2000000",
+  ]);
+  expect(countedAmount("10.00", "10.05", 0.5, "USD")).toBe("10.02");
+  expect(countedAmount("0", "12000000.50", 1, "VND")).toBe("12000000.50");
+});
+
+test("a rise is signed with a plus, a fall keeps its minus", () => {
+  expect(sp(signedMoney("1200000", "VND", "en"))).toBe("+₫1,200,000");
+  expect(sp(signedMoney("-30", "USD", "en"))).toBe("-$30.00");
+  expect(sp(signedMoney("0", "USD", "en"))).toBe("$0.00");
+});
+
+test("a month mid-sentence keeps the Vietnamese tháng lowercase", () => {
+  expect(monthInSentence("2026-09", "en")).toBe("September");
+  expect(monthInSentence("2026-09", "vi")).toBe("tháng 9");
+});
+
+test("the view lists asset accounts, then debt accounts, in the server's order", () => {
+  const visa: AccountOut = { ...VCB, id: "a2", name: "Visa", kind: "debt", type: "credit_card" };
+  const cash: AccountOut = { ...VCB, id: "a3", name: "Cash", type: "cash" };
+  const all = [VCB, visa, cash];
+  expect(assetAccounts(all).map((a) => a.name)).toEqual(["VCB", "Cash"]);
+  expect(debtAccounts(all).map((a) => a.name)).toEqual(["Visa"]);
+});
+
+test("a new account's currency is the Assets chip, else the Spending one, else the locale's", () => {
+  expect(newAccountCurrency("EUR", "USD", "en")).toBe("EUR");
+  expect(newAccountCurrency(null, "USD", "vi")).toBe("USD");
+  expect(newAccountCurrency(null, null, "vi")).toBe("VND");
+  expect(newAccountCurrency(null, null, "en")).toBe("USD");
 });

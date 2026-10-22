@@ -1,10 +1,12 @@
 import re
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from typing import Literal
 from zoneinfo import ZoneInfo
 
 from server.sdk import AppContext, AppError, tool
 
+from .accounts import ACCOUNT_TYPES, create_account, find_accounts, set_balance, to_account_out, user_accounts
 from .budgets import active_limits, versions, write_limits
 from .categories import (
     DEFAULTS,
@@ -15,9 +17,12 @@ from .categories import (
     user_categories,
 )
 from .categories import plain as _plain
-from .ledger import month_budgets, month_of, month_range, previous_month, totals
+from .ledger import CurrencyNet, month_budgets, month_of, month_range, net_worth, previous_month, totals
 from .models import (
+    AccountIn,
+    AccountName,
     Amount,
+    Balance,
     CategoryEmoji,
     CategoryIn,
     CategoryName,
@@ -25,6 +30,7 @@ from .models import (
     Currency,
     CurrencyBudget,
     Expense,
+    ExpenseAccount,
     ExpenseCategory,
     ExpenseTitle,
     Limit,
@@ -54,6 +60,8 @@ _CATEGORY = (
     " fits, the result is unknown_category with the user's categories: pick one of them, or ask the"
     " user whether to create one -- never create one they did not ask for."
 )
+
+_NOT_A_BALANCE = " A remaining balance is not an expense; use expenses.balance_set."
 
 
 def _category_row(row: ExpenseCategory) -> dict:
@@ -164,9 +172,25 @@ def _month(ctx: AppContext, month: str | None) -> str | None:
     return month_of(today) if today else None
 
 
+async def _currency_or_ask(ctx: AppContext, currency: str | None, evidence: str | None) -> tuple[str, bool] | dict:
+    """expenses.log's rule, which account_create shares (spec §5.1): the currency the user typed, else the one every
+    recent expense is in, else {"error": "ask_currency"}. The bool says whether the user named it."""
+    if currency is not None and evidence is not None and _names_currency(evidence, ctx.user_message, currency):
+        return currency, True
+    # Not typed, so not the model's pick either: the currency every recent expense is in, else ask.
+    used = await _recent_currencies(ctx)
+    if len(used) != 1:
+        return {"error": "ask_currency", "used": used}
+    return used[0], False
+
+
 @tool(
     "expenses.log",
-    'Log one expense the user made. amount is a decimal string such as "14.50".' + _CURRENCY + _DAY + _CATEGORY,
+    'Log one expense the user made. amount is a decimal string such as "14.50".'
+    + _CURRENCY
+    + _DAY
+    + _CATEGORY
+    + _NOT_A_BALANCE,
 )
 async def expenses_log(
     ctx: AppContext,
@@ -177,17 +201,10 @@ async def expenses_log(
     currency_evidence: str | None = None,
     spent_on: date | None = None,
 ) -> dict:
-    named = (
-        currency is not None
-        and currency_evidence is not None
-        and _names_currency(currency_evidence, ctx.user_message, currency)
-    )
-    if not named:
-        # Not typed, so not the model's pick either: the currency every recent expense is in, else ask.
-        used = await _recent_currencies(ctx)
-        if len(used) != 1:
-            return {"error": "ask_currency", "used": used}
-        currency = used[0]
+    picked = await _currency_or_ask(ctx, currency, currency_evidence)
+    if isinstance(picked, dict):
+        return picked
+    currency, named = picked
     if spent_on is not None and _is_future(ctx, spent_on):
         return {"error": "future_date"}
     day = spent_on or _today(ctx)
@@ -457,6 +474,179 @@ async def expenses_budget_off(ctx: AppContext, currency: Currency, month: Month 
     return {"turned_off": currency, "from_month": month}
 
 
+_ACCOUNT = (
+    " kind is asset (cash, a bank or e-wallet balance, savings, investments, property) or debt (a credit card, a"
+    " loan). type is one of that kind's types; leave it out when unsure. balance is a decimal string such as"
+    ' "12000000", at least 0; a debt\'s balance is what is owed.'
+)
+_AS_OF = " as_of is the user's local date the balance is from, YYYY-MM-DD; never a future date; leave it out for today."
+_BALANCE = (
+    " Use this, never expenses.log, when the user says what an account holds or owes now: a balance is not an"
+    ' expense. "VCB con 12tr", "so du Momo 750k", "my balance is", "I have $500 in Chase now" all set a balance.'
+)
+
+
+def _account_row(row: ExpenseAccount) -> dict:
+    return to_account_out(row).model_dump(mode="json")
+
+
+def _net_row(n: CurrencyNet) -> dict:
+    f = n.figures
+    return {
+        "currency": n.currency,
+        "net": f"{f.net:f}",
+        "assets_total": f"{f.assets_total:f}",
+        "debts_total": f"{f.debts_total:f}",
+        "change_vs_last_month": None if f.change_vs_last_month is None else f"{f.change_vs_last_month:f}",
+        "accounts": [
+            {
+                "name": a.name,
+                "kind": a.kind,
+                "type": a.type,
+                "balance": f"{a.balance:f}",
+                "balance_date": a.balance_date.isoformat(),
+            }
+            for a in n.accounts
+        ],
+    }
+
+
+def _net_worth_card(n: CurrencyNet, event: str, account: ExpenseAccount | None) -> dict:
+    # Spec §5.2: exactly these 8 params, "" for absent, read only by Expenses' own ChatCard. The title is data.
+    f = n.figures
+    return {
+        "app_id": "expenses",
+        "title": n.currency,
+        "params": {
+            "currency": n.currency,
+            "net": f"{f.net:f}",
+            "assetsTotal": f"{f.assets_total:f}",
+            "debtsTotal": f"{f.debts_total:f}",
+            "change": "" if f.change_vs_last_month is None else f"{f.change_vs_last_month:f}",
+            "accountName": account.name if account else "",
+            "accountBalance": f"{account.balance:f}" if account else "",
+            "event": event,
+        },
+    }
+
+
+def _net_today(ctx: AppContext) -> date:
+    # A read needs no zone (plan 1 deviation 9): without one, the server's UTC date stands in.
+    return _today(ctx) or datetime.now(UTC).date()
+
+
+async def _card_after_write(ctx: AppContext, row: ExpenseAccount, event: str) -> dict:
+    """The card after a write, or {"error": "account_not_found"} when the account vanished meanwhile."""
+    n = next((n for n in await net_worth(ctx, _net_today(ctx)) if n.currency == row.currency), None)
+    if n is None:
+        return {"error": "account_not_found"}
+    return _net_worth_card(n, event, row)
+
+
+@tool(
+    "expenses.net_worth",
+    "The user's net worth per currency: what their asset accounts hold minus what their debt accounts owe, each"
+    " account's balance and the day it is from, and the change since the end of last month. Balances are only what"
+    " the user set; nothing else moves them. currency picks which currency the card shows.",
+    read_only=True,
+)
+async def expenses_net_worth(ctx: AppContext, currency: Currency | None = None) -> dict:
+    nets = await net_worth(ctx, _net_today(ctx))
+    if not nets:
+        return {"currencies": []}
+    shown = next((n for n in nets if n.currency == currency), nets[0])
+    return {"currencies": [_net_row(n) for n in nets], "display": _net_worth_card(shown, "net_worth", None)}
+
+
+@tool(
+    "expenses.account_create",
+    "Add an account the user keeps a balance for, with its balance now. Only when the user asked for a new account"
+    " or agreed to one you proposed; never create one because a name was not found." + _ACCOUNT + _AS_OF + _CURRENCY,
+)
+async def expenses_account_create(
+    ctx: AppContext,
+    name: AccountName,
+    kind: Literal["asset", "debt"],
+    balance: Balance,
+    type: Literal["cash", "bank", "ewallet", "savings", "investment", "property", "credit_card", "loan", "other"]
+    | None = None,
+    as_of: date | None = None,
+    currency: Currency | None = None,
+    currency_evidence: str | None = None,
+) -> dict:
+    picked = await _currency_or_ask(ctx, currency, currency_evidence)
+    if isinstance(picked, dict):
+        return picked
+    code, named = picked
+    if as_of is not None and _is_future(ctx, as_of):
+        return {"error": "future_date"}
+    day = as_of or _today(ctx)
+    if day is None:
+        return {"error": "timezone_unknown"}
+    # A missing type is other: "...bank" names are the model's to read, not the server's (spec §5.1).
+    chosen = type or "other"
+    if chosen not in ACCOUNT_TYPES[kind]:
+        return {"error": "bad_account_type", "types": list(ACCOUNT_TYPES[kind])}
+    try:
+        row = await create_account(
+            ctx,
+            AccountIn(name=name, emoji=None, kind=kind, type=chosen, currency=code, balance=balance, as_of=day),
+        )
+    except AppError as e:
+        return _error(e)
+    out = _account_row(row)
+    if not named:
+        out["currency_assumed"] = True
+    card = await _card_after_write(ctx, row, "account_created")
+    if "error" in card:
+        return card
+    out["display"] = card
+    return out
+
+
+@tool(
+    "expenses.balance_set",
+    "Set an account's balance as of a day; the amount is in the account's currency." + _BALANCE + " account is the"
+    " account's name or its id. The result unknown_account lists the user's accounts: ask which one they meant, or"
+    " whether to add it with expenses.account_create -- never create one unasked. The result ambiguous_account lists"
+    " the matches with their ids: ask which one, then call again with its id. balance is a decimal string, at least"
+    " 0." + _AS_OF,
+)
+async def expenses_balance_set(
+    ctx: AppContext, account: AccountName, balance: Balance, as_of: date | None = None
+) -> dict:
+    rows = await user_accounts(ctx)
+    found = find_accounts(rows, account)
+    if not found:
+        return {
+            "error": "unknown_account",
+            "accounts": [{"name": r.name, "kind": r.kind, "currency": r.currency} for r in rows],
+        }
+    if len(found) > 1:
+        return {
+            "error": "ambiguous_account",
+            "accounts": [
+                {"id": str(r.id), "name": r.name, "kind": r.kind, "currency": r.currency, "balance": f"{r.balance:f}"}
+                for r in found
+            ],
+        }
+    if as_of is not None and _is_future(ctx, as_of):
+        return {"error": "future_date"}
+    day = as_of or _today(ctx)
+    if day is None:
+        return {"error": "timezone_unknown"}
+    try:
+        row = await set_balance(ctx, found[0], balance, day)
+    except AppError as e:
+        return _error(e)
+    out = _account_row(row)
+    card = await _card_after_write(ctx, row, "balance_set")
+    if "error" in card:
+        return card
+    out["display"] = card
+    return out
+
+
 TOOLS = [
     expenses_log,
     expenses_list,
@@ -470,4 +660,7 @@ TOOLS = [
     expenses_budget,
     expenses_budget_set,
     expenses_budget_off,
+    expenses_net_worth,
+    expenses_account_create,
+    expenses_balance_set,
 ]

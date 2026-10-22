@@ -306,6 +306,104 @@ internal fun BudgetChatCard(card: BudgetCard, today: LocalDate, onOpen: (() -> U
     }
 }
 
+internal enum class NetWorthEvent { NetWorth, AccountCreated, BalanceSet }
+
+/** What the account tools put in their card (apps/expenses/service/tools.py `_net_worth_card`). */
+internal data class NetWorthCard(
+    val currency: String,
+    val net: String,
+    val assetsTotal: String,
+    val debtsTotal: String,
+    // null without last month's point.
+    val change: String?,
+    // The account the write was about; null on the plain read.
+    val accountName: String?,
+    val accountBalance: String?,
+    val event: NetWorthEvent,
+    val cardId: String?,
+)
+
+/** A net-worth card with every field readable, else null (and the AppEntry falls back to the default card). */
+internal fun netWorthCardOf(card: ChatCard): NetWorthCard? {
+    val p = card.params.orEmpty()
+    val event = when (p["event"]) {
+        "net_worth" -> NetWorthEvent.NetWorth
+        "account_created" -> NetWorthEvent.AccountCreated
+        "balance_set" -> NetWorthEvent.BalanceSet
+        else -> return null
+    }
+    fun decimal(key: String) = p[key]?.takeIf { it.toBigDecimalOrNull() != null }
+    // "" means none; anything else must be a number.
+    val accountBalance = p["accountBalance"]?.ifEmpty { null }?.let { decimal("accountBalance") ?: return null }
+    val accountName = p["accountName"]?.ifEmpty { null }
+    // A write's card names its account.
+    if (event != NetWorthEvent.NetWorth && (accountName == null || accountBalance == null)) return null
+    return NetWorthCard(
+        currency = p["currency"]?.ifEmpty { null } ?: return null,
+        net = decimal("net") ?: return null,
+        assetsTotal = decimal("assetsTotal") ?: return null,
+        debtsTotal = decimal("debtsTotal") ?: return null,
+        change = p["change"]?.ifEmpty { null }?.let { decimal("change") ?: return null },
+        accountName = accountName,
+        accountBalance = accountBalance,
+        event = event,
+        cardId = card.id,
+    )
+}
+
+/**
+ * The net worth after a chat read or write (spec §5.2): for a write, "VCB: ₫12,000,000" over "Net worth ₫152,000,000";
+ * for a read, the net. Then the split and "+X since last month" (plan 1 deviation 10: the card carries no month).
+ * Open lands on the Assets view. Nothing on it writes, so it has no ViewModel.
+ */
+@Composable
+internal fun NetWorthChatCard(card: NetWorthCard, onOpen: (() -> Unit)?) {
+    val locale = LocalConfiguration.current.locales[0]
+    val event = when (card.event) {
+        NetWorthEvent.NetWorth -> R.string.expenses_assets_net_worth
+        NetWorthEvent.AccountCreated -> R.string.expenses_card_account_created
+        NetWorthEvent.BalanceSet -> R.string.expenses_card_balance_set
+    }
+    ActionCard(
+        icon = AppIcon.Drawable(R.drawable.expenses_ic_app),
+        accent = EXPENSES_ACCENT,
+        appName = stringResource(R.string.expenses_title),
+        event = stringResource(event),
+        onClick = onOpen,
+        actions = onOpen?.let { open -> { CardAction(stringResource(R.string.expenses_card_open_assets), open) } },
+    ) {
+        val net = formatMoney(card.net, card.currency, locale)
+        val account = card.accountName
+        val balance = card.accountBalance
+        if (account != null && balance != null) {
+            val owned = formatMoney(balance, card.currency, locale)
+            Text(
+                stringResource(R.string.expenses_card_account_line, account, owned),
+                style = MaterialTheme.typography.headlineSmall,
+            )
+            Text(stringResource(R.string.expenses_card_net_line, net), style = MaterialTheme.typography.titleMedium)
+        } else {
+            Text(net, style = MaterialTheme.typography.headlineSmall)
+        }
+        Text(
+            stringResource(
+                R.string.expenses_assets_split,
+                formatMoney(card.assetsTotal, card.currency, locale),
+                formatMoney(card.debtsTotal, card.currency, locale),
+            ),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        card.change?.let {
+            Text(
+                stringResource(R.string.expenses_card_change, signedMoney(it, card.currency, locale)),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
 @Composable
 private fun monthLine(card: ExpenseCard, today: LocalDate, category: String, locale: Locale): String {
     val total = formatMoney(card.monthTotal, card.currency, locale)
@@ -393,6 +491,39 @@ private fun BudgetChatCardPreview() {
             BudgetChatCard(card, LocalDate.of(2026, 10, 5), onOpen = {})
             // Seen a month later: the per-day figure was October's, so only what was spent.
             BudgetChatCard(card, LocalDate.of(2026, 11, 2), onOpen = {})
+        }
+    }
+}
+
+@Preview(name = "Net-worth card, light", showBackground = true)
+@Composable
+private fun NetWorthChatCardLight() = NetWorthChatCardPreview()
+
+@Preview(name = "Net-worth card, dark", showBackground = true, uiMode = UI_MODE_NIGHT_YES)
+@Composable
+private fun NetWorthChatCardDark() = NetWorthChatCardPreview()
+
+@Composable
+private fun NetWorthChatCardPreview() {
+    val written = NetWorthCard(
+        currency = "VND",
+        net = "152000000",
+        assetsTotal = "160200000",
+        debtsTotal = "8200000",
+        change = "1200000",
+        accountName = "VCB",
+        accountBalance = "12000000",
+        event = NetWorthEvent.BalanceSet,
+        cardId = null,
+    )
+    SuperinTheme {
+        Column(Modifier.padding(Spacing.base)) {
+            NetWorthChatCard(written, onOpen = {})
+            // The plain read, in a first month: no account line, no change.
+            NetWorthChatCard(
+                written.copy(accountName = null, accountBalance = null, change = null, event = NetWorthEvent.NetWorth),
+                onOpen = {},
+            )
         }
     }
 }

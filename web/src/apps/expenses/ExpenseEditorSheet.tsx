@@ -217,7 +217,7 @@ export function ExpenseEditorSheet({
  * native select laid transparent over the whole row, as DateRow's input, so a tap anywhere on it opens the iOS wheel
  * rather than Material's dropdown. The select is what assistive tech reads, so the drawn text is hidden from it.
  */
-function CurrencySelect({ label, value, options, onChange }: {
+export function CurrencySelect({ label, value, options, onChange }: {
   label: string;
   value: string;
   options: readonly string[];

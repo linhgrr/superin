@@ -1,7 +1,7 @@
 "use client";
 import { useRef } from "react";
 import { AnimatePresence } from "motion/react";
-import { addMonths, monthName, monthYearLabel } from "@/platform/dates";
+import { addMonths, monthYearLabel } from "@/platform/dates";
 import { useT } from "@/platform/i18n";
 import { AnimatedRow } from "@/platform/ui/AnimatedRow";
 import { EditorSheet } from "@/platform/ui/EditorSheet";
@@ -13,7 +13,8 @@ import { resolve, type UserMessage } from "@/platform/userMessage";
 import { CategoryGlyph } from "./CategoriesSheet";
 import type { CategoryOut, CurrencyBudget, CurrencyTotal } from "./expensesApi";
 import {
-  budgetDraftTotal, budgetDraftValid, formatMoney, groupAmount, isPositive, lookOf, suggestsAnything, type BudgetDraft, type CategoryLook,
+  budgetDraftTotal, budgetDraftValid, formatMoney, groupAmount, isPositive, lookOf, monthInSentence, suggestsAnything, type BudgetDraft,
+  type CategoryLook,
 } from "./expensesLogic";
 
 /** Where a limit row's field starts: the row's 16px inset, the 24px glyph box, the field's own 16px. The separator lines up on it. */
@@ -50,7 +51,8 @@ export function BudgetEditorSheet({
   const translator = useT();
   const { t, locale } = translator;
   const heading = t("expenses_budget_title", currency);
-  const previousMonth = monthName(addMonths(month, -1), locale);
+  // Mid-sentence in both of its lines: "Suggested from September", "Gợi ý từ tháng 9".
+  const previousMonth = monthInSentence(addMonths(month, -1), locale);
   const total = formatMoney(budgetDraftTotal(draft), currency, locale);
   const valid = budgetDraftValid(draft, categories.map((c) => c.key));
   const grouped = (v: string) => groupAmount(v, locale);

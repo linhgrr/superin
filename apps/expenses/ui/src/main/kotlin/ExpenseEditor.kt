@@ -359,7 +359,7 @@ private fun ChipGlyph(look: CategoryLook) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CurrencyField(selected: String, options: List<String>, onSelect: (String) -> Unit) {
+internal fun CurrencyField(selected: String, options: List<String>, onSelect: (String) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
         TextField(
@@ -389,7 +389,7 @@ private fun CurrencyField(selected: String, options: List<String>, onSelect: (St
 /** The DatePicker speaks UTC midnights, so the LocalDate goes through UTC both ways. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ExpenseDatePickerDialog(
+internal fun ExpenseDatePickerDialog(
     initial: LocalDate,
     today: LocalDate,
     onDismiss: () -> Unit,

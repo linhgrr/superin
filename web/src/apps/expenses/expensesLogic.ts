@@ -4,7 +4,9 @@ import type { Accent, AppNotification, NotificationArg } from "@/platform/AppEnt
 import { dayOrNull, daysInMonth, monthOf } from "@/platform/dates";
 import type { Locale, Translator } from "@/platform/i18n";
 import type { UserMessage } from "@/platform/userMessage";
-import type { CategoryDeleted, CategoryOut, CurrencyBudget, Expense, ExpenseIn, ExpenseUpdate } from "./expensesApi";
+import type {
+  AccountEdit, AccountIn, AccountOut, BalanceIn, CategoryDeleted, CategoryOut, CurrencyBudget, Expense, ExpenseIn, ExpenseUpdate,
+} from "./expensesApi";
 
 export { relativeDay } from "@/platform/dates";
 
@@ -22,6 +24,11 @@ export const EXPENSES_MESSAGES: Record<string, UserMessage> = {
   expenses_category_name_required: { key: "expenses_category_name_required" },
   expenses_category_limit: { key: "expenses_category_limit" },
   expenses_category_locked: { key: "expenses_category_locked" },
+  expenses_bad_account_type: { key: "expenses_bad_account_type" },
+  expenses_account_limit: { key: "expenses_account_limit" },
+  expenses_future_date: { key: "expenses_future_date" },
+  expenses_date_too_old: { key: "expenses_date_too_old" },
+  expenses_history_full: { key: "expenses_history_full" },
 };
 
 /** The category every expense of a deleted one moves to (apps/expenses/service/categories.py `OTHER`). */
@@ -544,6 +551,256 @@ export function expensesToolLabel(tool: string): string | null {
     case "expenses.budget": return "expenses_tool_budget";
     case "expenses.budget_set": return "expenses_tool_budget_set";
     case "expenses.budget_off": return "expenses_tool_budget_off";
+    case "expenses.net_worth": return "expenses_tool_net_worth";
+    case "expenses.account_create": return "expenses_tool_account_create";
+    case "expenses.balance_set": return "expenses_tool_balance_set";
     default: return null;
   }
+}
+
+/** AssetsLogic.kt: the two kinds, and each one's types in chip order (apps/expenses/service/accounts.py holds the same). */
+export const ASSET = "asset";
+export const DEBT = "debt";
+export const ASSET_TYPES = ["cash", "bank", "ewallet", "savings", "investment", "property", "other"] as const;
+export const DEBT_TYPES = ["credit_card", "loan", "other"] as const;
+/** The server's name bound (apps/expenses/service/models.py AccountName): 1..40 characters. */
+export const ACCOUNT_NAME_MAX = 40;
+
+export const typesOf = (kind: string): readonly string[] => (kind === DEBT ? DEBT_TYPES : ASSET_TYPES);
+
+const KNOWN_TYPES = new Set<string>([...ASSET_TYPES, ...DEBT_TYPES]);
+/** A type's label key (AssetsLogic.kt typeLabel); a type this build does not know reads as Other. */
+export const typeLabelKey = (type: string): string => `expenses_account_type_${KNOWN_TYPES.has(type) ? type : "other"}`;
+
+const GLYPHS = new Map<string, string>([
+  ["cash", "💵"], ["bank", "🏦"], ["ewallet", "📱"], ["savings", "🐷"], ["investment", "📈"], ["property", "🏠"],
+  ["credit_card", "💳"], ["loan", "🧾"],
+]);
+/**
+ * AssetsLogic.kt accountGlyph (plan 1 deviation 7): the emoji, else the type's glyph. A type this build does not know
+ * reads as its kind's other, so a newer server's type never breaks a row.
+ */
+export const accountGlyph = (kind: string, type: string, emoji: string | null = null): string =>
+  emoji ?? GLYPHS.get(type) ?? (kind === DEBT ? "📄" : "💼");
+
+/**
+ * AssetsLogic.kt parseBalance (plan 1 deviation 2): at least 0, two decimals, 13 digits before the point, written plain
+ * as BigDecimal.toPlainString does ("007" is "7", "12." is "12"). "," reads as the point. null when it is not one.
+ */
+export function parseBalance(text: string): string | null {
+  const typed = text.trim().replaceAll(",", ".");
+  if (!/^\d+(\.\d{0,2})?$/.test(typed)) return null;
+  const [whole, fraction = ""] = typed.split(".");
+  const digits = whole.replace(/^0+(?=\d)/, "");
+  if (digits.length > 13) return null;
+  return fraction === "" ? digits : `${digits}.${fraction}`;
+}
+
+/** What the account sheet's fields hold, as typed (AssetsLogic.kt AccountDraft). `asOf` is "YYYY-MM-DD". */
+export type AccountDraft = {
+  kind: string; type: string; emoji: string; name: string; currency: string; balance: string; asOf: string;
+};
+
+export const defaultAccountType = (kind: string): string => (kind === DEBT ? "credit_card" : "bank");
+
+/** A new account (spec §4.3): a bank asset, or a credit-card debt, as of today. */
+export const accountDraftNew = (kind: string, currency: string, today: string): AccountDraft => ({
+  kind, type: defaultAccountType(kind), emoji: "", name: "", currency, balance: "", asOf: today,
+});
+
+/**
+ * `a` as the sheet opens it: its own fields, and today as the as-of date, so Save with nothing changed sends nothing
+ * and a typed balance lands today. The balance without trailing zeros: "12000000.00" reads "12000000".
+ */
+export const accountDraftOf = (a: AccountOut, today: string): AccountDraft => ({
+  kind: a.kind, type: a.type, emoji: a.emoji ?? "", name: a.name, currency: a.currency, balance: shownLimit(a.balance), asOf: today,
+});
+
+/** The other kind: a type it does not have goes back to its default; other is in both, so it stays. */
+export const accountDraftWithKind = (d: AccountDraft, kind: string): AccountDraft =>
+  ({ ...d, kind, type: typesOf(kind).includes(d.type) ? d.type : defaultAccountType(kind) });
+
+/** The server's bounds (apps/expenses/service/models.py): a 1..40 name, a balance, a type of the kind. */
+export function accountDraftValid(d: AccountDraft): boolean {
+  const name = d.name.trim().length;
+  return name >= 1 && name <= ACCOUNT_NAME_MAX && parseBalance(d.balance) !== null && typesOf(d.kind).includes(d.type)
+    && CURRENCY.test(d.currency);
+}
+
+const emojiOrNull = (emoji: string): string | null => (emoji.trim() === "" ? null : emoji);
+
+/** The wire bodies; only for a valid draft. */
+export const accountDraftToInput = (d: AccountDraft): AccountIn => ({
+  name: d.name.trim(), emoji: emojiOrNull(d.emoji), kind: d.kind, type: d.type, currency: d.currency,
+  balance: parseBalance(d.balance)!, as_of: d.asOf,
+});
+export const accountDraftToEdit = (d: AccountDraft): AccountEdit =>
+  ({ name: d.name.trim(), emoji: emojiOrNull(d.emoji), kind: d.kind, type: d.type });
+export const accountDraftToBalance = (d: AccountDraft): BalanceIn => ({ balance: parseBalance(d.balance)!, as_of: d.asOf });
+
+/** Whether Save sends PUT /accounts/{id}: what the server would store differs from what `seed` opened with. */
+export function accountDetailsChanged(d: AccountDraft, seed: AccountDraft): boolean {
+  const a = accountDraftToEdit(d);
+  const b = accountDraftToEdit(seed);
+  return a.name !== b.name || a.emoji !== b.emoji || a.kind !== b.kind || a.type !== b.type;
+}
+
+/** Whether Save sends PUT /balance: another day, or another amount ("12" and "12.00" are one). */
+export function accountBalanceChanged(d: AccountDraft, seed: AccountDraft): boolean {
+  const now = parseBalance(d.balance);
+  const before = parseBalance(seed.balance);
+  if (now === null || before === null) return true;
+  return d.asOf !== seed.asOf || compareDecimals(decimalOf(now)!, decimalOf(before)!) !== 0;
+}
+
+/**
+ * `seed` once `saved`'s details went through and its balance did not (AssetsLogic.kt withDetailsOf, spec §4.3): the
+ * server now holds those details, so a retry re-sends only the balance, which still differs.
+ */
+export const accountDraftWithDetailsOf = (seed: AccountDraft, saved: AccountDraft): AccountDraft =>
+  ({ ...seed, kind: saved.kind, type: saved.type, emoji: saved.emoji, name: saved.name });
+
+/** A sparkline point (AssetsLogic.kt SparkPoint): x across 0..1 by month, y from 0 (the lowest net) to 1 (the highest). */
+export type SparkPoint = { x: number; y: number };
+
+/**
+ * The hero's 12 month-ends as points (AssetsLogic.kt sparkline, spec §4.2). A layout fraction, so a float is right
+ * here. A month with no net yet has none, so the line starts at the first point; a flat line sits at the middle.
+ */
+export function sparkline(nets: readonly (string | null)[]): (SparkPoint | null)[] {
+  const values = nets.map((n) => (n === null ? null : Number(n)));
+  const present = values.filter((v): v is number => v !== null);
+  if (present.length === 0) return values.map(() => null);
+  const low = Math.min(...present);
+  const span = Math.max(...present) - low;
+  const last = Math.max(nets.length - 1, 1);
+  return values.map((v, i) => (v === null ? null : { x: i / last, y: span === 0 ? 0.5 : (v - low) / span }));
+}
+
+/** BigDecimal.setScale(scale, HALF_EVEN). */
+function roundHalfEven(d: Decimal, scale: number): Decimal {
+  if (d.scale <= scale) return { unscaled: unscaledAt(d, scale), scale };
+  const divisor = TEN ** BigInt(d.scale - scale);
+  const negative = d.unscaled < ZERO;
+  const magnitude = negative ? -d.unscaled : d.unscaled;
+  let quotient = magnitude / divisor;
+  const twice = (magnitude % divisor) * BigInt(2);
+  if (twice > divisor || (twice === divisor && quotient % BigInt(2) === BigInt(1))) quotient += BigInt(1);
+  return { unscaled: negative ? -quotient : quotient, scale };
+}
+
+const FRACTION_DIGITS = new Map<string, number>();
+/**
+ * Java's Currency.defaultFractionDigits through Intl: VND and JPY 0, USD 2; a code Intl does not know, 2. Read once per
+ * currency, as shortDate keeps its format: the count calls this every frame.
+ */
+function fractionDigitsOf(currency: string): number {
+  let digits = FRACTION_DIGITS.get(currency);
+  if (digits === undefined) {
+    digits = KNOWN_CURRENCIES.has(currency)
+      ? new Intl.NumberFormat("en-US", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2
+      : 2;
+    FRACTION_DIGITS.set(currency, digits);
+  }
+  return digits;
+}
+
+/**
+ * AssetsLogic.kt countedAmount: the net partway through counting from `from` to `to` (spec §4.6), in thousandths of the
+ * way, exactly, then rounded half to even to the currency's own digits, so a count never shows a figure finer than the
+ * currency. `progress` 1 is exactly `to`.
+ */
+export function countedAmount(from: string, to: string, progress: number, currency: string): string {
+  if (progress >= 1) return to;
+  const a = decimalOf(from) ?? DECIMAL_ZERO;
+  const b = decimalOf(to) ?? DECIMAL_ZERO;
+  const scale = Math.max(a.scale, b.scale, 0);
+  const start = unscaledAt(a, scale);
+  // start × 1000 + (end − start) × thousandths: the value at scale + 3, with no rounding yet.
+  const exact = start * BigInt(1000) + (unscaledAt(b, scale) - start) * BigInt(Math.round(progress * 1000));
+  return plainOf(roundHalfEven({ unscaled: exact, scale: scale + 3 }, fractionDigitsOf(currency)));
+}
+
+const MONTHS_IN_SENTENCE = new Map<string, Intl.DateTimeFormat>();
+/**
+ * A month's name as it reads mid-sentence (AssetsLogic.kt monthInSentence): "vs end of September", "so với cuối tháng
+ * 9". Read off a day-and-month format, which writes the format form: `month: "long"` alone is the standalone form,
+ * which capitalises Vietnamese's "Tháng", as Java's LLLL does. `month` is "YYYY-MM".
+ */
+export function monthInSentence(month: string, locale: string): string {
+  let format = MONTHS_IN_SENTENCE.get(locale);
+  if (format === undefined) {
+    format = new Intl.DateTimeFormat(locale, { month: "long", day: "numeric", timeZone: "UTC" });
+    MONTHS_IN_SENTENCE.set(locale, format);
+  }
+  const [y, m] = month.split("-").map(Number);
+  return format.formatToParts(Date.UTC(y, m - 1, 1)).find((p) => p.type === "month")?.value ?? month;
+}
+
+/** The change line's figure: a "+" before a rise; formatMoney writes a fall's minus itself. */
+export const signedMoney = (amount: string, currency: string, locale: string): string =>
+  `${isPositive(amount) ? "+" : ""}${formatMoney(amount, currency, locale)}`;
+
+/** The server lists assets first, then debts, each oldest first (spec §1.1); the view keeps that order in each group.
+ *  Anything not an asset counts as a debt, as the server's net does. */
+export const assetAccounts = (accounts: readonly AccountOut[]): AccountOut[] => accounts.filter((a) => a.kind === ASSET);
+export const debtAccounts = (accounts: readonly AccountOut[]): AccountOut[] => accounts.filter((a) => a.kind !== ASSET);
+
+/** A new account's currency (spec §4.3): the Assets view's chip, else the Spending view's, else the locale's. */
+export const newAccountCurrency = (assets: string | null, spending: string | null, locale: Locale): string =>
+  assets ?? spending ?? defaultCurrency([], locale);
+
+const SHORT_DATES = new Map<string, Intl.DateTimeFormat>();
+/** "Oct 1" / "1 thg 10" (AssetsView.kt shortDate): the language's own month-and-day form, never a hand-built string. */
+export function shortDate(day: string, locale: string): string {
+  let format = SHORT_DATES.get(locale);
+  if (format === undefined) {
+    format = new Intl.DateTimeFormat(locale, { month: "short", day: "numeric", timeZone: "UTC" });
+    SHORT_DATES.set(locale, format);
+  }
+  const [y, m, d] = day.split("-").map(Number);
+  return format.format(Date.UTC(y, m - 1, d));
+}
+
+/** What the account tools put in their card (apps/expenses/service/tools.py `_net_worth_card`, ExpensesChatCard.kt). */
+export type NetWorthCard = {
+  currency: string; net: string; assetsTotal: string; debtsTotal: string;
+  // null without last month's point; the account fields null on the plain read.
+  change: string | null; accountName: string | null; accountBalance: string | null;
+  event: "net_worth" | "account_created" | "balance_set"; cardId: string | null;
+};
+
+/** A net-worth card's own events (ExpensesAppEntry.kt NET_WORTH_EVENTS). */
+const NET_WORTH_EVENTS: readonly string[] = ["net_worth", "account_created", "balance_set"];
+
+/** A net-worth card with every field readable, else null (and the entry falls back to the default card). */
+export function netWorthCardOf(card: components["schemas"]["ChatCard"]): NetWorthCard | null {
+  const p = card.params ?? {};
+  const event = p.event;
+  if (event !== "net_worth" && event !== "account_created" && event !== "balance_set") return null;
+  const currency = p.currency || null;
+  const net = decimalOrNull(p.net);
+  const assetsTotal = decimalOrNull(p.assetsTotal);
+  const debtsTotal = decimalOrNull(p.debtsTotal);
+  // "" means none; anything else must be a number.
+  const change = p.change ? decimalOrNull(p.change) : null;
+  const accountBalance = p.accountBalance ? decimalOrNull(p.accountBalance) : null;
+  const accountName = p.accountName || null;
+  if (currency === null || net === null || assetsTotal === null || debtsTotal === null || (p.change && change === null)
+    || (p.accountBalance && accountBalance === null)) {
+    return null;
+  }
+  // A write's card names its account.
+  if (event !== "net_worth" && (accountName === null || accountBalance === null)) return null;
+  return { currency, net, assetsTotal, debtsTotal, change, accountName, accountBalance, event, cardId: card.id ?? null };
+}
+
+/** ExpensesAppEntry.kt AssetsTarget (plan 1 deviation 1): an account to open once loaded, and the first open's currency. */
+export type AssetsTarget = { account: string | null; currency: string | null };
+
+/** `view=assets`, an `account` param, or a net-worth card's params; anything else opens Spending. */
+export function assetsTargetOf(params: Readonly<Record<string, string>>): AssetsTarget | null {
+  const card = NET_WORTH_EVENTS.includes(params.event ?? "");
+  if (params.view !== "assets" && !params.account && !card) return null;
+  return { account: params.account || null, currency: params.currency || null };
 }

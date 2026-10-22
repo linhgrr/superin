@@ -489,6 +489,92 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/apps/expenses/assets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Assets */
+        get: operations["read_assets_v1_apps_expenses_assets_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/apps/expenses/accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add Account */
+        post: operations["add_account_v1_apps_expenses_accounts_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/apps/expenses/accounts/{account_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Put Account */
+        put: operations["put_account_v1_apps_expenses_accounts__account_id__put"];
+        post?: never;
+        /** Remove Account */
+        delete: operations["remove_account_v1_apps_expenses_accounts__account_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/apps/expenses/accounts/{account_id}/balance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Put Balance */
+        put: operations["put_balance_v1_apps_expenses_accounts__account_id__balance_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/apps/expenses/accounts/{account_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Undo Remove Account */
+        post: operations["undo_remove_account_v1_apps_expenses_accounts__account_id__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/apps/habits/habits": {
         parameters: {
             query?: never;
@@ -828,6 +914,86 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /**
+         * AccountDeleted
+         * @description What DELETE /accounts/{id} answers and the only body its restore takes (spec §3). Every field required: it is
+         *     both a response and a request body.
+         */
+        AccountDeleted: {
+            /** Id */
+            id: string;
+            account: components["schemas"]["AccountOut"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Snapshots */
+            snapshots: components["schemas"]["SnapshotRow"][];
+        };
+        /**
+         * AccountEdit
+         * @description PUT /accounts/{id}: the details only. The currency is fixed and no snapshot is written (spec §3).
+         */
+        AccountEdit: {
+            /** Name */
+            name: string;
+            /** Emoji */
+            emoji: string | null;
+            /** Kind */
+            kind: string;
+            /** Type */
+            type: string;
+        };
+        /**
+         * AccountIn
+         * @description POST /accounts' body (spec §3). Every field required, as_of included: the generated Kotlin leaves a defaulted
+         *     property out of the body, and the server's UTC today is not the device's local one.
+         */
+        AccountIn: {
+            /** Name */
+            name: string;
+            /** Emoji */
+            emoji: string | null;
+            /** Kind */
+            kind: string;
+            /** Type */
+            type: string;
+            /** Currency */
+            currency: string;
+            /** Balance */
+            balance: string;
+            /**
+             * As Of
+             * Format: date
+             */
+            as_of: string;
+        };
+        /**
+         * AccountOut
+         * @description Also inside AccountDeleted, a request body: no defaulted field.
+         */
+        AccountOut: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Emoji */
+            emoji: string | null;
+            /** Kind */
+            kind: string;
+            /** Type */
+            type: string;
+            /** Currency */
+            currency: string;
+            /** Balance */
+            balance: string;
+            /**
+             * Balance Date
+             * Format: date
+             */
+            balance_date: string;
+        };
+        /**
          * ActivityOut
          * @description One row of the Activity timeline (spec §5). Excludes `user_id`, as MessageOut does.
          */
@@ -870,6 +1036,41 @@ export interface components {
             };
             /** Request Id */
             request_id?: string | null;
+        };
+        /**
+         * AssetsOut
+         * @description GET /assets (spec §3), plan 1's fields: plan 2 adds loans and people. Response only.
+         */
+        AssetsOut: {
+            /** Currencies */
+            currencies: string[];
+            /** Currency */
+            currency: string | null;
+            /** Net */
+            net: string;
+            /** Assets Total */
+            assets_total: string;
+            /** Debts Total */
+            debts_total: string;
+            /** Change Vs Last Month */
+            change_vs_last_month: string | null;
+            /** Months */
+            months: components["schemas"]["MonthNet"][];
+            /** Accounts */
+            accounts: components["schemas"]["AccountOut"][];
+        };
+        /**
+         * BalanceIn
+         * @description PUT /accounts/{id}/balance (spec §2's as-of rule). Both required, as AccountIn's as_of is.
+         */
+        BalanceIn: {
+            /** Balance */
+            balance: string;
+            /**
+             * As Of
+             * Format: date
+             */
+            as_of: string;
         };
         /**
          * BudgetIn
@@ -1355,6 +1556,13 @@ export interface components {
             /** Next Cursor */
             next_cursor?: string | null;
         };
+        /** MonthNet */
+        MonthNet: {
+            /** Month */
+            month: string;
+            /** Net */
+            net: string | null;
+        };
         /** MovedLimit */
         MovedLimit: {
             /** Currency */
@@ -1572,6 +1780,16 @@ export interface components {
         ShoppingItems: {
             /** Items */
             items: components["schemas"]["ShoppingItemOut"][];
+        };
+        /** SnapshotRow */
+        SnapshotRow: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Balance */
+            balance: string;
         };
         /**
          * StoreAppOut
@@ -3059,6 +3277,273 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ExpenseOut"];
+                };
+            };
+            /** @description Coded client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Coded server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    read_assets_v1_apps_expenses_assets_get: {
+        parameters: {
+            query?: {
+                currency?: string | null;
+                today?: string | null;
+            };
+            header?: {
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssetsOut"];
+                };
+            };
+            /** @description Coded client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Coded server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    add_account_v1_apps_expenses_accounts_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountOut"];
+                };
+            };
+            /** @description Coded client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Coded server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    put_account_v1_apps_expenses_accounts__account_id__put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountOut"];
+                };
+            };
+            /** @description Coded client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Coded server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    remove_account_v1_apps_expenses_accounts__account_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountDeleted"];
+                };
+            };
+            /** @description Coded client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Coded server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    put_balance_v1_apps_expenses_accounts__account_id__balance_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BalanceIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountOut"];
+                };
+            };
+            /** @description Coded client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Coded server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    undo_remove_account_v1_apps_expenses_accounts__account_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountDeleted"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountOut"];
                 };
             };
             /** @description Coded client error */

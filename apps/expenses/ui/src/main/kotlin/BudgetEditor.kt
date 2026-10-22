@@ -118,8 +118,8 @@ internal fun BudgetEditorSheet(
     onDismiss: () -> Unit,
 ) {
     val locale = LocalConfiguration.current.locales[0]
-    // LLLL: the standalone month name, which reads right mid-sentence in both languages.
-    val previousMonth = DateTimeFormatter.ofPattern("LLLL", locale).format(month.minusMonths(1))
+    // Mid-sentence in both of its lines: "Suggested from September", "Gợi ý từ tháng 9".
+    val previousMonth = monthInSentence(month.minusMonths(1), locale)
     val valid = draft.isValid(categories.map { it.key })
     val grouping = remember(locale) { AmountGrouping(locale) }
     SuperinEditorSheet(dirty = dirty, onDismiss = onDismiss) {

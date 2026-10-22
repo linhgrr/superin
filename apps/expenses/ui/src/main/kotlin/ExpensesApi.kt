@@ -1,5 +1,11 @@
 package com.superin.apps.expenses
 
+import com.superin.apps.expenses.generated.AccountDeleted
+import com.superin.apps.expenses.generated.AccountEdit
+import com.superin.apps.expenses.generated.AccountIn
+import com.superin.apps.expenses.generated.AccountOut
+import com.superin.apps.expenses.generated.AssetsOut
+import com.superin.apps.expenses.generated.BalanceIn
 import com.superin.apps.expenses.generated.BudgetIn
 import com.superin.apps.expenses.generated.CategoryDeleted
 import com.superin.apps.expenses.generated.CategoryIn
@@ -25,6 +31,8 @@ import java.time.YearMonth
 private const val EXPENSES_PATH = "/v1/apps/expenses/expenses"
 private const val CATEGORIES_PATH = "/v1/apps/expenses/categories"
 private const val BUDGETS_PATH = "/v1/apps/expenses/budgets"
+private const val ASSETS_PATH = "/v1/apps/expenses/assets"
+private const val ACCOUNTS_PATH = "/v1/apps/expenses/accounts"
 
 // Expenses' own error codes (apps/expenses/service/api.py). The SDK maps only the platform's.
 internal val EXPENSES_MESSAGES = mapOf(
@@ -37,6 +45,11 @@ internal val EXPENSES_MESSAGES = mapOf(
     "expenses_category_name_required" to UserMessage(R.string.expenses_category_name_required),
     "expenses_category_limit" to UserMessage(R.string.expenses_category_limit),
     "expenses_category_locked" to UserMessage(R.string.expenses_category_locked),
+    "expenses_bad_account_type" to UserMessage(R.string.expenses_bad_account_type),
+    "expenses_account_limit" to UserMessage(R.string.expenses_account_limit),
+    "expenses_future_date" to UserMessage(R.string.expenses_future_date),
+    "expenses_date_too_old" to UserMessage(R.string.expenses_date_too_old),
+    "expenses_history_full" to UserMessage(R.string.expenses_history_full),
 )
 
 // Always built from the PlatformHttp that AppEntry.Content() hands down. No status handling:
@@ -88,4 +101,30 @@ class ExpensesApi(http: PlatformHttp) {
 
     suspend fun restoreCategory(deleted: CategoryDeleted): CategoryOut =
         client.post("$CATEGORIES_PATH/${deleted.category.key}/restore") { setBody(deleted) }.body()
+
+    /** One currency's Assets view: the net, its change, the 12 month-ends and the accounts. [currency] is the one
+     *  asked for, null for the user's first; the server falls back to that one when the user has none in it.
+     *  [today] is the device's day, which ends the twelve months. */
+    suspend fun assets(currency: String?, today: LocalDate): AssetsOut = client.get(ASSETS_PATH) {
+        url {
+            currency?.let { parameters.append("currency", it) }
+            parameters.append("today", today.toString())
+        }
+    }.body()
+
+    suspend fun createAccount(input: AccountIn): AccountOut = client.post(ACCOUNTS_PATH) { setBody(input) }.body()
+
+    /** The details only: the currency is fixed, and the balance has its own write. */
+    suspend fun editAccount(id: String, input: AccountEdit): AccountOut =
+        client.put("$ACCOUNTS_PATH/$id") { setBody(input) }.body()
+
+    /** The balance as of a day; the server keeps the latest-dated one as the account's balance. */
+    suspend fun setBalance(id: String, input: BalanceIn): AccountOut =
+        client.put("$ACCOUNTS_PATH/$id/balance") { setBody(input) }.body()
+
+    /** The account with its whole history: the only body [restoreAccount] may be given. */
+    suspend fun deleteAccount(id: String): AccountDeleted = client.delete("$ACCOUNTS_PATH/$id").body()
+
+    suspend fun restoreAccount(deleted: AccountDeleted): AccountOut =
+        client.post("$ACCOUNTS_PATH/${deleted.id}/restore") { setBody(deleted) }.body()
 }

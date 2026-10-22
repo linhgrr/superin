@@ -222,4 +222,25 @@ class ExpensesAppEntryTest {
             ),
         )
     }
+
+    @Test
+    fun `view=assets, an account id or a net-worth card opens the Assets view`() {
+        assertEquals(AssetsTarget(account = null, currency = null), assetsTargetOf(mapOf("view" to "assets")))
+        assertEquals(AssetsTarget(account = "a1", currency = null), assetsTargetOf(mapOf("account" to "a1")))
+        val card = mapOf(
+            "currency" to "VND",
+            "net" to "8000000",
+            "assetsTotal" to "10000000",
+            "debtsTotal" to "2000000",
+            "change" to "",
+            "accountName" to "VCB",
+            "accountBalance" to "10000000",
+            "event" to "balance_set",
+        )
+        assertEquals(AssetsTarget(account = null, currency = "VND"), assetsTargetOf(card))
+        assertEquals(AssetsTarget(account = null, currency = "VND"), assetsTargetOf(card + ("event" to "net_worth")))
+        assertNull(assetsTargetOf(emptyMap()))
+        assertNull(assetsTargetOf(mapOf("expenseId" to "e1", "currency" to "USD", "event" to "logged")))
+        assertNull(assetsTargetOf(mapOf("openBudget" to "VND", "currency" to "VND", "event" to "budget_set")))
+    }
 }
