@@ -2,10 +2,14 @@ import importlib
 import sys
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
+from server.account import delete_declared_plugin_data
+from server.loader import discover_app_collections
+from server.models import User
 from server.sdk import AppContext, AppError
 
 ZONE = "Asia/Ho_Chi_Minh"
@@ -360,3 +364,305 @@ async def test_a_restore_whose_account_is_gone_comes_back_unlinked(expenses_clie
     assert gone.goal.account_id == vcb
     await accounts().delete_account(c, vcb)
     assert (await g.restore_goal(c, str(row.id), gone)).account_id is None
+
+
+GOALS = "/v1/apps/expenses/goals"
+ACCOUNTS = "/v1/apps/expenses/accounts"
+
+
+def body(**overrides) -> dict:
+    fields = {
+        "name": "Tết",
+        "emoji": "🧧",
+        "currency": "VND",
+        "target": "10000000",
+        "due": None,
+        "account_id": None,
+        "contributions": [],
+    }
+    return fields | overrides
+
+
+def given(amount: str, day: date | None = None, note: str | None = None) -> dict:
+    return {"amount": amount, "date": (day or utc_today()).isoformat(), "note": note}
+
+
+async def create(client, **overrides) -> dict:
+    r = await client.post(GOALS, json=body(**overrides))
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+async def open_account(client, headers=None, **overrides) -> dict:
+    account = {
+        "name": "VCB",
+        "emoji": None,
+        "kind": "asset",
+        "type": "bank",
+        "currency": "VND",
+        "balance": "3000000",
+        "as_of": utc_today().isoformat(),
+    }
+    r = await client.post(ACCOUNTS, json=account | overrides, headers=headers)
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+def months_to(due: date, today: date) -> int:
+    # This month counted: the spec §2 definition, written out independently of goals.month_gap.
+    return (due.year - today.year) * 12 + due.month - today.month + 1
+
+
+async def test_creating_a_fund_answers_the_whole_goal_with_its_derived_figures(expenses_client):
+    t = utc_today()
+    out = await create(expenses_client, name="  Tết  ", contributions=[given("1000000", t, "lương")])
+    assert out == {
+        "id": out["id"],
+        "name": "Tết",
+        "emoji": "🧧",
+        "currency": "VND",
+        "target": "10000000",
+        "due": None,
+        "account_id": None,
+        "account_name": None,
+        "contributions": [{"amount": "1000000", "date": t.isoformat(), "note": "lương"}],
+        "progress": "1000000",
+        "ratio": "0.1000",
+        "reached": False,
+        "pace": None,
+        "overdue_months": None,
+    }
+    due = date(t.year + 1, 12, 31)
+    dated = await create(expenses_client, name="Laptop", due=due.isoformat(), contributions=[given("1000000", t)])
+    page = (await expenses_client.get(GOALS, params={"today": t.isoformat()})).json()
+    months = months_to(due, t)
+    assert [g["name"] for g in page["goals"]] == ["Laptop", "Tết"]
+    assert page["goals"][0]["pace"] == {"per_month": str(-(-9000000 // months)), "months_left": months}
+    assert page["goals"][0]["id"] == dated["id"]
+
+
+async def test_the_funds_read_lists_open_goals_by_due_date_then_reached_ones_and_every_asset_account(
+    expenses_client,
+):
+    t = utc_today()
+    vcb = await open_account(expenses_client)
+    chase = await open_account(expenses_client, name="Chase", currency="USD", balance="10")
+    await open_account(expenses_client, name="Visa", kind="debt", type="credit_card")
+    undated = await create(expenses_client, name="Laptop")
+    late = await create(expenses_client, name="Xe", due=(t - timedelta(days=70)).isoformat())
+    soon = await create(expenses_client, name="Tết", due=(t + timedelta(days=100)).isoformat())
+    done = await create(expenses_client, name="Nhà", target="3000000", account_id=vcb["id"])
+    page = (await expenses_client.get(GOALS, params={"today": t.isoformat()})).json()
+    assert [g["id"] for g in page["goals"]] == [late["id"], soon["id"], undated["id"], done["id"]]
+    assert page["goals"][0]["overdue_months"] >= 2 and page["goals"][0]["pace"] is None
+    linked = page["goals"][3]
+    assert (linked["account_id"], linked["account_name"], linked["progress"], linked["reached"]) == (
+        vcb["id"],
+        "VCB",
+        "3000000",
+        True,
+    )
+    assert [a["id"] for a in page["accounts"]] == [vcb["id"], chase["id"]]
+
+
+async def test_a_today_more_than_a_day_off_is_refused(expenses_client):
+    far = (utc_today() + timedelta(days=3)).isoformat()
+    r = await expenses_client.get(GOALS, params={"today": far})
+    assert r.status_code == 422 and r.json()["error"]["code"] == "expenses_bad_day"
+    assert (await expenses_client.get(GOALS)).json() == {"goals": [], "accounts": []}
+
+
+async def test_a_put_replaces_the_whole_goal_and_keeps_its_currency(expenses_client):
+    t = utc_today()
+    g = await create(expenses_client)
+    url = f"{GOALS}/{g['id']}"
+    moves = [given("500000", t), given("-200000", t - timedelta(days=4), "rút")]
+    r = await expenses_client.put(url, json=body(name="Tết 2027", target="2E+7", contributions=moves))
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert (out["id"], out["name"], out["target"], out["progress"]) == (g["id"], "Tết 2027", "20000000", "300000")
+    assert [c["amount"] for c in out["contributions"]] == ["-200000", "500000"]
+    for overrides, code in [
+        ({"currency": "USD"}, "expenses_goal_currency"),
+        ({"contributions": [given("-1")]}, "expenses_goal_overdrawn"),
+        ({"account_id": "f" * 24}, "expenses_goal_account"),
+        ({"contributions": [given("1", t + timedelta(days=2))]}, "expenses_future_date"),
+    ]:
+        r = await expenses_client.put(url, json=body(**overrides))
+        assert r.status_code == 422 and r.json()["error"]["code"] == code, overrides
+
+
+async def test_add_records_money_in_and_out_and_refuses_a_linked_fund(expenses_client):
+    t = utc_today()
+    g = await create(expenses_client)
+    url = f"{GOALS}/{g['id']}/add"
+    r = await expenses_client.post(url, json=given("2000000", t, "lương"))
+    assert r.status_code == 200, r.text
+    r = await expenses_client.post(url, json=given("-500000", t))
+    assert (r.json()["progress"], r.json()["ratio"]) == ("1500000", "0.1500")
+    for amount, day, code in [
+        ("-1500001", t, "expenses_goal_overdrawn"),
+        ("1", t + timedelta(days=2), "expenses_future_date"),
+    ]:
+        r = await expenses_client.post(url, json=given(amount, day))
+        assert r.status_code == 422 and r.json()["error"]["code"] == code, amount
+    assert (await expenses_client.post(url, json=given("0"))).status_code == 422
+    linked = await create(expenses_client, name="Nhà", account_id=(await open_account(expenses_client))["id"])
+    r = await expenses_client.post(f"{GOALS}/{linked['id']}/add", json=given("1"))
+    assert r.status_code == 409 and r.json()["error"]["code"] == "expenses_goal_linked"
+
+
+async def test_the_goal_cap_and_the_contribution_cap_answer_409(expenses_client, monkeypatch):
+    monkeypatch.setattr(goals(), "GOAL_CAP", 1)
+    monkeypatch.setattr(goals(), "CONTRIBUTION_CAP", 1)
+    g = await create(expenses_client)
+    r = await expenses_client.post(GOALS, json=body(name="Laptop"))
+    assert r.status_code == 409 and r.json()["error"]["code"] == "expenses_goal_limit"
+    url = f"{GOALS}/{g['id']}/add"
+    assert (await expenses_client.post(url, json=given("1"))).status_code == 200
+    full = await expenses_client.post(url, json=given("1"))
+    assert full.status_code == 409 and full.json()["error"]["code"] == "expenses_contributions_full"
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"name": " "},
+        {"name": "x" * 41},
+        {"emoji": " "},
+        {"emoji": "x" * 17},
+        {"currency": "vnd"},
+        {"target": "0"},
+        {"target": "-5"},
+        {"target": "1.234"},
+        {"due": "2026-13-01"},
+        {"account_id": "nope"},
+        {"contributions": [{"amount": "0", "date": "2026-10-01", "note": None}]},
+        {"contributions": [{"amount": "1.234", "date": "2026-10-01", "note": None}]},
+        {"contributions": [{"amount": "1", "date": "2026-10-01", "note": "x" * 101}]},
+        {"contributions": [{"amount": "1", "date": "2026-10-01"}]},
+        {"contributions": [{"amount": "1", "date": "2026-10-01", "note": None}] * 501},
+    ],
+)
+async def test_the_goal_body_is_checked(expenses_client, overrides):
+    assert (await expenses_client.post(GOALS, json=body(**overrides))).status_code == 422
+
+
+async def test_every_goal_field_is_required_the_nullable_ones_too(expenses_client):
+    for key in body():
+        r = await expenses_client.post(GOALS, json={k: v for k, v in body().items() if k != key})
+        assert r.status_code == 422, key
+    g = await create(expenses_client)
+    for key in ("amount", "date", "note"):
+        r = await expenses_client.post(f"{GOALS}/{g['id']}/add", json={k: v for k, v in given("1").items() if k != key})
+        assert r.status_code == 422, key
+
+
+async def test_delete_hands_back_the_goal_and_restore_brings_it_back_once(expenses_client):
+    g = await create(expenses_client, contributions=[given("1000000")])
+    r = await expenses_client.delete(f"{GOALS}/{g['id']}")
+    assert r.status_code == 200
+    gone = r.json()
+    assert set(gone) == {"id", "goal", "created_at"} and gone["id"] == g["id"] and gone["goal"] == g
+    assert (await expenses_client.get(GOALS)).json()["goals"] == []
+    back = await expenses_client.post(f"{GOALS}/{g['id']}/restore", json=gone)
+    assert back.status_code == 200 and back.json() == g
+    assert [x["id"] for x in (await expenses_client.get(GOALS)).json()["goals"]] == [g["id"]]
+    again = await expenses_client.post(f"{GOALS}/{g['id']}/restore", json=gone)
+    assert again.status_code == 404 and again.json()["error"]["code"] == "expenses_not_found"
+
+
+async def test_a_goal_restore_takes_only_what_this_user_deleted_and_refuses_a_tampered_body_without_spending_the_undo(
+    expenses_client, entitled_user
+):
+    other = await entitled_user("dev-expenses-2")
+    g = await create(expenses_client)
+    gone = (await expenses_client.delete(f"{GOALS}/{g['id']}")).json()
+    url = f"{GOALS}/{g['id']}/restore"
+    assert (await expenses_client.post(url, json=gone, headers=other)).status_code == 404
+    assert (await expenses_client.post(f"{GOALS}/{'f' * 24}/restore", json=gone)).status_code == 404
+    for tampered in ({"name": ""}, {"target": "0"}):
+        r = await expenses_client.post(url, json=gone | {"goal": gone["goal"] | tampered})
+        assert r.status_code == 404 and r.json()["error"]["code"] == "expenses_not_found", tampered
+    over = gone | {"goal": gone["goal"] | {"contributions": [given("-1")]}}
+    r = await expenses_client.post(url, json=over)
+    assert r.status_code == 422 and r.json()["error"]["code"] == "expenses_goal_overdrawn"
+    # The refused bodies spent nothing: the real Undo still works.
+    assert (await expenses_client.post(url, json=gone)).status_code == 200
+
+
+async def test_a_restored_goal_keeps_its_place(expenses_client, expenses_user):
+    first = await create(expenses_client, name="Laptop")
+    second = await create(expenses_client, name="Xe")
+    gone = (await expenses_client.delete(f"{GOALS}/{first['id']}")).json()
+    assert (await expenses_client.post(f"{GOALS}/{first['id']}/restore", json=gone)).status_code == 200
+    # created_at came back with it: undated ties list oldest first.
+    listed = (await expenses_client.get(GOALS)).json()["goals"]
+    assert [x["id"] for x in listed] == [first["id"], second["id"]]
+    row = await goals().find_goal(ctx(expenses_user), first["id"])
+    assert row.created_at == datetime.fromisoformat(gone["created_at"])
+
+
+async def test_goals_are_per_user(expenses_client, entitled_user):
+    other = await entitled_user("dev-expenses-2")
+    g = await create(expenses_client)
+    assert (await expenses_client.get(GOALS, headers=other)).json() == {"goals": [], "accounts": []}
+    url = f"{GOALS}/{g['id']}"
+    for r in [
+        await expenses_client.put(url, json=body(), headers=other),
+        await expenses_client.post(f"{url}/add", json=given("1"), headers=other),
+        await expenses_client.delete(url, headers=other),
+    ]:
+        assert r.status_code == 404 and r.json()["error"]["code"] == "expenses_not_found"
+    # Another user's account is no link either.
+    theirs = await open_account(expenses_client, headers=other)
+    r = await expenses_client.put(url, json=body(account_id=theirs["id"]))
+    assert r.status_code == 422 and r.json()["error"]["code"] == "expenses_goal_account"
+
+
+async def test_an_unknown_goal_id_is_not_found_and_a_malformed_one_is_refused(expenses_client):
+    unknown = f"{GOALS}/{'a' * 24}"
+    for r in [
+        await expenses_client.put(unknown, json=body()),
+        await expenses_client.post(f"{unknown}/add", json=given("1")),
+        await expenses_client.delete(unknown),
+    ]:
+        assert r.status_code == 404 and r.json()["error"]["code"] == "expenses_not_found"
+    assert (await expenses_client.delete(f"{GOALS}/nope")).status_code == 422
+
+
+async def test_deleting_the_linked_account_unlinks_the_fund_and_its_undo_relinks_it(expenses_client):
+    vcb = await open_account(expenses_client)
+    g = await create(expenses_client, account_id=vcb["id"], contributions=[given("100000")])
+    gone = (await expenses_client.delete(f"{ACCOUNTS}/{vcb['id']}")).json()
+    unlinked = (await expenses_client.get(GOALS)).json()["goals"][0]
+    assert (unlinked["id"], unlinked["account_id"], unlinked["progress"]) == (g["id"], None, "100000")
+    assert (await expenses_client.post(f"{ACCOUNTS}/{vcb['id']}/restore", json=gone)).status_code == 200
+    relinked = (await expenses_client.get(GOALS)).json()["goals"][0]
+    assert (relinked["account_id"], relinked["progress"]) == (vcb["id"], "3000000")
+
+
+async def test_erasure_wipes_the_goals(expenses_client, expenses_user):
+    await create(expenses_client)
+    names = discover_app_collections(Path(__file__).resolve().parents[2])
+    assert "expenses.goals" in names
+    removed = await delete_declared_plugin_data(expenses_user, User.get_motor_collection().database, names)
+    assert removed["expenses.goals"] == 1
+    assert (await expenses_client.get(GOALS)).json()["goals"] == []
+
+
+async def test_the_goal_models_keep_one_schema_each_and_require_every_field(expenses_client):
+    schemas = (await expenses_client.get("/openapi.json")).json()["components"]["schemas"]
+    ours = {"GoalIn", "AddIn", "GoalOut", "GoalPace", "Contribution", "GoalDeleted", "GoalsOut"}
+    assert not [n for n in schemas if n.endswith(("-Input", "-Output")) and n.split("-")[0] in ours]
+    every = {"name", "emoji", "currency", "target", "due", "account_id", "contributions"}
+    derived = {"id", "account_name", "progress", "ratio", "reached", "pace", "overdue_months"}
+    assert set(schemas["GoalIn"]["required"]) == every
+    assert set(schemas["GoalOut"]["required"]) == every | derived
+    assert set(schemas["AddIn"]["required"]) == {"amount", "date", "note"}
+    assert set(schemas["Contribution"]["required"]) == {"amount", "date", "note"}
+    assert set(schemas["GoalPace"]["required"]) == {"per_month", "months_left"}
+    assert set(schemas["GoalDeleted"]["required"]) == {"id", "goal", "created_at"}
+    assert set(schemas["GoalsOut"]["required"]) == {"goals", "accounts"}
+    assert schemas["GoalIn"]["properties"]["target"]["type"] == "string"
+    assert schemas["Contribution"]["properties"]["amount"]["type"] == "string"
