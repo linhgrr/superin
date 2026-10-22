@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { animate, AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useT } from "@/platform/i18n";
 import type { ScreenState } from "@/platform/screenState";
@@ -243,6 +243,7 @@ function CountingMoney({ amount, currency }: { amount: string; currency: string 
 /** The 12 month-ends as a line that draws in (spec §4.6), empty before the first point. Decorative: the hero speaks. */
 function Sparkline({ nets }: { nets: readonly (string | null)[] }) {
   const reduce = useReducedMotion() === true;
+  const clip = useId();
   const present = sparkline(nets).filter((p): p is SparkPoint => p !== null);
   if (present.length === 0) return <div aria-hidden className="mt-3 h-12" />;
   const at = (p: SparkPoint) => `${PAD + p.x * (W - 2 * PAD)} ${PAD + (1 - p.y) * (H - 2 * PAD)}`;
@@ -254,15 +255,14 @@ function Sparkline({ nets }: { nets: readonly (string | null)[] }) {
   } as const;
   return (
     <svg aria-hidden viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="mt-3 h-12 w-full text-tint">
-      <motion.path
-        key={key}
-        d={line}
-        strokeWidth={2}
-        {...stroke}
-        initial={{ pathLength: reduce ? 1 : 0 }}
-        animate={{ pathLength: 1 }}
-        transition={medium}
-      />
+      {/* A clip that widens draws the line in. Not pathLength: its dash pattern, measured before the
+          stretch, leaves gaps in a non-scaling stroke under preserveAspectRatio="none". */}
+      <defs>
+        <clipPath id={clip}>
+          <motion.rect key={key} height={H} initial={{ width: reduce ? W : 0 }} animate={{ width: W }} transition={medium} />
+        </clipPath>
+      </defs>
+      <path d={line} strokeWidth={2} {...stroke} clipPath={`url(#${clip})`} />
       {/* Today's point: a zero-length stroke with round caps, a true dot however the line is stretched. */}
       <motion.path
         key={`${key}:today`}
