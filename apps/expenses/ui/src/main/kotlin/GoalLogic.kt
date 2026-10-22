@@ -213,6 +213,9 @@ internal fun percentOf(ratio: String): Int {
 /** The bar's fill (layout only, so a Float): the server's ratio, and full once reached (deviation 12). */
 internal fun fillOf(goal: GoalOut): Float = if (goal.reached) 1f else goal.ratio.toFloatOrNull()?.coerceIn(0f, 1f) ?: 0f
 
+/** What the goal sheet's spent line shows (spec §4.5, ruling 18): what the fund paid for, or null while it is 0. */
+internal fun spentShown(goal: GoalOut?): String? = goal?.spent?.takeIf { (it.toBigDecimalOrNull()?.signum() ?: 0) > 0 }
+
 // The server lists open goals first, soonest due first, then reached ones newest first (spec §2).
 internal fun openGoals(goals: List<GoalOut>): List<GoalOut> = goals.filterNot { it.reached }
 

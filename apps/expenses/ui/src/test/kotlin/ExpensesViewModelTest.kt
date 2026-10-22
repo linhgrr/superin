@@ -7,6 +7,7 @@ import com.superin.apps.expenses.generated.CategoryOut
 import com.superin.apps.expenses.generated.ExpenseIn
 import com.superin.apps.expenses.generated.ExpenseOut
 import com.superin.apps.expenses.generated.ExpenseUpdate
+import com.superin.apps.expenses.generated.FundOption
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.ui.ScreenState
 import io.ktor.client.engine.mock.respond
@@ -230,7 +231,7 @@ class ExpensesViewModelTest {
         val vm = vmOver(server, writeAnswer = row("1", "14.00"))
         var done = 0
 
-        vm.create(ExpenseIn("14.00", "USD", "Lunch", "food", "2026-10-05")) { done++ }
+        vm.create(ExpenseIn("14.00", "USD", "Lunch", "food", "2026-10-05", fund = null)) { done++ }
         idle()
 
         val post = server.log.single { it.startsWith("POST") }
@@ -335,7 +336,7 @@ class ExpensesViewModelTest {
         idle()
         var done = 0
 
-        vm.create(ExpenseIn("1", "USD", "T", "food", "2026-10-05")) { done++ }
+        vm.create(ExpenseIn("1", "USD", "T", "food", "2026-10-05", fund = null)) { done++ }
         dispatcher.scheduler.runCurrent()
         vm.showMonth(YearMonth.of(2026, 9))
         idle()
@@ -365,7 +366,7 @@ class ExpensesViewModelTest {
             val vm = ExpensesViewModel(ExpensesApi(http), clock)
             vm.refresh()
             idle()
-            val lunch = ExpenseIn("14.00", "USD", "Lunch", "food", "2026-10-05")
+            val lunch = ExpenseIn("14.00", "USD", "Lunch", "food", "2026-10-05", fund = null)
             var done = 0
 
             vm.create(lunch) { done++ }
@@ -401,7 +402,7 @@ class ExpensesViewModelTest {
         idle()
         var done = false
 
-        vm.update("1", ExpenseUpdate(title = "New")) { done = true }
+        vm.update("1", ExpenseUpdate(fund = null, title = "New")) { done = true }
         idle()
 
         val state = data(vm)
@@ -653,4 +654,123 @@ class ExpensesViewModelTest {
             assertEquals(listOf("USD", "VND"), content(vm).currencies)
             assertEquals("USD", content(vm).selectedCurrency)
         }
+
+    @Test
+    fun `the month carries the user's funds, none from an older server`() = runTest(dispatcher) {
+        val funds = """[{"id":"g1","name":"Tết","emoji":"🧧","currency":"VND"}]"""
+        val withFunds = month(emptyList()).dropLast(1) + ""","funds":$funds}"""
+        val vm = vmOver(Server(mapOf("2026-10" to withFunds)))
+        vm.refresh()
+        idle()
+        assertEquals(listOf(FundOption("g1", "Tết", "🧧", "VND")), content(vm).funds)
+
+        // A server from before plan 2 sends no `funds`.
+        val older = vmOver(Server())
+        older.refresh()
+        idle()
+        assertTrue(content(older).funds.isEmpty())
+    }
+
+    @Test
+    fun `a return to Spending reloads quietly, and nothing before the first load`() = runTest(dispatcher) {
+        val held = CompletableDeferred<Unit>()
+        var gets = 0
+        val http = platformHttp(dispatcher) { request ->
+            if (request.method == HttpMethod.Get) {
+                gets++
+                // Only the reload open() starts is held, so it is genuinely in flight when the second open() comes.
+                if (gets == 2) held.await()
+            }
+            respond(month(emptyList()), HttpStatusCode.OK, JSON_HEADERS)
+        }
+        val vm = ExpensesViewModel(ExpensesApi(http), clock)
+        // Before the first load, which the Route starts, open() asks for nothing.
+        vm.open()
+        idle()
+        assertEquals(0, gets)
+        vm.refresh()
+        idle()
+
+        vm.open()
+        dispatcher.scheduler.runCurrent()
+        // Quiet: the month stands, without the refresh indicator, while the reload is held in flight.
+        assertFalse(data(vm).refreshing)
+        assertEquals(2, gets)
+        // A second open while that load runs is dropped: it would otherwise cancel it and ask again.
+        vm.open()
+        dispatcher.scheduler.runCurrent()
+        assertEquals(2, gets)
+        held.complete(Unit)
+        idle()
+
+        assertEquals(2, gets)
+    }
+
+    @Test
+    fun `an edit always sends fund, null included`() = runTest(dispatcher) {
+        val server = Server()
+        val vm = vmOver(server)
+        vm.refresh()
+        idle()
+        val lunch = ExpenseDraft("14", "USD", "Lunch", "food", LocalDate.of(2026, 10, 5))
+
+        vm.update("e1", lunch.toUpdate())
+        idle()
+        vm.update("e1", lunch.copy(fund = "g1").toUpdate())
+        idle()
+
+        // An omitted fund is kept by the server (spec §1.2): only a sent null clears it.
+        val patches = server.log.filter { it.startsWith("PATCH") }
+        assertTrue(patches[0], patches[0].contains(""""fund":null"""))
+        assertTrue(patches[1], patches[1].contains(""""fund":"g1""""))
+    }
+
+    @Test
+    fun `a restore sends the deleted row's fund back`() = runTest(dispatcher) {
+        val server = Server()
+        val vm = vmOver(server)
+        vm.refresh()
+        idle()
+        val tet = ExpenseOut(
+            "e9",
+            "1500000",
+            "VND",
+            "Đồ Tết",
+            "shopping",
+            "2026-10-05",
+            "2026-10-05T00:00:00Z",
+            fund = "g1",
+            fundName = "Tết",
+        )
+
+        vm.restore(tet)
+        idle()
+
+        val restore = server.log.single { it.startsWith("POST $EXPENSES/e9/restore") }
+        assertTrue(restore, restore.contains(""""fund":"g1""""))
+        assertFalse(restore, restore.contains("fund_name"))
+    }
+
+    @Test
+    fun `a fund that cannot pay for the expense carries its own message`() = runTest(dispatcher) {
+        val http = platformHttp(dispatcher) { request ->
+            if (request.method == HttpMethod.Get) {
+                respond(month(listOf(row("1", "14.00"))), HttpStatusCode.OK, JSON_HEADERS)
+            } else {
+                respond(
+                    """{"error":{"code":"expenses_bad_fund","params":{},"request_id":"r"}}""",
+                    HttpStatusCode.UnprocessableEntity,
+                    JSON_HEADERS,
+                )
+            }
+        }
+        val vm = ExpensesViewModel(ExpensesApi(http), clock)
+        vm.refresh()
+        idle()
+
+        vm.update("1", ExpenseUpdate(fund = "g1"))
+        idle()
+
+        assertEquals(UserMessage(R.string.expenses_bad_fund), data(vm).error)
+    }
 }

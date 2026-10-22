@@ -10,7 +10,7 @@ import {
   signedMoney, sparkline, type AccountDraft,
   barTone, budgetCardOf, budgetDraftOf, budgetDraftToLimits, budgetDraftTotal, budgetDraftValid, categoryDeletedText, categoryPillText,
   DEFAULT_KEYS, comparisonOf, defaultCurrency, defaultIcon, defaultLabelKey, draftOf, draftToInput, draftToInputOrNull, draftToUpdate,
-  draftValid, expenseCardOf, expensesNotification, expensesToolLabel, firstGrapheme, formatMoney, fractionOf, groupAmount, isPositive, limitLineOf, lookOf,
+  draftValid, draftWithCurrency, fundsIn, spentShown, expenseCardOf, expensesNotification, expensesToolLabel, firstGrapheme, formatMoney, fractionOf, groupAmount, isPositive, limitLineOf, lookOf,
   currencyOptions, newExpenseCurrency, newExpenseDay, nextEmoji, overBy, parseLimit, relativeDay, ringFigureOf, suggestsAnything,
   type BudgetDraft, type ExpenseCard, type ExpenseDraft,
   BORROWED, dueState, foldName, initialOf, LENT, loanCardOf, loanDraftNew, loanDraftOf, loanDraftToInput, loanDraftValid,
@@ -229,7 +229,30 @@ test("a comma decimal separator is accepted", () => {
 });
 test("the draft becomes the wire body with a trimmed title and an ISO date", () => {
   const input = draftToInput({ amount: "14", currency: "USD", title: " Lunch ", category: "food", day });
-  expect(input).toEqual({ amount: "14", currency: "USD", title: "Lunch", category: "food", spent_on: "2026-10-05" });
+  expect(input).toEqual({ amount: "14", currency: "USD", title: "Lunch", category: "food", spent_on: "2026-10-05", fund: null });
+});
+test("an edit sends its fund, null included, and opens on the expense's own", () => {
+  const lunch = { id: "e1", amount: "14.50", currency: "USD", title: "Lunch", category: "food", spent_on: day, created_at: "x" };
+  const fromTet = draftOf({ ...lunch, fund: "g1", fund_name: "Tết" }, cats);
+  expect(fromTet.fund).toBe("g1");
+  expect(draftToUpdate(fromTet).fund).toBe("g1");
+  expect(draftToInput(fromTet).fund).toBe("g1");
+  // A null is sent too: it is what clears a fund (spec §1.2).
+  const none = draftOf(lunch, cats);
+  expect(none.fund).toBeNull();
+  expect(draftToUpdate(none)).toHaveProperty("fund", null);
+});
+test("another currency drops a fund that is not in it, and the funds offered are the expense's currency's", () => {
+  const funds = [{ id: "g1", name: "Tết", emoji: "🧧", currency: "VND" }, { id: "g2", name: "Trip", emoji: null, currency: "USD" }];
+  expect(fundsIn(funds, "VND").map((f) => f.id)).toEqual(["g1"]);
+  const draft: ExpenseDraft = { amount: "1500000", currency: "VND", title: "Đồ Tết", category: "shopping", day, fund: "g1" };
+  expect(draftWithCurrency(draft, "USD", funds).fund).toBeNull();
+  expect(draftWithCurrency(draft, "USD", funds).currency).toBe("USD");
+  expect(draftWithCurrency(draft, "VND", funds).fund).toBe("g1");
+  // A fund deleted since stays until the currency changes: the server keeps it, and so does the draft.
+  const gone = { ...draft, fund: "g9" };
+  expect(draftWithCurrency(gone, "VND", funds).fund).toBe("g9");
+  expect(draftWithCurrency(gone, "USD", funds).fund).toBeNull();
 });
 test("the default currency is the newest expense's, else the locale's, else USD", () => {
   expect(defaultCurrency(["VND", "USD"], "en")).toBe("VND");
@@ -1044,7 +1067,7 @@ const tetGoal = ({
   id: "g1", name: "Tết", emoji: "🧧", currency: "VND", target: "10000000.00", due, account_id: accountId,
   account_name: accountId === null ? null : "VCB",
   contributions: [{ amount: "3500000", date: "2026-10-01", note: "lương" }, { amount: "-170000", date: "2026-10-15", note: null }],
-  progress: "3330000", ratio, reached, pace, overdue_months: overdue,
+  progress: "3330000", ratio, reached, pace, overdue_months: overdue, spent: "0",
 });
 
 const account = (id: string, name: string, type: string, currency: string): AccountOut => ({
@@ -1220,4 +1243,10 @@ test("the pace date shows its year only beyond twelve months", () => {
   expect(paceShowsYear("2027-02-06", GOAL_TODAY)).toBe(false);
   expect(paceShowsYear("2027-10-22", GOAL_TODAY)).toBe(false);
   expect(paceShowsYear("2027-10-23", GOAL_TODAY)).toBe(true);
+});
+test("the spent line shows only what a fund has paid for", () => {
+  expect(spentShown({ ...tetGoal(), spent: "1500000" })).toBe("1500000");
+  expect(spentShown(tetGoal())).toBeNull();
+  expect(spentShown({ ...tetGoal(), spent: "0.00" })).toBeNull();
+  expect(spentShown(undefined)).toBeNull();
 });

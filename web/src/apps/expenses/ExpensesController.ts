@@ -3,7 +3,7 @@ import { PluginController } from "@/platform/PluginController";
 import { refreshing } from "@/platform/screenState";
 import type {
   BudgetIn, CategoryDeleted, CategoryIn, CategoryOut, CurrencyBudget, CurrencyTotal, Expense, ExpenseIn, ExpenseMonth,
-  ExpensesApi, ExpenseUpdate,
+  ExpensesApi, ExpenseUpdate, FundOption,
 } from "./expensesApi";
 import { EXPENSES_MESSAGES, expenseToInput } from "./expensesLogic";
 
@@ -18,6 +18,8 @@ export type ExpensesContent = {
   categories: CategoryOut[]; customCategories: boolean;
   // Every currency the server budgets for, active or not, with the month's numbers against it.
   budgets: CurrencyBudget[];
+  // Every goal of the user's, for the editor's fund chips (spec §4.5); none from a server older than plan 2.
+  funds: FundOption[];
 };
 
 // A chip per currency the server budgets for: spent this month or last, or with an active budget.
@@ -69,6 +71,15 @@ export class ExpensesController extends PluginController<ExpensesContent> {
   refresh(): void {
     this.updateState(refreshing);
     this.load(true);
+  }
+
+  /**
+   * The Spending view came back on screen (ExpensesViewModel.kt open, ruling 10): a return reloads quietly over the
+   * month, so a fund made on Funds reaches the editor. Nothing before the first load, nor while a load is in flight.
+   */
+  open(): void {
+    if (this.loadInFlight || this.state.kind !== "data") return;
+    this.load(false);
   }
 
   /** A future month is clamped to the current one: an expense is money already spent. */
@@ -210,6 +221,7 @@ export class ExpensesController extends PluginController<ExpensesContent> {
       previousTotals: page.previous_totals, selectedCurrency,
       // Read defensively: a server from before categories were the user's sends neither, and lookOf must not crash.
       categories: page.categories ?? [], customCategories: page.custom_categories === true, budgets,
+      funds: page.funds ?? [],
     };
     // Keep an error a mutation raised while this load was in flight.
     this.updateState((s) => ({ kind: "data", value, error: s.kind === "data" ? s.error : undefined }));

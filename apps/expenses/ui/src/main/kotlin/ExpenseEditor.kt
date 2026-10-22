@@ -30,6 +30,7 @@ import com.superin.apps.expenses.generated.CategoryOut
 import com.superin.apps.expenses.generated.ExpenseIn
 import com.superin.apps.expenses.generated.ExpenseOut
 import com.superin.apps.expenses.generated.ExpenseUpdate
+import com.superin.apps.expenses.generated.FundOption
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.ui.CapsuleChip
 import com.superin.platform.sdk.ui.InsetGroup
@@ -66,6 +67,8 @@ internal data class ExpenseDraft(
     val title: String,
     val category: String,
     val day: LocalDate,
+    // The goal that pays for it (spec §1.2), or null.
+    val fund: String? = null,
 ) : Serializable {
     private val parsed: BigDecimal? get() = amount.trim().replace(',', '.').toBigDecimalOrNull()
 
@@ -77,9 +80,13 @@ internal data class ExpenseDraft(
 
     fun toInputOrNull(): ExpenseIn? = if (isValid) toInput() else null
 
-    /** Every field, so an edit is one PATCH; the server only sets what it is given. */
+    /**
+     * Every field, so an edit is one PATCH; the server only sets what it is given. `fund` goes too, null included:
+     * a null is what clears it (spec §1.2, ruling 1).
+     */
     fun toUpdate(): ExpenseUpdate = toInput().let {
         ExpenseUpdate(
+            fund = fund,
             amount = it.amount,
             currency = it.currency,
             title = it.title,
@@ -94,7 +101,18 @@ internal data class ExpenseDraft(
         title = title.trim(),
         category = category,
         spentOn = day.toString(),
+        fund = fund,
     )
+
+    /**
+     * Another currency (spec §1.2, ruling 9): a fund in another currency cannot pay for the expense, so it goes, and
+     * so does one deleted since. The same currency again changes nothing.
+     */
+    fun withCurrency(code: String, funds: List<FundOption>): ExpenseDraft = if (code == currency) {
+        this
+    } else {
+        copy(currency = code, fund = fund?.takeIf { id -> fundsIn(funds, code).any { it.id == id } })
+    }
 
     companion object {
         private val CURRENCY = Regex("^[A-Z]{3}$")
@@ -102,7 +120,7 @@ internal data class ExpenseDraft(
         /**
          * [e] as the editor opens it. A category missing from [categories] was deleted while the month
          * was loaded: the server has moved the expense to Other, so the draft says so too, a chip is
-         * selected, and Save does not send a dead key.
+         * selected, and Save does not send a dead key. Its fund is kept as it is, a deleted one included.
          */
         fun of(e: ExpenseOut, categories: List<CategoryOut>) = ExpenseDraft(
             e.amount,
@@ -111,9 +129,14 @@ internal data class ExpenseDraft(
             // An empty list is no evidence: nothing loaded says the key is gone.
             e.category.takeIf { key -> categories.isEmpty() || categories.any { it.key == key } } ?: OTHER_KEY,
             LocalDate.parse(e.spentOn),
+            e.fund,
         )
     }
 }
+
+/** The user's funds an expense in [currency] may be paid from (spec §4.5), reached ones included. */
+internal fun fundsIn(funds: List<FundOption>, currency: String): List<FundOption> =
+    funds.filter { it.currency == currency }
 
 /** [recent] = currencies of the loaded month, newest expense first. */
 internal fun defaultCurrency(recent: List<String>, locale: Locale): String =

@@ -246,6 +246,7 @@
   "expenses_goal_account": "Pick an asset account in the fund's currency.",
   "expenses_goal_linked": "This fund follows an account's balance. Update that account instead.",
   "expenses_goal_currency": "A fund's currency can't change.",
+  "expenses_bad_fund": "Pick one of your funds in this expense's currency.",
   "expenses_category_food": "Food",
   "expenses_category_transport": "Transport",
   "expenses_category_shopping": "Shopping",

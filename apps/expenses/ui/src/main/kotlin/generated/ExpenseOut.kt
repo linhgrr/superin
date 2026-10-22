@@ -31,6 +31,8 @@ import kotlinx.serialization.Contextual
  * @param category 
  * @param spentOn 
  * @param createdAt 
+ * @param fund 
+ * @param fundName 
  */
 @Serializable
 
@@ -55,7 +57,13 @@ data class ExpenseOut (
     val spentOn: kotlin.String,
 
     @SerialName(value = "created_at")
-    val createdAt: kotlin.String
+    val createdAt: kotlin.String,
+
+    @SerialName(value = "fund")
+    val fund: kotlin.String? = null,
+
+    @SerialName(value = "fund_name")
+    val fundName: kotlin.String? = null
 
 ) {
 

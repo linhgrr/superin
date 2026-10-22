@@ -12,6 +12,7 @@ import com.superin.apps.expenses.generated.ExpenseIn
 import com.superin.apps.expenses.generated.ExpenseMonth
 import com.superin.apps.expenses.generated.ExpenseOut
 import com.superin.apps.expenses.generated.ExpenseUpdate
+import com.superin.apps.expenses.generated.FundOption
 import com.superin.platform.sdk.toUserMessage
 import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.errorShown
@@ -43,6 +44,8 @@ data class ExpensesContent(
     val customCategories: Boolean = false,
     // Every currency the server budgets for, active or not, with the month's numbers against it.
     val budgets: List<CurrencyBudget> = emptyList(),
+    // Every goal of the user's, for the editor's fund chips (spec §4.5); none from a server older than plan 2.
+    val funds: List<FundOption> = emptyList(),
 ) {
     // A chip per currency the server budgets for: spent this month or last, or with an active budget.
     val currencies: List<String> get() = budgets.map { it.currency }
@@ -85,6 +88,16 @@ class ExpensesViewModel(private val api: ExpensesApi, private val today: () -> L
 
     fun refreshIfUnloaded() {
         if (state.value !is ScreenState.Data) refresh()
+    }
+
+    /**
+     * The Spending view came back on screen (ruling 10). A fund made, renamed or deleted on Funds changes the editor's
+     * chips and the rows' marks, so a return reloads quietly over the month. Nothing before the first load, which the
+     * Route starts, and nothing while a load is in flight.
+     */
+    fun open() {
+        if (loadJob?.isActive == true || state.value !is ScreenState.Data) return
+        load(reload = false)
     }
 
     fun showMonth(target: YearMonth) {
@@ -194,6 +207,7 @@ class ExpensesViewModel(private val api: ExpensesApi, private val today: () -> L
             page.categories,
             page.customCategories,
             page.budgets,
+            funds = page.funds.orEmpty(),
         )
         // Keep an error a mutation raised while this load was in flight.
         _state.update { ScreenState.Data(content, error = (it as? ScreenState.Data)?.error) }

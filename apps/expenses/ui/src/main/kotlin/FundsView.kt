@@ -321,6 +321,7 @@ private val PREVIEW_GOALS = listOf(
         false,
         null,
         2,
+        "0",
     ),
     GoalOut(
         "g2",
@@ -337,6 +338,7 @@ private val PREVIEW_GOALS = listOf(
         false,
         GoalPace("3334000", 5),
         null,
+        "0",
     ),
     GoalOut(
         "g3",
@@ -353,6 +355,7 @@ private val PREVIEW_GOALS = listOf(
         false,
         null,
         null,
+        "0",
     ),
     GoalOut(
         "g4",
@@ -369,6 +372,7 @@ private val PREVIEW_GOALS = listOf(
         true,
         null,
         null,
+        "0",
     ),
 )
 

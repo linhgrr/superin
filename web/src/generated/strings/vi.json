@@ -240,6 +240,7 @@
   "expenses_goal_account": "Hãy chọn một tài khoản tài sản cùng loại tiền với quỹ.",
   "expenses_goal_linked": "Quỹ này theo số dư một tài khoản. Hãy cập nhật tài khoản đó.",
   "expenses_goal_currency": "Không thể đổi loại tiền của quỹ.",
+  "expenses_bad_fund": "Hãy chọn một quỹ của bạn cùng loại tiền với khoản chi này.",
   "expenses_category_food": "Ăn uống",
   "expenses_category_transport": "Đi lại",
   "expenses_category_shopping": "Mua sắm",

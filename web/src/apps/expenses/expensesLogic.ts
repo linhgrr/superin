@@ -6,7 +6,7 @@ import type { Locale, Translator } from "@/platform/i18n";
 import type { UserMessage } from "@/platform/userMessage";
 import type {
   AccountEdit, AccountIn, AccountOut, BalanceIn, CategoryDeleted, CategoryOut, CurrencyBudget, Expense, ExpenseIn, ExpenseUpdate, LoanIn,
-  GoalIn, GoalOut, LoanOut, RepayIn,
+  FundOption, GoalIn, GoalOut, LoanOut, RepayIn,
 } from "./expensesApi";
 
 export { relativeDay } from "@/platform/dates";
@@ -39,6 +39,7 @@ export const EXPENSES_MESSAGES: Record<string, UserMessage> = {
   expenses_goal_account: { key: "expenses_goal_account" },
   expenses_goal_linked: { key: "expenses_goal_linked" },
   expenses_goal_currency: { key: "expenses_goal_currency" },
+  expenses_bad_fund: { key: "expenses_bad_fund" },
 };
 
 /** The category every expense of a deleted one moves to (apps/expenses/service/categories.py `OTHER`). */
@@ -182,8 +183,13 @@ export function expensesNotification(data: Readonly<Record<string, string>>, loc
   }
 }
 
-/** What the editor's fields hold, as typed (ExpenseEditor.kt ExpenseDraft). `day` is "YYYY-MM-DD". */
-export type ExpenseDraft = { amount: string; currency: string; title: string; category: string; day: string };
+/**
+ * What the editor's fields hold, as typed (ExpenseEditor.kt ExpenseDraft). `day` is "YYYY-MM-DD"; `fund` is the goal
+ * that pays for it (spec §1.2), absent or null for none.
+ */
+export type ExpenseDraft = {
+  amount: string; currency: string; title: string; category: string; day: string; fund?: string | null;
+};
 
 // The server's bounds (apps/expenses/service/models.py): > 0, 2 decimals, 12 digits; a 1..120 title.
 // Ruling: a regex, not BigDecimal. It refuses ".5", "+5" and exponents, which the decimal keypad cannot type.
@@ -199,12 +205,13 @@ export const draftValid = (d: ExpenseDraft): boolean => {
   return AMOUNT.test(amount) && /[1-9]/.test(amount) && title >= 1 && title <= 120 && CURRENCY.test(d.currency);
 };
 
-/** The wire body; only for a valid draft. */
+/** The wire body; only for a valid draft. `fund` is always sent, null included (ruling 1). */
 export const draftToInput = (d: ExpenseDraft): ExpenseIn => ({
   amount: wireAmount(d), currency: d.currency, title: d.title.trim(), category: d.category, spent_on: d.day,
+  fund: d.fund ?? null,
 });
 
-/** Every field, so an edit is one PATCH; the server only sets what it is given. */
+/** Every field, so an edit is one PATCH; the server only sets what it is given, and a null fund clears it (spec §1.2). */
 export const draftToUpdate = (d: ExpenseDraft): ExpenseUpdate => draftToInput(d);
 
 export const draftToInputOrNull = (d: ExpenseDraft): ExpenseIn | null => (draftValid(d) ? draftToInput(d) : null);
@@ -225,7 +232,23 @@ export const draftOf = (e: Expense, categories: readonly CategoryOut[]): Expense
   amount: plainAmount(e.amount), currency: e.currency, title: e.title,
   category: categories.length === 0 || categories.some((c) => c.key === e.category) ? e.category : OTHER_KEY,
   day: e.spent_on,
+  // Kept as it is, a deleted goal's included (ruling 3).
+  fund: e.fund ?? null,
 });
+
+/** The user's funds an expense in `currency` may be paid from (ExpenseEditor.kt fundsIn, spec §4.5), reached ones too. */
+export const fundsIn = (funds: readonly FundOption[], currency: string): FundOption[] =>
+  funds.filter((f) => f.currency === currency);
+
+/**
+ * Another currency (ExpenseEditor.kt ExpenseDraft.withCurrency, ruling 9): a fund in another currency cannot pay for
+ * the expense, so it goes, and so does one deleted since. The same currency again changes nothing.
+ */
+export function draftWithCurrency(d: ExpenseDraft, code: string, funds: readonly FundOption[]): ExpenseDraft {
+  if (code === d.currency) return d;
+  const fund = d.fund ?? null;
+  return { ...d, currency: code, fund: fund !== null && fundsIn(funds, code).some((f) => f.id === fund) ? fund : null };
+}
 
 /**
  * `recent` = currencies of the loaded month, newest expense first. The web app language carries no region, so the
@@ -448,9 +471,9 @@ export function ringFigureOf(remaining: string): { amount: string; over: boolean
 /** How far `spent` is over `limit`, as toPlainString writes it: an over row's "Over X" (BudgetViews.kt BudgetBar). */
 export const overBy = (spent: string, limit: string): string => comparisonOf(spent, limit)?.amount ?? "0";
 
-/** The full row as a create/restore body: Undo puts back exactly what was deleted. */
+/** The full row as a create/restore body: Undo puts back exactly what was deleted, its fund included. */
 export const expenseToInput = (e: Expense): ExpenseIn =>
-  ({ amount: e.amount, currency: e.currency, title: e.title, category: e.category, spent_on: e.spent_on });
+  ({ amount: e.amount, currency: e.currency, title: e.title, category: e.category, spent_on: e.spent_on, fund: e.fund ?? null });
 
 /**
  * What expenses.log / expenses.update put in their card (apps/expenses/service/tools.py `_card`). `spentOn` is
@@ -1220,6 +1243,9 @@ export function fillOf(goal: GoalOut): number {
   const n = Number(goal.ratio);
   return Number.isFinite(n) ? Math.min(Math.max(n, 0), 1) : 0;
 }
+
+/** What the goal sheet's spent line shows (GoalLogic.kt spentShown, ruling 18): what the fund paid for, or null at 0. */
+export const spentShown = (goal: GoalOut | undefined): string | null => (goal && isPositive(goal.spent) ? goal.spent : null);
 
 // The server lists open goals first, soonest due first, then reached ones newest first (spec §2).
 export const openGoals = (goals: readonly GoalOut[]): GoalOut[] => goals.filter((g) => !g.reached);

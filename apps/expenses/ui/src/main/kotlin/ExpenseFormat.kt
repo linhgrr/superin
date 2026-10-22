@@ -78,11 +78,12 @@ internal fun relativeDay(day: LocalDate, today: LocalDate): RelativeDay = when (
     else -> RelativeDay.Other
 }
 
-/** The full row as a create/restore body: Undo puts back exactly what was deleted. */
+/** The full row as a create/restore body: Undo puts back exactly what was deleted, its fund included. */
 internal fun ExpenseOut.toInput(): ExpenseIn = ExpenseIn(
     amount = amount,
     currency = currency,
     title = title,
     category = category,
     spentOn = spentOn,
+    fund = fund,
 )

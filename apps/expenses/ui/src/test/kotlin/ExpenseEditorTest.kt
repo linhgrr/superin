@@ -2,6 +2,7 @@ package com.superin.apps.expenses
 
 import com.superin.apps.expenses.generated.CategoryOut
 import com.superin.apps.expenses.generated.ExpenseOut
+import com.superin.apps.expenses.generated.FundOption
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -91,5 +92,33 @@ class ExpenseEditorTest {
         // The chips are the budgets' currencies; the dropdown lists them, the locale's and the draft's own.
         assertEquals(listOf("VND", "USD"), currencyOptions(listOf("VND"), "VND", Locale.US))
         assertEquals(listOf("USD", "VND", "EUR"), currencyOptions(listOf("USD", "VND"), "EUR", Locale.US))
+    }
+
+    @Test
+    fun `an edit sends its fund, null included, and opens on the expense's own`() {
+        val cats = listOf(CategoryOut("food", null, null, true))
+        val lunch = ExpenseOut("e1", "14.50", "USD", "Lunch", "food", "2026-10-05", "2026-10-05T12:00:00Z")
+        val fromTet = ExpenseDraft.of(lunch.copy(fund = "g1", fundName = "Tết"), cats)
+        assertEquals("g1", fromTet.fund)
+        assertEquals("g1", fromTet.toUpdate().fund)
+        assertEquals("g1", fromTet.toInput().fund)
+        // A null is sent too: it is what clears a fund (spec §1.2).
+        val none = ExpenseDraft.of(lunch, cats)
+        assertNull(none.fund)
+        assertNull(none.toUpdate().fund)
+    }
+
+    @Test
+    fun `another currency drops a fund that is not in it, and the funds offered are the expense's currency's`() {
+        val funds = listOf(FundOption("g1", "Tết", "🧧", "VND"), FundOption("g2", "Trip", null, "USD"))
+        assertEquals(listOf("g1"), fundsIn(funds, "VND").map { it.id })
+        val draft = ExpenseDraft("1500000", "VND", "Đồ Tết", "shopping", day, fund = "g1")
+        assertNull(draft.withCurrency("USD", funds).fund)
+        assertEquals("USD", draft.withCurrency("USD", funds).currency)
+        assertEquals("g1", draft.withCurrency("VND", funds).fund)
+        // A fund deleted since stays until the currency changes: the server keeps it, and so does the draft.
+        val gone = draft.copy(fund = "g9")
+        assertEquals("g9", gone.withCurrency("VND", funds).fund)
+        assertNull(gone.withCurrency("USD", funds).fund)
     }
 }

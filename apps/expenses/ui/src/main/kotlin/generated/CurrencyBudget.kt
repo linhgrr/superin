@@ -34,6 +34,7 @@ import kotlinx.serialization.Contextual
  * @param dailyLeft 
  * @param pace 
  * @param suggested 
+ * @param previousSpent 
  */
 @Serializable
 
@@ -67,7 +68,10 @@ data class CurrencyBudget (
     val pace: BudgetPace? = null,
 
     @SerialName(value = "suggested")
-    val suggested: kotlin.collections.Map<kotlin.String, kotlin.String>? = null
+    val suggested: kotlin.collections.Map<kotlin.String, kotlin.String>? = null,
+
+    @SerialName(value = "previous_spent")
+    val previousSpent: kotlin.collections.Map<kotlin.String, kotlin.String>? = null
 
 ) {
 

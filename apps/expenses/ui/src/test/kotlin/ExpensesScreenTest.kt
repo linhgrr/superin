@@ -273,6 +273,7 @@ private val TRIP = GoalOut(
     false,
     null,
     2,
+    "0",
 )
 private val LAPTOP = GoalOut(
     "g-laptop",
@@ -289,6 +290,7 @@ private val LAPTOP = GoalOut(
     false,
     GoalPace("250", 3),
     null,
+    "0",
 )
 private val RAINY = GoalOut(
     "g-rainy",
@@ -305,6 +307,7 @@ private val RAINY = GoalOut(
     false,
     null,
     null,
+    "0",
 )
 private val TET = GoalOut(
     "g-tet",
@@ -321,6 +324,7 @@ private val TET = GoalOut(
     true,
     null,
     null,
+    "0",
 )
 private val GOALS = listOf(TRIP, LAPTOP, RAINY, TET)
 
@@ -580,7 +584,14 @@ class ExpensesScreenTest {
         compose.onNode(hasSetTextAction() and hasText("Lunch")).performTextReplacement("Team lunch")
         saveButton().performClick()
 
-        val body = ExpenseUpdate("14.50", "USD", "Team lunch", "food", "2026-10-05")
+        val body = ExpenseUpdate(
+            fund = null,
+            amount = "14.50",
+            currency = "USD",
+            title = "Team lunch",
+            category = "food",
+            spentOn = "2026-10-05",
+        )
         assertEquals("e1" to body, updated)
         // Closed by onSuccess.
         compose.onNodeWithText(string(R.string.expenses_editor_edit)).assertDoesNotExist()
@@ -609,7 +620,7 @@ class ExpensesScreenTest {
         saveButton().assertIsEnabled().performClick()
 
         // USD is the month's newest expense's currency; today and the first category are the defaults.
-        assertEquals(ExpenseIn("14", "USD", "Lunch", "food", "2026-10-05"), created)
+        assertEquals(ExpenseIn("14", "USD", "Lunch", "food", "2026-10-05", fund = null), created)
         compose.onNodeWithText(string(R.string.expenses_editor_new)).assertDoesNotExist()
     }
 

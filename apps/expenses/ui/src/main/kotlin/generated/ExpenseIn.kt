@@ -22,13 +22,14 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Contextual
 
 /**
- * 
+ * POST /expenses, and the restore body. Request only, so `fund` may default (spec §1.2): an older build's POST and restore carry none.
  *
  * @param amount 
  * @param currency 
  * @param title 
  * @param category 
  * @param spentOn 
+ * @param fund 
  */
 @Serializable
 
@@ -47,7 +48,10 @@ data class ExpenseIn (
     val category: kotlin.String,
 
     @SerialName(value = "spent_on")
-    val spentOn: kotlin.String
+    val spentOn: kotlin.String,
+
+    @SerialName(value = "fund")
+    val fund: kotlin.String?
 
 ) {
 

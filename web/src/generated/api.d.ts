@@ -1462,6 +1462,10 @@ export interface components {
             suggested?: {
                 [key: string]: string;
             } | null;
+            /** Previous Spent */
+            previous_spent?: {
+                [key: string]: string;
+            } | null;
         };
         /** CurrencyTotal */
         CurrencyTotal: {
@@ -1592,7 +1596,11 @@ export interface components {
         ErrorEnvelope: {
             error: components["schemas"]["ApiErrorBody"];
         };
-        /** ExpenseIn */
+        /**
+         * ExpenseIn
+         * @description POST /expenses, and the restore body. Request only, so `fund` may default (spec §1.2): an older build's POST and
+         *     restore carry none.
+         */
         ExpenseIn: {
             /** Amount */
             amount: string;
@@ -1607,6 +1615,8 @@ export interface components {
              * Format: date
              */
             spent_on: string;
+            /** Fund */
+            fund: string | null;
         };
         /** ExpenseMonth */
         ExpenseMonth: {
@@ -1622,6 +1632,8 @@ export interface components {
             custom_categories: boolean;
             /** Budgets */
             budgets: components["schemas"]["CurrencyBudget"][];
+            /** Funds */
+            funds?: components["schemas"]["FundOption"][] | null;
         };
         /** ExpenseOut */
         ExpenseOut: {
@@ -1645,6 +1657,10 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** Fund */
+            fund?: string | null;
+            /** Fund Name */
+            fund_name?: string | null;
         };
         /** ExpenseUpdate */
         ExpenseUpdate: {
@@ -1658,6 +1674,22 @@ export interface components {
             category?: string | null;
             /** Spent On */
             spent_on?: string | null;
+            /** Fund */
+            fund: string | null;
+        };
+        /**
+         * FundOption
+         * @description A goal an expense may be paid from (spec §4.5): one of the expense editor's fund chips. Response only.
+         */
+        FundOption: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Emoji */
+            emoji: string | null;
+            /** Currency */
+            currency: string;
         };
         /**
          * GoalDeleted
@@ -1728,6 +1760,8 @@ export interface components {
             pace: components["schemas"]["GoalPace"] | null;
             /** Overdue Months */
             overdue_months: number | null;
+            /** Spent */
+            spent: string;
         };
         /**
          * GoalPace
