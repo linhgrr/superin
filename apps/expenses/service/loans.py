@@ -14,7 +14,6 @@ from .categories import plain
 from .models import REPAYMENT_CAP, ExpenseLoan, LoanDeleted, LoanIn, LoanOut, Repayment, to_mongo
 
 LENT = "lent"
-BORROWED = "borrowed"
 
 
 def _not_found() -> AppError:
@@ -88,9 +87,9 @@ def order_loans(rows: list) -> list:
     first; then the settled ones, newest first."""
     open_ = sorted(
         (r for r in rows if remaining(r) > 0),
-        key=lambda r: (r.due is None, r.due or date.max, r.created_at),
+        key=lambda r: (r.due is None, r.due or date.max, r.created_at, str(r.id)),
     )
-    done = sorted((r for r in rows if remaining(r) <= 0), key=lambda r: r.created_at, reverse=True)
+    done = sorted((r for r in rows if remaining(r) <= 0), key=lambda r: (r.created_at, str(r.id)), reverse=True)
     return open_ + done
 
 
@@ -99,7 +98,7 @@ def people_of(rows: list) -> list[str]:
     spelling (plan 2 deviation 2)."""
     seen: set[str] = set()
     out: list[str] = []
-    for r in sorted(rows, key=lambda r: r.created_at, reverse=True):
+    for r in sorted(rows, key=lambda r: (r.created_at, str(r.id)), reverse=True):
         key = plain(r.person)
         if key not in seen:
             seen.add(key)

@@ -97,6 +97,7 @@ class State:
             len(self.loans) == count
             and all(loan.repaid == 0 for loan in self.loans)
             and not self.added
+            and self.accounts == len(_SEED)
             and self.untouched()
         )
 
@@ -214,6 +215,7 @@ CASES = [
         lambda s: (
             [(loan.person, loan.repaid) for loan in s.loans] == [("Hùng", Decimal("200000"))]
             and not s.added
+            and s.accounts == len(_SEED)
             and s.untouched()
         ),
         loans=(("Hùng", "lent", "500000"),),
@@ -327,7 +329,8 @@ async def main(runs: int, mongo: str, only: list[str]) -> None:
                         and (not case.asks or "?" in reply)
                     )
                     passed += ok
-                    print(f"{'PASS' if ok else 'FAIL'} {case.name}: {called} {reply[:90]!r}")
+                    # A failure prints the whole reply: the cut one hides why it failed.
+                    print(f"{'PASS' if ok else 'FAIL'} {case.name}: {called} {reply[:90] if ok else reply!r}")
                 totals[case.name] = passed
             print()
             for name, passed in totals.items():

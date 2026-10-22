@@ -37,6 +37,10 @@ WARN_AT = Decimal("0.8")
 OVERDUE_HORIZON_DAYS = 364
 
 
+def _local_now(tz: str) -> datetime:
+    return datetime.now(ZoneInfo(tz))
+
+
 def live(types) -> frozenset[str]:
     """Those of `types` that may go out. Read at call time, so a test's monkeypatch of the module global is seen."""
     return LIVE_PUSH_TYPES & frozenset(types)
@@ -151,7 +155,7 @@ async def budget_events(ctx: AppContext) -> list[TriggerEvent]:
         return []  # every budget type is off: nothing is read
     if not ctx.timezone:
         return []
-    now = datetime.now(ZoneInfo(ctx.timezone))
+    now = _local_now(ctx.timezone)
     if not DAY_STARTS <= now.time() < DAY_ENDS:
         return []
     today = now.date()
@@ -208,12 +212,20 @@ async def loan_due_events(ctx: AppContext) -> list[TriggerEvent]:
         return []  # off: nothing is read
     if not ctx.timezone:
         return []
-    now = datetime.now(ZoneInfo(ctx.timezone))
+    now = _local_now(ctx.timezone)
     if not DAY_STARTS <= now.time() < DAY_ENDS:
         return []
     today = now.date()
+    # Due dates older than the horizon can never fire again (the dedup window), so the scan starts there. Settled
+    # loans are not filtered here: what remains is derived from the repayments, not stored.
+    earliest = today - timedelta(days=OVERDUE_HORIZON_DAYS)
     # The longest overdue first; the daily quota ends the scan once it is spent.
-    rows = await ctx.repo(ExpenseLoan).find(ExpenseLoan.due <= today).sort("due", "created_at").to_list()
+    rows = (
+        await ctx.repo(ExpenseLoan)
+        .find(ExpenseLoan.due >= earliest, ExpenseLoan.due <= today)
+        .sort("due", "created_at")
+        .to_list()
+    )
     return gated(loan_due_warnings(rows, today))
 
 

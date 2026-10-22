@@ -1029,10 +1029,52 @@ async def test_net_worth_counts_and_lists_the_open_loans(expenses_client, expens
     [vnd] = out["currencies"]
     assert (vnd["net"], vnd["assets_total"], vnd["debts_total"]) == ("8500000", "10500000", "2000000")
     assert vnd["loans"] == [
-        {"id": nam["id"], "person": "Nam", "direction": "lent", "remaining": "500000", "due": "2026-10-31"},
-        {"id": lan["id"], "person": "Lan", "direction": "borrowed", "remaining": "2000000", "due": None},
+        {
+            "id": nam["id"],
+            "person": "Nam",
+            "direction": "lent",
+            "remaining": "500000",
+            "currency": "VND",
+            "due": "2026-10-31",
+        },
+        {
+            "id": lan["id"],
+            "person": "Lan",
+            "direction": "borrowed",
+            "remaining": "2000000",
+            "currency": "VND",
+            "due": None,
+        },
     ]
     assert out["display"]["params"]["net"] == "8500000"
+
+
+async def test_a_loan_amount_written_with_an_exponent_renders_plain_in_the_row_and_the_card(
+    expenses_client, expenses_user, monkeypatch
+):
+    t = tools()
+    fixed_today(monkeypatch)
+    c = ctx(expenses_user)
+    out = await _lend(c, "Nam", amount="1E+6")
+    assert (out["amount"], out["remaining"], out["display"]["params"]["amount"]) == ("1000000", "1000000", "1000000")
+    assert out["display"]["params"]["remaining"] == "1000000"
+    [row] = (await t.expenses_loans(c))["loans"]
+    assert (row["amount"], row["remaining"]) == ("1000000", "1000000")
+    repaid = await t.expenses_repay(c, "Nam", Decimal("2E+5"))
+    assert repaid["repayments"] == [{"amount": "200000", "date": "2026-10-21"}]
+    assert (repaid["remaining"], repaid["display"]["params"]["remaining"]) == ("800000", "800000")
+
+
+async def test_repay_surfaces_a_full_repayment_list_as_an_error(expenses_client, expenses_user, monkeypatch):
+    t = tools()
+    fixed_today(monkeypatch)
+    monkeypatch.setattr(sys.modules["superin_apps.expenses.service.loans"], "REPAYMENT_CAP", 1)
+    c = ctx(expenses_user)
+    await _lend(c, "Nam")
+    assert "error" not in await t.expenses_repay(c, "Nam", Decimal("1"))
+    assert await t.expenses_repay(c, "Nam", Decimal("1")) == {"error": "repayments_full"}
+    [row] = (await t.expenses_loans(c))["loans"]
+    assert len(row["repayments"]) == 1
 
 
 async def test_the_loan_tools_own_the_lending_sentences(expenses_client):
@@ -1048,7 +1090,10 @@ async def test_the_loan_tools_own_the_lending_sentences(expenses_client):
         "Money lent to or borrowed from a person is not an expense; use expenses.lend, and expenses.repay for a"
         " repayment." in log
     )
-    for text in (lend, repay, log, t.expenses_loans.__tool__.description, t.expenses_net_worth.__tool__.description):
+    net = t.expenses_net_worth.__tool__.description
+    assert "plus what people still owe the user (lent) and minus what the user still owes people (borrowed)" in net
+    assert "loans lists the open ones" in net
+    for text in (lend, repay, log, t.expenses_loans.__tool__.description, net):
         assert text.isascii()
     schema = t.expenses_lend.__tool__.params_schema
     assert set(schema["required"]) == {"person", "direction", "amount"}

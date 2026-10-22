@@ -519,17 +519,7 @@ def _net_row(n: CurrencyNet) -> dict:
             for a in n.accounts
         ],
         # Open loans only (plan 2 deviation 7), in the view's order.
-        "loans": [
-            {
-                "id": str(loan.id),
-                "person": loan.person,
-                "direction": loan.direction,
-                "remaining": f"{remaining(loan):f}",
-                "due": None if loan.due is None else loan.due.isoformat(),
-            }
-            for loan in n.loans
-            if remaining(loan) > 0
-        ],
+        "loans": [_loan_brief(loan) for loan in n.loans if remaining(loan) > 0],
     }
 
 
@@ -567,9 +557,10 @@ async def _card_after_write(ctx: AppContext, row: ExpenseAccount, event: str) ->
 
 @tool(
     "expenses.net_worth",
-    "The user's net worth per currency: what their asset accounts hold minus what their debt accounts owe, each"
-    " account's balance and the day it is from, and the change since the end of last month. Balances are only what"
-    " the user set; nothing else moves them. currency picks which currency the card shows.",
+    "The user's net worth per currency: what their asset accounts hold minus what their debt accounts owe, plus what"
+    " people still owe the user (lent) and minus what the user still owes people (borrowed); loans lists the open"
+    " ones. Also each account's balance and the day it is from, and the change since the end of last month."
+    " Balances are only what the user set; nothing else moves them. currency picks which currency the card shows.",
     read_only=True,
 )
 async def expenses_net_worth(ctx: AppContext, currency: Currency | None = None) -> dict:

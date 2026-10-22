@@ -271,6 +271,38 @@ async def test_a_trigger_whose_types_are_all_off_reads_nothing(expenses_client, 
     assert await t.loan_due_events(NoReads()) == []
 
 
+class CountingRepo:
+    def __init__(self, ctx, reads: list):
+        self._ctx, self._reads = ctx, reads
+
+    def repo(self, model):
+        self._reads.append(model.__name__)
+        return self._ctx.repo(model)
+
+    def __getattr__(self, name):
+        return getattr(self._ctx, name)
+
+
+async def test_the_recap_with_no_live_type_runs_no_query(expenses_client, expenses_user, monkeypatch):
+    at(monkeypatch, datetime(2026, 10, 18, 19, 30))  # Sunday evening, an expense this week: the recap's window
+    await spend(expenses_client, "50", "food", "2026-10-14")
+    t = triggers()
+    monkeypatch.setattr(t, "LIVE_PUSH_TYPES", frozenset())
+    reads: list = []
+    assert await t.budget_events(CountingRepo(ctx(expenses_user), reads)) == []
+    assert reads == []
+
+
+async def test_with_only_the_loan_type_live_the_budget_recap_does_not_fire(expenses_client, expenses_user, monkeypatch):
+    at(monkeypatch, datetime(2026, 10, 18, 19, 30))
+    await spend(expenses_client, "50", "food", "2026-10-14")
+    t = triggers()
+    monkeypatch.setattr(t, "LIVE_PUSH_TYPES", frozenset({t.LOAN_DUE}))
+    reads: list = []
+    assert await t.budget_events(CountingRepo(ctx(expenses_user), reads)) == []
+    assert reads == []
+
+
 async def test_due_loans_are_scanned_before_budgets(expenses_client):
     t = triggers()
     assert [t.loan_due_events, t.budget_events] == t.TRIGGERS

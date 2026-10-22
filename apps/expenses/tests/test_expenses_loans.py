@@ -165,6 +165,44 @@ async def test_people_are_listed_once_each_newest_first(expenses_client):
     assert loans().people_of(rows) == ["Hùng", "nám ", "Lan"]
 
 
+async def test_loans_made_at_the_same_moment_always_list_in_the_same_order(expenses_client):
+    rows = [stub("A", 1), stub("B", 1), stub("C", 1, repaid="10"), stub("D", 1, repaid="10")]
+    for r in rows:
+        r.id = f"{ord(r.person):024x}"
+    forward = loans().order_loans(rows)
+    assert [r.person for r in forward] == [r.person for r in loans().order_loans(rows[::-1])]
+    assert [r.person for r in forward] == ["A", "B", "D", "C"]  # open oldest first by id, settled newest first
+    assert loans().people_of(rows) == loans().people_of(rows[::-1]) == ["D", "C", "B", "A"]
+
+
+async def test_a_deleted_loan_comes_back_from_its_body_identical(expenses_client, expenses_user):
+    ln, c, t = loans(), ctx(expenses_user), utc_today()
+    row = await ln.create_loan(
+        c,
+        loan_in(
+            due=t + timedelta(days=9), note="tiền nhà", repayments=[paid("100", t - timedelta(days=3)), paid("5", t)]
+        ),
+    )
+    gone = await ln.delete_loan(c, str(row.id))
+    assert await ln.user_loans(c) == []
+    back = await ln.restore_loan(c, str(row.id), gone)
+    assert back.model_dump() == row.model_dump()
+    assert [r.model_dump() for r in await ln.user_loans(c)] == [row.model_dump()]
+
+
+async def test_a_full_repayment_list_answers_409_and_a_loan_dated_before_2000_answers_422(expenses_client, monkeypatch):
+    t = utc_today()
+    monkeypatch.setattr(loans(), "REPAYMENT_CAP", 2)
+    a = await lend(expenses_client)
+    url = f"{LOANS}/{a['id']}/repay"
+    for _ in range(2):
+        assert (await expenses_client.post(url, json={"amount": "1", "date": t.isoformat()})).status_code == 200
+    full = await expenses_client.post(url, json={"amount": "1", "date": t.isoformat()})
+    assert full.status_code == 409 and full.json()["error"]["code"] == "expenses_repayments_full"
+    old = await expenses_client.post(LOANS, json=body(date="1999-12-31"))
+    assert old.status_code == 422 and old.json()["error"]["code"] == "expenses_date_too_old"
+
+
 async def test_a_loan_is_found_by_id_or_by_an_open_loans_person(expenses_client):
     rows = [stub("Hùng", 1), stub("Hung", 2, repaid="10"), stub("Lan", 3)]
     find = loans().find_loans
@@ -351,7 +389,7 @@ async def test_restore_keeps_the_place_and_refuses_a_tampered_amount_without_spe
     for amount in ("0", "-5"):
         bad = gone | {"loan": gone["loan"] | {"amount": amount}}
         r = await expenses_client.post(url, json=bad)
-        assert r.status_code in (404, 422), amount
+        assert r.status_code == 404 and r.json()["error"]["code"] == "expenses_not_found", amount
     assert (await expenses_client.post(url, json=gone)).status_code == 200
     # created_at came back with it: the restored loan still lists before the later one.
     listed = (await expenses_client.get(ASSETS)).json()["loans"]
