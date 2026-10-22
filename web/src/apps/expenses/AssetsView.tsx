@@ -12,10 +12,11 @@ import { InsetGroup, InsetRow, RaisedCard, Separator } from "@/platform/ui/Inset
 import { itemMotion, medium } from "@/platform/ui/motion";
 import { ScreenContent } from "@/platform/ui/ScreenContent";
 import { SectionHeader } from "@/platform/ui/SectionHeader";
-import type { AccountOut, AssetsOut } from "./expensesApi";
+import type { AccountOut, AssetsOut, LoanOut } from "./expensesApi";
+import { DoneToggle, LoanRow } from "./LoansView";
 import {
   ASSET, accountGlyph, assetAccounts, countedAmount, DEBT, debtAccounts, formatMoney, monthInSentence, shortDate, signedMoney,
-  sparkline, type SparkPoint,
+  openLoans, settledLoans, sparkline, type SparkPoint,
 } from "./expensesLogic";
 
 /** The two views under the large title (ExpensesScreen.kt ExpensesView), in the switch's order. */
@@ -86,19 +87,31 @@ export function ViewItem({ className, children, ref }: { className?: string; chi
 /**
  * The Assets view (AssetsView.kt assetsItems, spec §4.2) under the large title and the switch, which the Expenses list
  * draws for both views: the view's own state, so the user can switch back while it loads or fails. Data is the chips
- * and the hero, the Assets and Debts groups, and "＋ Add account"; with no account, the empty state. Each item is a
- * keyed ViewItem for the list's AnimatePresence; every key starts "assets-", never a Spending key, so a switch is one
- * set of items leaving and another arriving.
+ * and the hero, the Assets and Debts groups, the loans card (loanItems), and "＋ Add account"; with no account and no
+ * loan, the empty state. Each item is a keyed ViewItem for the list's AnimatePresence; every key starts "assets-",
+ * never a Spending key, so a switch is one set of items leaving and another arriving.
  *
+ * @param today the device's day, which the due pills count from.
+ * @param doneOpen whether "Done (N)" shows the settled loans.
  * @param onAdd opens the account sheet for a new account of that kind.
+ * @param onRepay the one-tap Repaid on an open loan.
+ * @param onAddLoan opens the loan sheet for a new loan.
  */
-export function assetsItems({ state, t, onRetry, onSelectCurrency, onOpenAccount, onAdd }: {
+export function assetsItems({
+  state, t, today, doneOpen, onRetry, onSelectCurrency, onOpenAccount, onAdd, onToggleDone, onOpenLoan, onRepay, onAddLoan,
+}: {
   state: ScreenState<AssetsOut>;
   t: Translator["t"];
+  today: string;
+  doneOpen: boolean;
   onRetry(): void;
   onSelectCurrency(code: string): void;
   onOpenAccount(account: AccountOut): void;
   onAdd(kind: string): void;
+  onToggleDone(): void;
+  onOpenLoan(loan: LoanOut): void;
+  onRepay(loan: LoanOut): void;
+  onAddLoan(): void;
 }): ReactNode[] {
   if (state.kind !== "data") {
     // The skeleton, or the retry centred in the spare height; ScreenContent cross-fades the two.
@@ -112,7 +125,7 @@ export function assetsItems({ state, t, onRetry, onSelectCurrency, onOpenAccount
   if (content.currencies.length === 0) {
     return [
       <ViewItem key="assets-empty" className="flex flex-1 flex-col justify-center">
-        <AssetsEmpty onAdd={onAdd} />
+        <AssetsEmpty onAdd={onAdd} onAddLoan={onAddLoan} />
       </ViewItem>,
     ];
   }
@@ -141,6 +154,7 @@ export function assetsItems({ state, t, onRetry, onSelectCurrency, onOpenAccount
         </InsetGroup>
       </ViewItem>
     )),
+    ...loanItems({ loans: content.loans, today, doneOpen, t, onToggleDone, onOpen: onOpenLoan, onRepay, onAdd: onAddLoan }),
     <ViewItem key="assets-add" className="pt-8 pb-4">
       <InsetGroup>
         {/* The plus is a symbol, the same in every language; the words are the string. */}
@@ -150,17 +164,83 @@ export function assetsItems({ state, t, onRetry, onSelectCurrency, onOpenAccount
   ];
 }
 
-/** No account yet (spec §4.2): an asset or a debt, each opening the sheet on that kind. */
-function AssetsEmpty({ onAdd }: { onAdd(kind: string): void }) {
+/**
+ * The loans card (LoansView.kt loanItems, spec §4.2, plan 2), after the Debts group. "Lent / Borrowed" heads the open
+ * loans, then comes "＋ Lend / borrow" (deviation 9), then "Done (N)", which opens onto the settled loans. With no
+ * loan at all, the card is the add row alone. The items are `assets-loans` (the header, the open rows and the add row
+ * `assets-loans-add`) and `assets-loans-done` (the toggle and the settled rows). Each row is a keyed `loan-<id>`
+ * ViewItem, so Repaid fades the row out of the open group and, with the Done list open, into the settled one; a row
+ * that is leaving is neither read nor tappable.
+ */
+function loanItems({ loans, today, doneOpen, t, onToggleDone, onOpen, onRepay, onAdd }: {
+  loans: readonly LoanOut[];
+  today: string;
+  doneOpen: boolean;
+  t: Translator["t"];
+  onToggleDone(): void;
+  onOpen(loan: LoanOut): void;
+  onRepay(loan: LoanOut): void;
+  onAdd(): void;
+}): ReactNode[] {
+  const open = openLoans(loans);
+  const settled = settledLoans(loans);
+  const items: ReactNode[] = [
+    // Without a header above it, the add row keeps the gap a group gets.
+    <ViewItem key="assets-loans" className={loans.length === 0 ? "pt-8" : undefined}>
+      <AnimatedRow shown={loans.length > 0}>
+        <SectionHeader>{t("expenses_loans_title")}</SectionHeader>
+      </AnimatedRow>
+      <InsetGroup className="relative">
+        <AnimatePresence initial={false} mode="popLayout">
+          {open.map((loan, i) => (
+            <ViewItem key={`loan-${loan.id}`}>
+              <LoanRow loan={loan} today={today} separator={i > 0} onOpen={() => onOpen(loan)} onRepay={() => onRepay(loan)} />
+            </ViewItem>
+          ))}
+          <ViewItem key="assets-loans-add">
+            {/* The plus is a symbol, the same in every language; the words are the string. */}
+            <InsetRow title={`＋ ${t("expenses_loan_add")}`} onClick={onAdd} separator={open.length > 0} />
+          </ViewItem>
+        </AnimatePresence>
+      </InsetGroup>
+    </ViewItem>,
+  ];
+  if (settled.length === 0) return items;
+  items.push(
+    <ViewItem key="assets-loans-done" className="pt-2">
+      <DoneToggle count={settled.length} open={doneOpen} onToggle={onToggleDone} />
+      <AnimatedRow shown={doneOpen}>
+        <InsetGroup className="relative">
+          <AnimatePresence initial={false} mode="popLayout">
+            {settled.map((loan, i) => (
+              <ViewItem key={`loan-${loan.id}`}>
+                <LoanRow loan={loan} today={today} separator={i > 0} onOpen={() => onOpen(loan)} onRepay={null} />
+              </ViewItem>
+            ))}
+          </AnimatePresence>
+        </InsetGroup>
+      </AnimatedRow>
+    </ViewItem>,
+  );
+  return items;
+}
+
+/** No account and no loan yet (spec §4.2): an asset, a debt or a loan, each opening its sheet. */
+function AssetsEmpty({ onAdd, onAddLoan }: { onAdd(kind: string): void; onAddLoan(): void }) {
   const { t } = useT();
-  const kinds = [{ kind: ASSET, label: t("expenses_account_kind_asset") }, { kind: DEBT, label: t("expenses_assets_empty_debt") }];
+  const actions = [
+    { key: ASSET, label: t("expenses_account_kind_asset"), onClick: () => onAdd(ASSET) },
+    { key: DEBT, label: t("expenses_assets_empty_debt"), onClick: () => onAdd(DEBT) },
+    { key: "loan", label: t("expenses_loan_add"), onClick: onAddLoan },
+  ];
   return (
     <div className="flex flex-col items-center">
       <IllustratedState pose="present" title={t("expenses_assets_empty_title")} body={t("expenses_assets_empty_body")} />
-      <div className="flex gap-2 pb-4">
-        {kinds.map(({ kind, label }) => (
+      {/* Three buttons may not fit one line in Vietnamese: they wrap, centred. */}
+      <div className="flex flex-wrap justify-center gap-x-2 px-4 pb-4">
+        {actions.map(({ key, label, onClick }) => (
           // A 40px tonal pill inside a 48px target, as Material's FilledTonalButton in its touch box.
-          <button key={kind} type="button" onClick={() => onAdd(kind)} className="flex min-h-12 items-center">
+          <button key={key} type="button" onClick={onClick} className="flex min-h-12 items-center">
             <span className="flex h-10 items-center rounded-full bg-tint-soft px-5 text-label-large text-tint">{label}</span>
           </button>
         ))}

@@ -121,8 +121,13 @@ export class AssetsController extends PluginController<AssetsOut> {
     }, onSuccess);
   }
 
-  /** One repayment more: the one-tap Repaid sends what remains, as of the device's today. */
+  /**
+   * One repayment more: the one-tap Repaid sends what remains, as of the device's today. A tap while a write or the
+   * reload after it is pending is ignored: the row still offers Repaid until the reload lands, and a second repayment
+   * of the same remainder would come back as "over what remains" and replace the Undo.
+   */
   repayLoan(id: string, input: RepayIn, onSuccess?: () => void): void {
+    if (this.loadInFlight) return;
     this.mutate(async () => void (await this.api.repayLoan(id, input)), onSuccess);
   }
 

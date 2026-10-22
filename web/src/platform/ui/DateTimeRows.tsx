@@ -42,25 +42,33 @@ function PickerRow({ label, shown, separator, children }: {
 // 16px, so iOS does not zoom on focus.
 const NATIVE = "absolute inset-0 size-full text-base opacity-0";
 
-/** A calendar day row. iOS's Clear ("") is ignored, and a day past `max` becomes `max`. */
-export function DateRow({ label, value, max, onChange, separator }: {
+/**
+ * A calendar day row. iOS's Clear ("") is ignored, and a day outside `min`..`max` becomes the nearer bound. A null
+ * `value` is no day yet: the row shows `placeholder`, and the picker opens on today.
+ */
+export function DateRow({ label, value, min, max, placeholder, onChange, separator }: {
   label: string;
-  value: string;
+  value: string | null;
+  min?: string;
   max?: string;
+  placeholder?: string;
   onChange(v: string): void;
   separator?: boolean;
 }) {
   const { locale } = useT();
   return (
-    <PickerRow label={label} shown={formatDate(value, locale)} separator={separator}>
+    <PickerRow label={label} shown={value === null ? (placeholder ?? "") : formatDate(value, locale)} separator={separator}>
       <input
         type="date"
-        value={value}
+        value={value ?? ""}
+        min={min}
         max={max}
         aria-label={label}
         onChange={(e) => {
           const v = e.target.value;
-          if (v) onChange(max ? clampDay(v, max) : v);
+          if (!v) return;
+          const floored = min && v < min ? min : v;
+          onChange(max ? clampDay(floored, max) : floored);
         }}
         className={NATIVE}
       />

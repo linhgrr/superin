@@ -274,6 +274,36 @@ test("repaying posts the amount and the day, then reloads", async () => {
   expect(gets()).toHaveLength(2);
 });
 
+test("a second Repaid tap while the write or its reload is pending sends nothing", async () => {
+  const writes: string[] = [];
+  let gets = 0;
+  // The reload after the write is held open, as a slow network would.
+  let release!: () => void;
+  const reloadGate = new Promise<void>((resolve) => (release = resolve));
+  const { http } = await fakeHttp(async (req) => {
+    if (req.method === "GET") {
+      if (++gets > 1) await reloadGate;
+      return json(200, assets("USD"));
+    }
+    writes.push(new URL(req.url).pathname);
+    return json(200, LOAN);
+  });
+  const c = new AssetsController(createExpensesApi(http), clock);
+  c.open("USD");
+  await flush();
+  const repay = { amount: "300000", date: "2026-10-05" };
+
+  c.repayLoan(NAM_ID, repay);
+  c.repayLoan(NAM_ID, repay);
+  // The write has gone and the reload is in flight: the row still shows Repaid.
+  await flush();
+  c.repayLoan(NAM_ID, repay);
+  release();
+  await flush();
+
+  expect(writes).toHaveLength(1);
+});
+
 test("a repayment over what remains carries the plugin message and runs no callback", async () => {
   const { http } = await fakeHttp((req) =>
     req.method === "GET" ? json(200, assets("USD")) : envelope("expenses_repay_over", 422));
