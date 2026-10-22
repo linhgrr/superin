@@ -28,6 +28,7 @@ export const EXPENSES_MESSAGES: Record<string, UserMessage> = {
   expenses_account_limit: { key: "expenses_account_limit" },
   expenses_future_date: { key: "expenses_future_date" },
   expenses_date_too_old: { key: "expenses_date_too_old" },
+  expenses_history_full: { key: "expenses_history_full" },
 };
 
 /** The category every expense of a deleted one moves to (apps/expenses/service/categories.py `OTHER`). */

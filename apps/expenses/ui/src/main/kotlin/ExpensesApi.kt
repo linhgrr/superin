@@ -49,6 +49,7 @@ internal val EXPENSES_MESSAGES = mapOf(
     "expenses_account_limit" to UserMessage(R.string.expenses_account_limit),
     "expenses_future_date" to UserMessage(R.string.expenses_future_date),
     "expenses_date_too_old" to UserMessage(R.string.expenses_date_too_old),
+    "expenses_history_full" to UserMessage(R.string.expenses_history_full),
 )
 
 // Always built from the PlatformHttp that AppEntry.Content() hands down. No status handling:

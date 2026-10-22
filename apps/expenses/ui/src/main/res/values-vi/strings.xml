@@ -16,6 +16,7 @@
     <string name="expenses_account_limit">Tối đa 30 tài khoản.</string>
     <string name="expenses_future_date">Ngày này ở tương lai. Chọn hôm nay hoặc sớm hơn.</string>
     <string name="expenses_date_too_old">Ngày này quá xa trong quá khứ.</string>
+    <string name="expenses_history_full">Lịch sử số dư của tài khoản này đã đầy. Hãy sửa một ngày đã có.</string>
     <string name="expenses_category_food">Ăn uống</string>
     <string name="expenses_category_transport">Đi lại</string>
     <string name="expenses_category_shopping">Mua sắm</string>

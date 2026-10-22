@@ -586,6 +586,16 @@ async def test_balance_set_writes_the_balance_and_its_card_shows_the_account_and
     }
 
 
+async def test_balance_set_says_history_full_for_a_new_day_past_the_cap(expenses_client, expenses_user, monkeypatch):
+    t = tools()
+    fixed_today(monkeypatch)
+    monkeypatch.setattr(sys.modules["superin_apps.expenses.service.accounts"], "SNAPSHOT_CAP", 1)
+    c = ctx(expenses_user)
+    await t.expenses_account_create(c, "VCB", "asset", Decimal("1"), "bank", None, "VND", "VND")
+    assert await t.expenses_balance_set(c, "VCB", Decimal("2"), date(2026, 10, 20)) == {"error": "history_full"}
+    assert (await t.expenses_balance_set(c, "VCB", Decimal("3")))["balance"] == "3"
+
+
 async def test_balance_set_matches_a_name_ignoring_case_accents_and_spacing(
     expenses_client, expenses_user, monkeypatch
 ):

@@ -230,6 +230,7 @@
   "expenses_account_limit": "Tối đa 30 tài khoản.",
   "expenses_future_date": "Ngày này ở tương lai. Chọn hôm nay hoặc sớm hơn.",
   "expenses_date_too_old": "Ngày này quá xa trong quá khứ.",
+  "expenses_history_full": "Lịch sử số dư của tài khoản này đã đầy. Hãy sửa một ngày đã có.",
   "expenses_category_food": "Ăn uống",
   "expenses_category_transport": "Đi lại",
   "expenses_category_shopping": "Mua sắm",

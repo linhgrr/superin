@@ -138,6 +138,20 @@ async def test_a_restore_body_is_bounded_and_a_rejected_one_leaves_the_undo_usab
     assert (restored.balance, restored.balance_date) == (Decimal(10000000), t)
 
 
+async def test_a_delete_that_cannot_hand_back_the_history_deletes_nothing(expenses_client, expenses_user, monkeypatch):
+    a, c = accounts(), ctx(expenses_user)
+    row = await a.create_account(c, account_in())
+
+    def broken(**_):
+        raise ValueError("too long")
+
+    monkeypatch.setattr(a, "AccountDeleted", broken)
+    with pytest.raises(ValueError):
+        await a.delete_account(c, str(row.id))
+    assert [r.id for r in await a.user_accounts(c)] == [row.id]
+    assert (await a.account_history(c))[str(row.id)] == [(utc_today(), Decimal(10000000))]
+
+
 ASSETS = "/v1/apps/expenses/assets"
 ACCOUNTS = "/v1/apps/expenses/accounts"
 
@@ -238,6 +252,31 @@ async def test_the_cap_holds_and_a_restore_counts_against_it(expenses_client, mo
     # The refusal spent nothing: once there is room, the same Undo still works.
     assert (await expenses_client.delete(f"{ACCOUNTS}/{c['id']}")).status_code == 200
     assert (await expenses_client.post(f"{ACCOUNTS}/{b['id']}/restore", json=gone)).status_code == 200
+
+
+async def test_a_full_history_refuses_a_new_day_rewrites_an_old_one_and_round_trips_through_delete(
+    expenses_client, monkeypatch
+):
+    monkeypatch.setattr(accounts(), "SNAPSHOT_CAP", 3)
+    t = utc_today()
+    created = await create(expenses_client, as_of=(t - timedelta(days=2)).isoformat())
+    url = f"{ACCOUNTS}/{created['id']}/balance"
+
+    async def put(balance: str, day):
+        return await expenses_client.put(url, json={"balance": balance, "as_of": day.isoformat()})
+
+    assert (await put("11", t - timedelta(days=1))).status_code == 200
+    assert (await put("12", t)).status_code == 200
+    full = await put("9", t - timedelta(days=3))
+    assert full.status_code == 409 and full.json()["error"]["code"] == "expenses_history_full"
+    rewrite = await put("13", t)
+    assert rewrite.status_code == 200 and rewrite.json()["balance"] == "13"
+    gone = (await expenses_client.delete(f"{ACCOUNTS}/{created['id']}")).json()
+    assert [s["balance"] for s in gone["snapshots"]] == ["10000000", "11", "13"]
+    back = await expenses_client.post(f"{ACCOUNTS}/{created['id']}/restore", json=gone)
+    assert back.status_code == 200 and back.json() == gone["account"]
+    again = (await expenses_client.delete(f"{ACCOUNTS}/{created['id']}")).json()
+    assert again["snapshots"] == gone["snapshots"]
 
 
 async def test_a_balance_write_follows_the_as_of_rule_and_moves_the_change(expenses_client):

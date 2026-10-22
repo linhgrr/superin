@@ -12,6 +12,7 @@ from server.sdk import AppContext, AppError
 from .budgets import plain_amount
 from .categories import plain
 from .models import (
+    SNAPSHOT_CAP,
     AccountDeleted,
     AccountEdit,
     AccountIn,
@@ -148,11 +149,17 @@ async def set_balance(ctx: AppContext, row: ExpenseAccount, balance: Decimal, as
     """Spec §2's as-of rule: the day's snapshot is upserted; the account's balance follows only a write dated on or
     after its balance_date, so back-filling a past day leaves today's figure alone."""
     check_day(as_of)
+    snapshots = ctx.repo(AccountSnapshot)
+    mine = AccountSnapshot.account_id == str(row.id)
+    # A new day past the cap is refused, so a delete can always hand back the whole history; rewriting a day is not.
+    if await snapshots.find_one(mine, AccountSnapshot.date == as_of) is None and (
+        await snapshots.count(mine) >= SNAPSHOT_CAP
+    ):
+        raise AppError("expenses_history_full", status_code=409)
     await _upsert_snapshot(ctx, str(row.id), as_of, plain_amount(balance))
     # The balance is read back from the latest-dated snapshot, not taken from this write, so concurrent writes
     # converge on the same figure in any order. A write dated before balance_date therefore leaves it alone.
-    snapshots = ctx.repo(AccountSnapshot)
-    latest = await snapshots.find(AccountSnapshot.account_id == str(row.id)).sort("-date").limit(1).to_list()
+    latest = await snapshots.find(mine).sort("-date").limit(1).to_list()
     if not latest:
         raise _not_found()  # deleted meanwhile
     updated = await ctx.repo(ExpenseAccount).update(
@@ -164,17 +171,19 @@ async def set_balance(ctx: AppContext, row: ExpenseAccount, balance: Decimal, as
 
 
 async def delete_account(ctx: AppContext, account_id: str) -> AccountDeleted:
-    gone = await ctx.repo(ExpenseAccount).delete(account_id)
-    if gone is None:
-        raise _not_found()
+    # The answer is built before anything is deleted: should it fail, the account and its history stay.
+    row = await find_account(ctx, account_id)
     snapshots = ctx.repo(AccountSnapshot)
     rows = await snapshots.find(AccountSnapshot.account_id == account_id).sort("date").to_list()
-    await snapshots.find(AccountSnapshot.account_id == account_id).delete()
     # Every account is created with a snapshot; the account's own figure stands in should one have gone missing.
     history = [SnapshotRow(date=r.date, balance=r.balance) for r in rows] or [
-        SnapshotRow(date=gone.balance_date, balance=gone.balance)
+        SnapshotRow(date=row.balance_date, balance=row.balance)
     ]
-    return AccountDeleted(id=str(gone.id), account=to_account_out(gone), created_at=gone.created_at, snapshots=history)
+    out = AccountDeleted(id=str(row.id), account=to_account_out(row), created_at=row.created_at, snapshots=history)
+    if await ctx.repo(ExpenseAccount).delete(account_id) is None:
+        raise _not_found()  # deleted meanwhile
+    await snapshots.find(AccountSnapshot.account_id == account_id).delete()
+    return out
 
 
 async def restore_account(ctx: AppContext, account_id: str, body: AccountDeleted) -> ExpenseAccount:

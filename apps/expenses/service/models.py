@@ -303,7 +303,9 @@ class SnapshotRow(BaseModel):
     balance: Balance
 
 
-# ponytail: about 10 years of daily snapshots; a restore body is the client's word, so it is bounded.
+# ponytail: caps one account's history, 10 years of daily updates. A balance write on a new day past it is refused
+# (expenses_history_full), so a delete can always hand the whole history back; a restore body is the client's word,
+# so it is bounded too.
 SNAPSHOT_CAP = 3700
 
 

@@ -236,6 +236,7 @@
   "expenses_account_limit": "You can keep up to 30 accounts.",
   "expenses_future_date": "That date is in the future. Pick today or earlier.",
   "expenses_date_too_old": "That date is too far back.",
+  "expenses_history_full": "This account's history is full. Edit an existing day instead.",
   "expenses_category_food": "Food",
   "expenses_category_transport": "Transport",
   "expenses_category_shopping": "Shopping",
