@@ -24,6 +24,12 @@ export type LoanIn = components["schemas"]["LoanIn"];
 export type Repayment = components["schemas"]["Repayment"];
 export type RepayIn = components["schemas"]["RepayIn"];
 export type LoanDeleted = components["schemas"]["LoanDeleted"];
+export type GoalOut = components["schemas"]["GoalOut"];
+export type GoalIn = components["schemas"]["GoalIn"];
+export type GoalsOut = components["schemas"]["GoalsOut"];
+export type GoalDeleted = components["schemas"]["GoalDeleted"];
+export type GoalPace = components["schemas"]["GoalPace"];
+export type Contribution = components["schemas"]["Contribution"];
 
 export interface ExpensesApi {
   /** One month ("YYYY-MM"), unpaginated (<= 500 rows server-side), with its totals and the previous month's, the
@@ -64,6 +70,15 @@ export interface ExpensesApi {
   /** The loan as it was: the only body `restoreLoan` may be given. */
   deleteLoan(id: string): Promise<LoanDeleted>;
   restoreLoan(deleted: LoanDeleted): Promise<LoanOut>;
+  /** Every goal in the view's order (spec §2) and every asset account the sheet may link. `today` ("YYYY-MM-DD") is
+   *  the device's day, which dates each pace and overdue count. */
+  goals(today: string): Promise<GoalsOut>;
+  createGoal(input: GoalIn): Promise<GoalOut>;
+  /** The whole goal, contributions included (deviation 4): the server replaces it. */
+  saveGoal(id: string, input: GoalIn): Promise<GoalOut>;
+  /** The goal as it was: the only body `restoreGoal` may be given. */
+  deleteGoal(id: string): Promise<GoalDeleted>;
+  restoreGoal(deleted: GoalDeleted): Promise<GoalOut>;
 }
 
 /** ExpensesApi.kt over the one `platform.http`. No status handling: `Http` throws an `ApiError` on any non-2xx,
@@ -72,6 +87,7 @@ export function createExpensesApi(http: Http): ExpensesApi {
   const one = (expense_id: string) => ({ params: { path: { expense_id } } });
   const acct = (account_id: string) => ({ params: { path: { account_id } } });
   const loan = (loan_id: string) => ({ params: { path: { loan_id } } });
+  const goal = (goal_id: string) => ({ params: { path: { goal_id } } });
   return {
     month: (month, today) => must(http.api.GET("/v1/apps/expenses/expenses", { params: { query: { month, today } } })),
     putBudget: (currency, month, input) =>
@@ -101,5 +117,10 @@ export function createExpensesApi(http: Http): ExpensesApi {
     repayLoan: (id, input) => must(http.api.POST("/v1/apps/expenses/loans/{loan_id}/repay", { ...loan(id), body: input })),
     deleteLoan: (id) => must(http.api.DELETE("/v1/apps/expenses/loans/{loan_id}", loan(id))),
     restoreLoan: (d) => must(http.api.POST("/v1/apps/expenses/loans/{loan_id}/restore", { ...loan(d.id), body: d })),
+    goals: (today) => must(http.api.GET("/v1/apps/expenses/goals", { params: { query: { today } } })),
+    createGoal: (input) => must(http.api.POST("/v1/apps/expenses/goals", { body: input })),
+    saveGoal: (id, input) => must(http.api.PUT("/v1/apps/expenses/goals/{goal_id}", { ...goal(id), body: input })),
+    deleteGoal: (id) => must(http.api.DELETE("/v1/apps/expenses/goals/{goal_id}", goal(id))),
+    restoreGoal: (d) => must(http.api.POST("/v1/apps/expenses/goals/{goal_id}/restore", { ...goal(d.id), body: d })),
   };
 }

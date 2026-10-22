@@ -33,6 +33,12 @@ export const EXPENSES_MESSAGES: Record<string, UserMessage> = {
   expenses_repay_over: { key: "expenses_repay_over" },
   expenses_repay_before_loan: { key: "expenses_repay_before_loan" },
   expenses_repayments_full: { key: "expenses_repayments_full" },
+  expenses_goal_limit: { key: "expenses_goal_limit" },
+  expenses_contributions_full: { key: "expenses_contributions_full" },
+  expenses_goal_overdrawn: { key: "expenses_goal_overdrawn" },
+  expenses_goal_account: { key: "expenses_goal_account" },
+  expenses_goal_linked: { key: "expenses_goal_linked" },
+  expenses_goal_currency: { key: "expenses_goal_currency" },
 };
 
 /** The category every expense of a deleted one moves to (apps/expenses/service/categories.py `OTHER`). */

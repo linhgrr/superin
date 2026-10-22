@@ -2710,6 +2710,399 @@
     }
    }
   },
+  "/v1/apps/expenses/goals": {
+   "get": {
+    "summary": "Read Goals",
+    "operationId": "read_goals_v1_apps_expenses_goals_get",
+    "parameters": [
+     {
+      "name": "today",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string",
+         "format": "date"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Today"
+      }
+     },
+     {
+      "name": "authorization",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "default": "",
+       "title": "Authorization"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/GoalsOut"
+        }
+       }
+      }
+     },
+     "4XX": {
+      "description": "Coded client error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorEnvelope"
+        }
+       }
+      }
+     },
+     "5XX": {
+      "description": "Coded server error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorEnvelope"
+        }
+       }
+      }
+     }
+    }
+   },
+   "post": {
+    "summary": "Add Goal",
+    "operationId": "add_goal_v1_apps_expenses_goals_post",
+    "parameters": [
+     {
+      "name": "authorization",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "default": "",
+       "title": "Authorization"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/GoalIn"
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/GoalOut"
+        }
+       }
+      }
+     },
+     "4XX": {
+      "description": "Coded client error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorEnvelope"
+        }
+       }
+      }
+     },
+     "5XX": {
+      "description": "Coded server error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorEnvelope"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/apps/expenses/goals/{goal_id}": {
+   "put": {
+    "summary": "Put Goal",
+    "operationId": "put_goal_v1_apps_expenses_goals__goal_id__put",
+    "parameters": [
+     {
+      "name": "goal_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[0-9a-f]{24}$",
+       "title": "Goal Id"
+      }
+     },
+     {
+      "name": "authorization",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "default": "",
+       "title": "Authorization"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/GoalIn"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/GoalOut"
+        }
+       }
+      }
+     },
+     "4XX": {
+      "description": "Coded client error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorEnvelope"
+        }
+       }
+      }
+     },
+     "5XX": {
+      "description": "Coded server error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorEnvelope"
+        }
+       }
+      }
+     }
+    }
+   },
+   "delete": {
+    "summary": "Remove Goal",
+    "operationId": "remove_goal_v1_apps_expenses_goals__goal_id__delete",
+    "parameters": [
+     {
+      "name": "goal_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[0-9a-f]{24}$",
+       "title": "Goal Id"
+      }
+     },
+     {
+      "name": "authorization",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "default": "",
+       "title": "Authorization"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/GoalDeleted"
+        }
+       }
+      }
+     },
+     "4XX": {
+      "description": "Coded client error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorEnvelope"
+        }
+       }
+      }
+     },
+     "5XX": {
+      "description": "Coded server error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorEnvelope"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/apps/expenses/goals/{goal_id}/add": {
+   "post": {
+    "summary": "Contribute",
+    "operationId": "contribute_v1_apps_expenses_goals__goal_id__add_post",
+    "parameters": [
+     {
+      "name": "goal_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[0-9a-f]{24}$",
+       "title": "Goal Id"
+      }
+     },
+     {
+      "name": "authorization",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "default": "",
+       "title": "Authorization"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AddIn"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/GoalOut"
+        }
+       }
+      }
+     },
+     "4XX": {
+      "description": "Coded client error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorEnvelope"
+        }
+       }
+      }
+     },
+     "5XX": {
+      "description": "Coded server error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorEnvelope"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/apps/expenses/goals/{goal_id}/restore": {
+   "post": {
+    "summary": "Undo Remove Goal",
+    "operationId": "undo_remove_goal_v1_apps_expenses_goals__goal_id__restore_post",
+    "parameters": [
+     {
+      "name": "goal_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[0-9a-f]{24}$",
+       "title": "Goal Id"
+      }
+     },
+     {
+      "name": "authorization",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "default": "",
+       "title": "Authorization"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/GoalDeleted"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/GoalOut"
+        }
+       }
+      }
+     },
+     "4XX": {
+      "description": "Coded client error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorEnvelope"
+        }
+       }
+      }
+     },
+     "5XX": {
+      "description": "Coded server error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorEnvelope"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/v1/apps/habits/habits": {
    "get": {
     "summary": "Get Habits",
@@ -4977,6 +5370,39 @@
     "title": "ActivityPage",
     "description": "Declared so codegen emits a Kotlin page type for the activity log."
    },
+   "AddIn": {
+    "properties": {
+     "amount": {
+      "type": "string",
+      "title": "Amount"
+     },
+     "date": {
+      "type": "string",
+      "format": "date",
+      "title": "Date"
+     },
+     "note": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 100
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Note"
+     }
+    },
+    "type": "object",
+    "required": [
+     "amount",
+     "date",
+     "note"
+    ],
+    "title": "AddIn",
+    "description": "POST /goals/{id}/add (spec §3): one contribution more, + in or - out."
+   },
    "ApiErrorBody": {
     "properties": {
      "code": {
@@ -5546,6 +5972,39 @@
      "message"
     ],
     "title": "ChatRequest"
+   },
+   "Contribution": {
+    "properties": {
+     "amount": {
+      "type": "string",
+      "title": "Amount"
+     },
+     "date": {
+      "type": "string",
+      "format": "date",
+      "title": "Date"
+     },
+     "note": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 100
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Note"
+     }
+    },
+    "type": "object",
+    "required": [
+     "amount",
+     "date",
+     "note"
+    ],
+    "title": "Contribution",
+    "description": "Money put into an unlinked fund or taken out of it (spec §1.1): stored inside the goal, sent in GoalIn and\nanswered in GoalOut. Both a request and a response field: no default."
    },
    "ConversationOut": {
     "properties": {
@@ -6225,6 +6684,276 @@
     },
     "type": "object",
     "title": "ExpenseUpdate"
+   },
+   "GoalDeleted": {
+    "properties": {
+     "id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{24}$",
+      "title": "Id"
+     },
+     "goal": {
+      "$ref": "#/components/schemas/GoalOut"
+     },
+     "created_at": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Created At"
+     }
+    },
+    "type": "object",
+    "required": [
+     "id",
+     "goal",
+     "created_at"
+    ],
+    "title": "GoalDeleted",
+    "description": "What DELETE /goals/{id} answers and the only body its restore takes (spec §3). Every field required: it is both\na response and a request body."
+   },
+   "GoalIn": {
+    "properties": {
+     "name": {
+      "type": "string",
+      "maxLength": 40,
+      "minLength": 1,
+      "title": "Name"
+     },
+     "emoji": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 16,
+        "minLength": 1
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Emoji"
+     },
+     "currency": {
+      "type": "string",
+      "pattern": "^[A-Z]{3}$",
+      "title": "Currency"
+     },
+     "target": {
+      "type": "string",
+      "title": "Target"
+     },
+     "due": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Due"
+     },
+     "account_id": {
+      "anyOf": [
+       {
+        "type": "string",
+        "pattern": "^[0-9a-f]{24}$"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Account Id"
+     },
+     "contributions": {
+      "items": {
+       "$ref": "#/components/schemas/Contribution"
+      },
+      "type": "array",
+      "maxItems": 500,
+      "title": "Contributions"
+     }
+    },
+    "type": "object",
+    "required": [
+     "name",
+     "emoji",
+     "currency",
+     "target",
+     "due",
+     "account_id",
+     "contributions"
+    ],
+    "title": "GoalIn",
+    "description": "POST /goals and PUT /goals/{id} (spec §3): the whole goal. Every field required, the nullable ones too: the\ngenerated Kotlin leaves a defaulted property out of the body."
+   },
+   "GoalOut": {
+    "properties": {
+     "id": {
+      "type": "string",
+      "title": "Id"
+     },
+     "name": {
+      "type": "string",
+      "title": "Name"
+     },
+     "emoji": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Emoji"
+     },
+     "currency": {
+      "type": "string",
+      "title": "Currency"
+     },
+     "target": {
+      "type": "string",
+      "title": "Target"
+     },
+     "due": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Due"
+     },
+     "account_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Account Id"
+     },
+     "account_name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Account Name"
+     },
+     "contributions": {
+      "items": {
+       "$ref": "#/components/schemas/Contribution"
+      },
+      "type": "array",
+      "maxItems": 500,
+      "title": "Contributions"
+     },
+     "progress": {
+      "type": "string",
+      "title": "Progress"
+     },
+     "ratio": {
+      "type": "string",
+      "title": "Ratio"
+     },
+     "reached": {
+      "type": "boolean",
+      "title": "Reached"
+     },
+     "pace": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/GoalPace"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "overdue_months": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Overdue Months"
+     }
+    },
+    "type": "object",
+    "required": [
+     "id",
+     "name",
+     "emoji",
+     "currency",
+     "target",
+     "due",
+     "account_id",
+     "account_name",
+     "contributions",
+     "progress",
+     "ratio",
+     "reached",
+     "pace",
+     "overdue_months"
+    ],
+    "title": "GoalOut",
+    "description": "Also inside GoalDeleted, a request body: no defaulted field. Everything from `account_name` on but\n`contributions` is derived; a restore recomputes it."
+   },
+   "GoalPace": {
+    "properties": {
+     "per_month": {
+      "type": "string",
+      "title": "Per Month"
+     },
+     "months_left": {
+      "type": "integer",
+      "title": "Months Left"
+     }
+    },
+    "type": "object",
+    "required": [
+     "per_month",
+     "months_left"
+    ],
+    "title": "GoalPace",
+    "description": "What a dated, unreached goal must save each month to make its date (spec §2)."
+   },
+   "GoalsOut": {
+    "properties": {
+     "goals": {
+      "items": {
+       "$ref": "#/components/schemas/GoalOut"
+      },
+      "type": "array",
+      "title": "Goals"
+     },
+     "accounts": {
+      "items": {
+       "$ref": "#/components/schemas/AccountOut"
+      },
+      "type": "array",
+      "title": "Accounts"
+     }
+    },
+    "type": "object",
+    "required": [
+     "goals",
+     "accounts"
+    ],
+    "title": "GoalsOut",
+    "description": "GET /goals (spec §3). Response only."
    },
    "GoogleSignInIn": {
     "properties": {

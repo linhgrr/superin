@@ -15,6 +15,10 @@ import com.superin.apps.expenses.generated.ExpenseIn
 import com.superin.apps.expenses.generated.ExpenseMonth
 import com.superin.apps.expenses.generated.ExpenseOut
 import com.superin.apps.expenses.generated.ExpenseUpdate
+import com.superin.apps.expenses.generated.GoalDeleted
+import com.superin.apps.expenses.generated.GoalIn
+import com.superin.apps.expenses.generated.GoalOut
+import com.superin.apps.expenses.generated.GoalsOut
 import com.superin.apps.expenses.generated.LoanDeleted
 import com.superin.apps.expenses.generated.LoanIn
 import com.superin.apps.expenses.generated.LoanOut
@@ -38,6 +42,7 @@ private const val BUDGETS_PATH = "/v1/apps/expenses/budgets"
 private const val ASSETS_PATH = "/v1/apps/expenses/assets"
 private const val ACCOUNTS_PATH = "/v1/apps/expenses/accounts"
 private const val LOANS_PATH = "/v1/apps/expenses/loans"
+private const val GOALS_PATH = "/v1/apps/expenses/goals"
 
 // Expenses' own error codes (apps/expenses/service/api.py). The SDK maps only the platform's.
 internal val EXPENSES_MESSAGES = mapOf(
@@ -58,6 +63,12 @@ internal val EXPENSES_MESSAGES = mapOf(
     "expenses_repay_over" to UserMessage(R.string.expenses_repay_over),
     "expenses_repay_before_loan" to UserMessage(R.string.expenses_repay_before_loan),
     "expenses_repayments_full" to UserMessage(R.string.expenses_repayments_full),
+    "expenses_goal_limit" to UserMessage(R.string.expenses_goal_limit),
+    "expenses_contributions_full" to UserMessage(R.string.expenses_contributions_full),
+    "expenses_goal_overdrawn" to UserMessage(R.string.expenses_goal_overdrawn),
+    "expenses_goal_account" to UserMessage(R.string.expenses_goal_account),
+    "expenses_goal_linked" to UserMessage(R.string.expenses_goal_linked),
+    "expenses_goal_currency" to UserMessage(R.string.expenses_goal_currency),
 )
 
 // Always built from the PlatformHttp that AppEntry.Content() hands down. No status handling:
@@ -150,4 +161,20 @@ class ExpensesApi(http: PlatformHttp) {
 
     suspend fun restoreLoan(deleted: LoanDeleted): LoanOut =
         client.post("$LOANS_PATH/${deleted.id}/restore") { setBody(deleted) }.body()
+
+    /** Every goal in the view's order (spec §2) and every asset account the sheet may link. [today] is the device's
+     *  day, which dates each pace and overdue count. */
+    suspend fun goals(today: LocalDate): GoalsOut =
+        client.get(GOALS_PATH) { url { parameters.append("today", today.toString()) } }.body()
+
+    suspend fun createGoal(input: GoalIn): GoalOut = client.post(GOALS_PATH) { setBody(input) }.body()
+
+    /** The whole goal, contributions included (deviation 4): the server replaces it. */
+    suspend fun saveGoal(id: String, input: GoalIn): GoalOut = client.put("$GOALS_PATH/$id") { setBody(input) }.body()
+
+    /** The goal as it was: the only body [restoreGoal] may be given. */
+    suspend fun deleteGoal(id: String): GoalDeleted = client.delete("$GOALS_PATH/$id").body()
+
+    suspend fun restoreGoal(deleted: GoalDeleted): GoalOut =
+        client.post("$GOALS_PATH/${deleted.id}/restore") { setBody(deleted) }.body()
 }
