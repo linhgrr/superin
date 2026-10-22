@@ -5,7 +5,9 @@ approval gate of the Expenses roadmap. The questions and the answers are in
 `.superpowers/brainstorm/phase2-questions.md` and in this session's ledger. Fable reviewed
 the written spec the same day; its 17 changes are applied here. Plan 1
 (`docs/superpowers/plans/2026-10-21-expenses-accounts.md`) settled 11 gaps; they are amended in
-place and marked "(plan 1)". The roadmap is in
+place and marked "(plan 1)". Plan 1 is merged (`b0cddff7`). Plan 2
+(`docs/superpowers/plans/2026-10-22-expenses-loans.md`) settled 11 more, marked "(plan 2)" in
+the same way. The roadmap is in
 `2026-10-20-expenses-budget-design.md`: Phase 2 assets and debts, then Phase 3 funds and goals,
 then Phase 4 income-lite.
 
@@ -113,6 +115,15 @@ snapshot.
   `settled` means remaining is 0.
 - **Index:** `(user_id, created_at)`. The number of loans is unbounded (`ponytail:`), and
   settled loans stay.
+- **(plan 2) Two more errors:**
+  - A repayment dated before its loan → 422 `expenses_repay_before_loan`. The rule above names
+    no code.
+  - A loan holds at most 200 repayments (`REPAYMENT_CAP`, `ponytail:`), and one more → 409
+    `expenses_repayments_full`. The cap bounds the restore body, which is the client's word,
+    as plan 1's `SNAPSHOT_CAP` does.
+  - Every date a loan write carries (the loan's `date`, each repayment's, `RepayIn.date`)
+    goes through plan 1's `check_day`, so a day before 2000-01-01 is 422
+    `expenses_date_too_old` too. `direction` is a pattern-checked string, as `kind` is.
 
 ## 2. Maths (pure functions in `apps/expenses/service/ledger.py`)
 
@@ -189,6 +200,10 @@ Every number is computed by the server. Clients only draw, as in Phase 1.
   - `POST /loans/{id}/restore` takes exactly that and returns `LoanOut`.
   - `LoanOut` is `{id, person, direction, amount, currency, date, due, note, repayments,
     remaining, settled}`.
+  - **(plan 2) Orders.** `loans` lists the open loans first, soonest due first, with undated
+    ones last and ties oldest first. The settled ones follow, newest first. `people` lists
+    each name once, ignoring case, accents and spacing, newest loan first, in that loan's
+    spelling.
 - An unknown or another user's id → 404 `expenses_not_found`.
 
 ## 4. Screens (Android + web)
@@ -234,6 +249,17 @@ Phase 1 screen, unchanged.
 
   Below the rows is a collapsed "Đã xong (N)" ("Done (N)") list of settled loans. With no
   loans at all, only a "＋ Cho vay / đi vay" ("＋ Lend / borrow") row is shown.
+
+  **(plan 2) Rows and the add row:**
+  - The due pill is neutral for "N days left" (from 7 days out), the tint for "today", and red
+    for "N days overdue".
+  - A borrowed row's amount is red, as a debt's is. The tile shows the person's initial.
+  - A settled row reads "Nam đã trả bạn" / "Bạn đã trả Lan" ("Nam paid you back" / "You paid
+    Lan back") with the loan's amount, and has no pill and no "Đã trả".
+  - "Đã trả" offers Undo in the snackbar, which puts the loan back as it was: a write made by
+    one tap gets an Undo, as a delete does.
+  - "＋ Cho vay / đi vay" ends the open rows even when there are loans. The accessory adds an
+    account, so without that row a second loan could only come from chat.
 - **"＋ Thêm tài khoản"** ("＋ Add account") ends the view.
 - **(plan 1) The accessory follows the view:** on Assets it reads "Add account" and opens the
   sheet as a new asset. The switch is an item of each view's list, so it scrolls away with the
@@ -277,6 +303,15 @@ Phase 1 screen, unchanged.
   "＋ Thêm lần trả" ("＋ Add repayment").
 - **Save** sends PUT of the whole loan.
 - **Delete** works as for an account.
+- **(plan 2) Field behaviour:**
+  - The currency can change on an edit, because PUT takes the whole loan.
+  - The person field suggests up to 4 names from `people` that contain what is typed,
+    ignoring case and accents.
+  - "＋ Thêm lần trả" adds a row for what still remains, dated today.
+  - The due row reads "Không có" ("None") until a date is picked, and shows a remove control
+    once one is.
+  - The loan date and the repayment dates cannot be in the future, and a repayment cannot be
+    before the loan.
 
 ### 4.5 `Content(params)`
 `view=assets` opens the Assets view. `account=<id>` also opens that account's sheet. Plan 2
@@ -289,6 +324,12 @@ adds `loan=<id>`. A param pointing at a row that is gone is ignored.
 - The card's `currency` is the currency the view's first open asks for.
 - `account=<id>` opens that sheet only when the id is among the loaded view's accounts. An id
   in another currency is ignored, as a gone one is.
+
+**(plan 2)** `Content` also opens Assets for `loan=<id>`, and for a loan card's own params (an
+`event` of `loan_added` or `repaid`), whose loan is `loanId`. So the card keeps exactly its 8
+params. The push's tap carries `view=assets`, `loan` and `currency`, and so does the card,
+through its `currency`. That currency is what the view's first open asks for, because
+`loan=<id>` opens the sheet only when the id is among the loaded view's loans.
 
 ### 4.6 Motion (owner rule)
 These all animate:
@@ -350,6 +391,11 @@ These all animate:
     - none → `unknown_loan`;
     - more than the remaining amount → `repay_over`.
   - **`expenses.loans(person?, include_settled?)`** is read-only.
+  - **(plan 2)** Open loans only, by default:
+    - `expenses.net_worth`'s `loans` lists a currency's open loans.
+    - `expenses.loans` lists the open ones unless `include_settled` is set.
+    - `expenses.repay` matches a person among open loans only. An id matches any loan, and a
+      settled one answers `repay_over`.
 - No chat tool deletes or renames. "Xoá tài khoản" ("delete account") from chat would collide
   with deleting the user's own superin account. Deleting is done on the screen, with Undo.
 
@@ -421,6 +467,17 @@ Then rerun `tools/evals/language_drift.py`.
   These reuse the row's phrasing, so the app has one vocabulary.
 
   The tap opens `view=assets&loan=<id>`.
+- **(plan 2) The overdue horizon.** A loan overdue by more than 364 days sends nothing. The
+  platform's dedup row (`NotifiedEvent`) expires after 365 days, so without the horizon an open
+  loan a year overdue would push again once a year, and "nothing repeats" would break.
+- **(plan 2) Push wording.**
+  - The title is "Hạn trả hôm nay" / "Quá hạn trả" ("Repayment due today" / "Repayment
+    overdue").
+  - An Android push body cannot be a plural resource, so each overdue body has a `_one` and an
+    `_other` string, picked by `days == 1`.
+  - The days are counted on the device, from `due` to its own today, so a push the quota
+    delayed still reads right.
+  - `LIVE_PUSH_TYPES` ships empty in plan 2. Turning a type on is the owner's call.
 
 ## 7. Tests that matter
 
@@ -470,6 +527,11 @@ Then rerun `tools/evals/language_drift.py`.
     Plan 2 adds the lending half, the FCM loan item and its own date bump. A page must not
     describe data the app does not collect yet.
 - **Android `dataUse` and the web entry's list** add the same line (`expenses_data_assets`).
+  - **(plan 2)** `expenses_data_assets` becomes "The accounts and balances you track, and what
+    you lend and borrow, with the names you give the people involved".
+  - `expenses_data_push` adds loan due-date reminders, as the privacy page's FCM item does.
+  - The FCM item and `dataUse` describe a push that the empty `LIVE_PUSH_TYPES` keeps from
+    being sent until the owner turns it on. The app does collect the data behind it.
 - No tag and no Play upload without the owner's word.
 
 ## 9. Out of scope
