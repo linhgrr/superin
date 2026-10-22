@@ -571,6 +571,9 @@ export function expensesToolLabel(tool: string): string | null {
     case "expenses.lend": return "expenses_tool_lend";
     case "expenses.repay": return "expenses_tool_repay";
     case "expenses.loans": return "expenses_tool_loans";
+    case "expenses.goal_create": return "expenses_tool_goal_create";
+    case "expenses.goal_add": return "expenses_tool_goal_add";
+    case "expenses.goals": return "expenses_tool_goals";
     default: return null;
   }
 }
