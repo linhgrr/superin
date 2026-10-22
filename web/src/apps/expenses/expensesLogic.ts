@@ -554,6 +554,9 @@ export function expensesToolLabel(tool: string): string | null {
     case "expenses.net_worth": return "expenses_tool_net_worth";
     case "expenses.account_create": return "expenses_tool_account_create";
     case "expenses.balance_set": return "expenses_tool_balance_set";
+    case "expenses.lend": return "expenses_tool_lend";
+    case "expenses.repay": return "expenses_tool_repay";
+    case "expenses.loans": return "expenses_tool_loans";
     default: return null;
   }
 }

@@ -160,7 +160,8 @@ test("the category pill leads with the category's emoji, and a blank emoji is le
 });
 
 test("every tool in tools.py has a label", () => {
-  for (const tool of ["expenses.categories", "expenses.category_create", "expenses.category_update", "expenses.category_delete"]) {
+  for (const tool of ["expenses.categories", "expenses.category_create", "expenses.category_update", "expenses.category_delete",
+    "expenses.lend", "expenses.repay", "expenses.loans"]) {
     expect(expensesToolLabel(tool)).not.toBeNull();
   }
 });
