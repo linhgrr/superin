@@ -1,6 +1,6 @@
 "use client";
 import { useId, type ReactNode } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, motion, PresenceContext } from "motion/react";
 import { formatDate } from "@/platform/dates";
 import { useT, type Translator } from "@/platform/i18n";
 import type { ScreenState } from "@/platform/screenState";
@@ -151,7 +151,7 @@ function GoalRow({ goal, today, separator, onOpen }: { goal: GoalOut; today: str
       <button
         type="button"
         onClick={onOpen}
-        aria-labelledby={`${id}-name ${id}-progress ${id}-line`}
+        aria-labelledby={`${id}-name ${id}-progress ${id}-line ${id}-linked`}
         className="absolute inset-0 size-full transition-colors duration-200 active:bg-hairline"
       />
       <div className="pointer-events-none relative flex min-h-12 items-center gap-3 px-4 py-2">
@@ -176,7 +176,7 @@ function GoalRow({ goal, today, separator, onOpen }: { goal: GoalOut; today: str
           </div>
           <AnimatedRow shown={goal.account_name !== null}>
             {goal.account_name !== null && (
-              <span className="block text-body-small text-label2">{t("expenses_goal_linked_to", goal.account_name)}</span>
+              <span id={`${id}-linked`} className="block text-body-small text-label2">{t("expenses_goal_linked_to", goal.account_name)}</span>
             )}
           </AnimatedRow>
         </div>
@@ -192,13 +192,17 @@ function GoalRow({ goal, today, separator, onOpen }: { goal: GoalOut; today: str
 export function GoalBar({ fraction, overdue = false }: { fraction: number; overdue?: boolean }) {
   return (
     <div aria-hidden className="h-1.5 rounded-full bg-gray-fill">
-      <motion.div
-        initial={{ scaleX: 0 }}
-        animate={{ scaleX: fraction }}
-        style={{ originX: 0 }}
-        transition={medium}
-        className={`h-full w-full rounded-full transition-colors duration-200 ${overdue ? "bg-red" : "bg-tint"}`}
-      />
+      {/* No presence context: rows present at a list's first render sit under AnimatePresence initial={false}, which
+          would skip the `initial` and draw the bar full. Later values still ease from the old one. */}
+      <PresenceContext.Provider value={null}>
+        <motion.div
+          initial={{ scaleX: 0 }}
+          animate={{ scaleX: fraction }}
+          style={{ originX: 0 }}
+          transition={medium}
+          className={`h-full w-full rounded-full transition-colors duration-200 ${overdue ? "bg-red" : "bg-tint"}`}
+        />
+      </PresenceContext.Provider>
     </div>
   );
 }
