@@ -43,7 +43,7 @@ internal fun parseLoanAmount(text: String): String? {
 }
 
 /** A server amount as a field shows it: "500000.00" reads "500000". */
-private fun shownAmount(amount: String): String = BigDecimal(amount).stripTrailingZeros().toPlainString()
+internal fun shownAmount(amount: String): String = BigDecimal(amount).stripTrailingZeros().toPlainString()
 
 /** One repayment as the loan sheet holds it. */
 internal data class RepaymentDraft(val amount: String, val date: LocalDate) : Serializable
