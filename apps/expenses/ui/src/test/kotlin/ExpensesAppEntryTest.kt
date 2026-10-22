@@ -315,4 +315,28 @@ class ExpensesAppEntryTest {
         assertEquals(onLoan, assetsTargetOf(card + ("event" to "repaid")))
         assertNull(assetsTargetOf(card - "event"))
     }
+
+    @Test
+    fun `view=funds, a goal link or a goal card opens the Funds view on that goal`() {
+        assertEquals(FundsTarget(goal = null), fundsTargetOf(mapOf("view" to "funds")))
+        assertEquals(FundsTarget(goal = "g1"), fundsTargetOf(mapOf("view" to "funds", "goal" to "g1")))
+        assertEquals(FundsTarget(goal = "g1"), fundsTargetOf(mapOf("goal" to "g1")))
+        val card = mapOf(
+            "goalId" to "g1",
+            "name" to "Tết",
+            "emoji" to "🧧",
+            "progress" to "3000000",
+            "target" to "10000000",
+            "currency" to "VND",
+            "due" to "2027-02-06",
+            "event" to "goal_created",
+        )
+        assertEquals(FundsTarget(goal = "g1"), fundsTargetOf(card))
+        assertEquals(FundsTarget(goal = "g1"), fundsTargetOf(card + ("event" to "goal_added")))
+        assertNull(fundsTargetOf(card - "event"))
+        // A goal card is no Assets card, and an Assets link is no Funds one.
+        assertNull(assetsTargetOf(card))
+        assertNull(fundsTargetOf(mapOf("view" to "assets", "loan" to "l1")))
+        assertNull(fundsTargetOf(emptyMap()))
+    }
 }

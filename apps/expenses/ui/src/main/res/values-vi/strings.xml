@@ -142,6 +142,7 @@
     <string name="expenses_push_recap_body_near">Tuần này bạn chi %1$s (tuần trước %2$s). Còn %3$s mỗi ngày cho tháng này; %4$s đã dùng %5$s%% hạn mức.</string>
     <string name="expenses_view_spending">Chi tiêu</string>
     <string name="expenses_view_assets">Tài sản</string>
+    <string name="expenses_view_funds">Quỹ</string>
     <string name="expenses_assets_net_worth">Tài sản ròng</string>
     <string name="expenses_assets_change">%1$s so với cuối %2$s</string>
     <string name="expenses_assets_split">Tài sản %1$s · Nợ %2$s</string>
@@ -227,4 +228,39 @@
     <string name="expenses_push_loan_overdue_lent_other">%1$s nợ bạn %2$s, quá hạn %3$s ngày</string>
     <string name="expenses_push_loan_overdue_borrowed_one">Bạn nợ %1$s %2$s, quá hạn %3$s ngày</string>
     <string name="expenses_push_loan_overdue_borrowed_other">Bạn nợ %1$s %2$s, quá hạn %3$s ngày</string>
+    <!-- Funds (funds spec §4, §5.2) -->
+    <string name="expenses_goal_new">Quỹ mới</string>
+    <string name="expenses_goal_edit">Sửa quỹ</string>
+    <string name="expenses_goal_progress">%1$s / %2$s</string>
+    <string name="expenses_goal_pace">Để dành %1$s/tháng là kịp %2$s</string>
+    <plurals name="expenses_goal_overdue">
+        <item quantity="other">Quá hạn %d tháng</item>
+    </plurals>
+    <string name="expenses_goal_percent">Đã được %1$d%%</string>
+    <string name="expenses_goal_linked_to">Gắn với %1$s</string>
+    <string name="expenses_goals_reached">Đã đạt (%1$d)</string>
+    <string name="expenses_goal_reached">Đã đạt ✓</string>
+    <string name="expenses_funds_empty_title">Tạo quỹ đầu tiên</string>
+    <string name="expenses_goal_tet">Tết</string>
+    <string name="expenses_goal_other">Quỹ khác</string>
+    <string name="expenses_goal_field_name">Tên quỹ</string>
+    <string name="expenses_goal_field_target">Mục tiêu</string>
+    <string name="expenses_goal_field_due">Hạn</string>
+    <string name="expenses_goal_due_remove">Bỏ hạn</string>
+    <string name="expenses_goal_source_manual">Tự ghi</string>
+    <string name="expenses_goal_source_account">Theo tài khoản</string>
+    <string name="expenses_goal_field_account">Tài khoản</string>
+    <string name="expenses_goal_no_accounts">Chưa có tài khoản tài sản</string>
+    <string name="expenses_goal_contributions">Tiền nạp và rút</string>
+    <string name="expenses_goal_put_in">Nạp</string>
+    <string name="expenses_goal_take_out">Rút</string>
+    <string name="expenses_goal_contribution_remove">Xoá lần ghi</string>
+    <string name="expenses_goal_overdrawn_reason">Số tiền rút nhiều hơn số đã nạp.</string>
+    <string name="expenses_goal_delete">Xoá quỹ</string>
+    <string name="expenses_goal_delete_title">Xoá quỹ “%1$s”?</string>
+    <string name="expenses_goal_delete_body">Các lần nạp và rút cũng bị xoá. Số dư tài khoản không đổi.</string>
+    <string name="expenses_goal_deleted">Đã xoá quỹ</string>
+    <string name="expenses_card_goal_created">Đã tạo quỹ</string>
+    <string name="expenses_card_goal_added">Đã cập nhật quỹ</string>
+    <string name="expenses_card_open_funds">Mở</string>
 </resources>

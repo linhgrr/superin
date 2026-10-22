@@ -95,7 +95,9 @@ internal fun LazyListScope.loanItems(
         }
     }
     if (settled.isEmpty()) return
-    item(key = "assets-loans-done") { DoneToggle(settled.size, doneOpen, onToggleDone, rowMotion()) }
+    item(key = "assets-loans-done") {
+        DoneToggle(stringResource(R.string.expenses_loans_done, settled.size), doneOpen, onToggleDone, rowMotion())
+    }
     if (!doneOpen) return
     itemsIndexed(settled, key = { _, l -> "loan-${l.id}" }) { i, loan ->
         LoanRow(
@@ -227,9 +229,9 @@ private fun DuePill(state: DueState) {
     )
 }
 
-/** "Done (N)", opening and closing the settled rows; its chevron turns with it (spec §4.6). */
+/** "Done (N)" or "Reached (N)" ([label]), opening and closing its rows; its chevron turns with it (spec §4.6). */
 @Composable
-private fun DoneToggle(count: Int, open: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier) {
+internal fun DoneToggle(label: String, open: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier) {
     val turn by animateFloatAsState(if (open) 180f else 0f, Motion.medium(), label = "doneChevron")
     val shown = stringResource(if (open) R.string.expenses_loans_done_shown else R.string.expenses_loans_done_hidden)
     Row(
@@ -243,7 +245,7 @@ private fun DoneToggle(count: Int, open: Boolean, onToggle: () -> Unit, modifier
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            stringResource(R.string.expenses_loans_done, count),
+            label,
             Modifier.weight(1f),
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -144,6 +144,7 @@
     <string name="expenses_push_recap_body_near">You spent %1$s this week (%2$s last week). %3$s a day left this month; %4$s is at %5$s%% of its limit.</string>
     <string name="expenses_view_spending">Spending</string>
     <string name="expenses_view_assets">Assets</string>
+    <string name="expenses_view_funds">Funds</string>
     <string name="expenses_assets_net_worth">Net worth</string>
     <string name="expenses_assets_change">%1$s vs end of %2$s</string>
     <string name="expenses_assets_split">Assets %1$s · Debts %2$s</string>
@@ -231,4 +232,40 @@
     <string name="expenses_push_loan_overdue_lent_other">%1$s owes you %2$s, %3$s days overdue</string>
     <string name="expenses_push_loan_overdue_borrowed_one">You owe %1$s %2$s, %3$s day overdue</string>
     <string name="expenses_push_loan_overdue_borrowed_other">You owe %1$s %2$s, %3$s days overdue</string>
+    <!-- Funds (funds spec §4, §5.2) -->
+    <string name="expenses_goal_new">New fund</string>
+    <string name="expenses_goal_edit">Edit fund</string>
+    <string name="expenses_goal_progress">%1$s / %2$s</string>
+    <string name="expenses_goal_pace">Save %1$s a month to make it by %2$s</string>
+    <plurals name="expenses_goal_overdue">
+        <item quantity="one">%d month overdue</item>
+        <item quantity="other">%d months overdue</item>
+    </plurals>
+    <string name="expenses_goal_percent">%1$d%% there</string>
+    <string name="expenses_goal_linked_to">Linked to %1$s</string>
+    <string name="expenses_goals_reached">Reached (%1$d)</string>
+    <string name="expenses_goal_reached">Reached ✓</string>
+    <string name="expenses_funds_empty_title">Make your first fund</string>
+    <string name="expenses_goal_tet">Tết</string>
+    <string name="expenses_goal_other">Another fund</string>
+    <string name="expenses_goal_field_name">Name</string>
+    <string name="expenses_goal_field_target">Target</string>
+    <string name="expenses_goal_field_due">Due</string>
+    <string name="expenses_goal_due_remove">Remove due date</string>
+    <string name="expenses_goal_source_manual">Manual</string>
+    <string name="expenses_goal_source_account">From an account</string>
+    <string name="expenses_goal_field_account">Account</string>
+    <string name="expenses_goal_no_accounts">No asset account yet</string>
+    <string name="expenses_goal_contributions">Money in and out</string>
+    <string name="expenses_goal_put_in">Add</string>
+    <string name="expenses_goal_take_out">Take out</string>
+    <string name="expenses_goal_contribution_remove">Remove entry</string>
+    <string name="expenses_goal_overdrawn_reason">More is taken out than was put in.</string>
+    <string name="expenses_goal_delete">Delete fund</string>
+    <string name="expenses_goal_delete_title">Delete “%1$s”?</string>
+    <string name="expenses_goal_delete_body">Its money in and out is deleted too. No account balance changes.</string>
+    <string name="expenses_goal_deleted">Fund deleted</string>
+    <string name="expenses_card_goal_created">Fund created</string>
+    <string name="expenses_card_goal_added">Fund updated</string>
+    <string name="expenses_card_open_funds">Open</string>
 </resources>
