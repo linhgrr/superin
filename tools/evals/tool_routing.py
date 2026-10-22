@@ -9,7 +9,8 @@ holds afterwards; a case that must ask also checks that the reply asks.
     uv run python -m tools.evals.tool_routing [--runs 5] [--only CASE ...] [--mongo URI]
 
 Use a private Mongo (`docker run -d --rm -p 27031:27017 mongo:7`): the run drops its database. Each run is a fresh
-chat (no history) over the same seeded accounts, one VND expense and the case's own loans, reset before every run.
+chat (no history, no memory) over the same seeded accounts, one VND expense and the case's own loans, reset before
+every run.
 """
 
 import argparse
@@ -24,10 +25,11 @@ from zoneinfo import ZoneInfo
 
 from httpx import ASGITransport, AsyncClient
 
+from server.agent.memory import drain_user_memory_tasks
 from server.auth.tokens import issue_access_token
 from server.config import Settings
 from server.main import create_app
-from server.models import Entitlement, User, UserApp
+from server.models import Entitlement, User, UserApp, UserMemory
 from server.sdk import utc_now
 from server.tests.lifespan import LifespanManager
 
@@ -227,6 +229,10 @@ async def _reset(db, models, user_id: str, loans: tuple[tuple[str, str, str], ..
     """Seeds the run and answers the seeded expense's id."""
     for name in _COLLECTIONS:
         await db[name].delete_many({"user_id": user_id})
+    # The agent's memory outlives a chat: one run's reply ("you have no credit card") steered every later run, so
+    # each run also starts with none, after the last run's merge has landed.
+    await drain_user_memory_tasks(user_id)
+    await UserMemory.find(UserMemory.user_id == user_id).delete()
     today = datetime.now(ZoneInfo(_ZONE)).date()
     seeded = today - timedelta(days=3)
     for name, kind, type_, currency, balance in _SEED:
