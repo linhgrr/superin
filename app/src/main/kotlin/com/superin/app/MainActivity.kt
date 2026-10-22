@@ -713,7 +713,18 @@ internal fun Shell(
             }
         }
         // A malformed or stale route must not crash the shell.
-        runCatching { navController.navigate(route) { launchSingleTop = true } }
+        runCatching {
+            val top = navController.currentBackStackEntry?.destination
+            navController.navigate(route) {
+                // A push or link for the plugin already on top is a new visit: launchSingleTop would keep the screen,
+                // which has already taken the same params (a push tapped twice) and does nothing with them again.
+                if (pluginId != null && top?.route == AppRegistry.routePatternOf(pluginId)) {
+                    popUpTo(top.id) { inclusive = true }
+                } else {
+                    launchSingleTop = true
+                }
+            }
+        }
         onDeepLinkHandled()
     }
 }
