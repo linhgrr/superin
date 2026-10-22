@@ -9,7 +9,7 @@
   - `Expense` gains `fund: str | None`, a goal id. Spending is derived, never mirrored: no withdrawal row is written, so editing, deleting or undoing the expense needs no sync (Q16).
   - Writes: `POST /expenses` and `PATCH /expenses/{id}` check a fund when it changes (`goals.check_expense_fund`, 422 `expenses_bad_fund`). PATCH writes `fund` whenever the body names it, an explicit `null` included, and keeps it when the body omits it (spec §1.2). Restore brings back what DELETE answered.
   - Reads: `ExpenseOut` gains `fund` and `fund_name`. `ExpenseMonth` gains `funds` (every goal, for the editor's chips).
-  - The budget: `ledger.totals(…, budgeted=True)` counts a fund expense as 0. `month_budgets` and the budget trigger read that. The month's `totals` and `previous_totals` keep every expense.
+  - The budget: `ledger.totals(…, budgeted=True)` counts a fund expense as 0. `month_budgets` and the budget trigger read that, and `CurrencyBudget.previous_spent` carries last month's budgeted spending for the budget editor's hints. The month's `totals` and `previous_totals` keep every expense.
   - Goals: `goals.fund_sums` sums the fund expenses per (goal, currency) in one `$group`. An unlinked goal's progress is Σ contributions − spent, and may go below 0. `GoalOut.spent` reports the sum.
   - Chat: `expenses.log` gains `fund`, matched as `goal_add` matches a goal. The expense card of a fund expense has no limit line.
 - **Clients:**
@@ -58,7 +58,7 @@ Read the spec's "(plan 1)" marks too: they bind this plan. For example, the shee
 - Prod Mongo is 4.4: no 5.0+ operators. `$cond`, `$eq`, `$ifNull` and `$sum` over Decimal128 are all 4.4.
 - **No model with a defaulted field is used as both a request body and a response.**
   - `GoalOut` is inside `GoalDeleted`, the restore body, so `GoalOut.spent` is required.
-  - `ExpenseIn` and `ExpenseUpdate` are request-only, and `ExpenseOut`, `ExpenseMonth` and `FundOption` are response-only, so their new fields may default.
+  - `ExpenseIn` and `ExpenseUpdate` are request-only, and `ExpenseOut`, `ExpenseMonth`, `FundOption` and `CurrencyBudget` are response-only, so their new fields may default.
   - **Old clients must keep working, and the new clients must send `fund` when they mean it.** kotlinx (`PlatformJson`, `encodeDefaults = false`) leaves a defaulted `null` out of a body. A generated `ExpenseUpdate(fund = null)` would therefore never clear a fund. So the published schema lists `fund` as **required** in `ExpenseIn` and `ExpenseUpdate` (`json_schema_extra`, ruling 1), while the pydantic model still defaults it. Generated Kotlin then has `fund: String?` with no default, which is always encoded, `null` included (`explicitNulls` defaults to true). TS has `fund: string | null`, which is required. An old build, which never sends `fund`, still passes.
 - Money is a decimal string on the wire and is never a float or double in any client. Server maths uses `Decimal`, and every sum the server answers goes through `budgets.plain_amount`.
 - **Fund rules (spec §1.2, §2, §4.5, with this plan's rulings):**
@@ -109,11 +109,12 @@ Read the spec's "(plan 1)" marks too: they bind this plan. For example, the shee
      - Unlinked progress = Σ contributions − spent, which may be below 0. The ratio then clamps to 0, and a dated goal's pace grows.
      - The overdraw check stays on Σ contributions only (§1.1). `goal_add`'s `goal_overdrawn` still reports Σ contributions as `progress`, as in plan 1.
   6. **What the budget leaves out (§4.5).**
-     - Budget figures are `CurrencyBudget`'s: `total_spent`, `remaining`, the rows' `spent` and `projected`, `daily_left`, `pace`, and `suggested`. All of them, and the budget trigger, count a fund expense as 0.
+     - Budget figures are `CurrencyBudget`'s: `total_spent`, `remaining`, the rows' `spent` and `projected`, `daily_left`, `pace`, `suggested`, and the new `previous_spent`. All of them, and the budget trigger, count a fund expense as 0.
      - `suggested` is in that list because a Tết month must not suggest a Tết-sized budget for March.
-     - `ExpenseMonth.totals` and `previous_totals` keep fund expenses (the month total, the category list, the comparison), and so does the budget editor's "spent last month" hint, which reads `previous_totals`.
+     - **The budget editor's per-row hint is a budget figure too (owner proxy's review).** It reads the new `CurrencyBudget.previous_spent: dict[str, Money] | None = None`: last month's budgeted spending per category, only categories with spending above 0. It is response-only, and this server always sends it. Without it, the Tết case would show "Spent ₫1,700,000 in February" over a field prefilled with the budgeted 200,000. Both clients' `BudgetEditor` drop their `previous` parameter (`previous_totals`). Tool answers do not carry the field.
+     - `ExpenseMonth.totals` and `previous_totals` keep fund expenses: the month total, the category list and the comparison.
      - The weekly recap's week sums are totals and keep them. Its nearest category and per-day figure are the budget's and leave them out.
-  7. **The expense card (§5.1).** A fund expense's card sends `monthLimit: ""`, so it has no limit line, and `monthTotal` = the category's whole month. Any other expense's card reads the budget's figure (fund expenses left out) against the limit. The 10 card params and both clients' card parse are unchanged.
+  7. **The expense card (§5.1).** A fund expense's card sends `monthLimit: ""`, so it has no limit line, and `monthTotal` = the category's whole month. An expense the budget counts reads the budget's figure (fund expenses left out) only when there is a limit to read it against. With no active budget, it reads the category's whole month, as the list shows it, and has no limit line (owner proxy's review). The 10 card params and both clients' card parse are unchanged.
   8. **The editor's funds come with the month (§4.5).**
      - `ExpenseMonth.funds: [FundOption{id, name, emoji, currency}]` lists every goal, oldest first, reached ones included.
      - It is `list | None = None` (response-only), so a client meeting an older server reads none.
@@ -144,10 +145,11 @@ Read the spec's "(plan 1)" marks too: they bind this plan. For example, the shee
 apps/expenses/
   service/models.py                     Expense.fund; ExpenseIn/ExpenseUpdate.fund (+ _fund_always_sent);
                                         ExpenseOut.fund/fund_name; FundOption; ExpenseMonth.funds; GoalOut.spent;
-                                        to_out(expense, fund_names)
+                                        CurrencyBudget.previous_spent; to_out(expense, fund_names)
   service/goals.py                      fund_names, names_of, fund_option, check_expense_fund, fund_sums, spent_of;
                                         progress/to_goal_out/order_goals take the fund sums
-  service/ledger.py                     totals(…, budgeted=True); month_budgets reads the budgeted totals itself
+  service/ledger.py                     totals(…, budgeted=True); month_budgets reads the budgeted totals itself;
+                                        _currency_budget fills previous_spent
   service/api.py                        POST/PATCH/DELETE/restore /expenses carry and check fund; the month's funds
   service/triggers.py                   the budget warnings read the budgeted totals
   service/tools.py                      expenses.log(fund); _fund_of; _card; update's fund check; descriptions;
@@ -162,7 +164,9 @@ apps/expenses/
   ui/src/main/kotlin/ExpensesApi.kt     expenses_bad_fund
   ui/src/main/kotlin/GoalLogic.kt       spentShown
   ui/src/main/kotlin/GoalSheet.kt       the spent line
-  ui/src/main/kotlin/ExpensesScreen.kt  onOpenSpending; the editor's funds and key; the row's mark; the sheet's spent
+  ui/src/main/kotlin/BudgetEditor.kt    the row hint reads budget.previousSpent; no previous parameter
+  ui/src/main/kotlin/ExpensesScreen.kt  onOpenSpending; the editor's funds and key; the row's mark; the sheet's spent;
+                                        the budget editor's previous argument gone
   ui/src/main/kotlin/FundsView.kt       previews' GoalOut gain spent
   ui/src/main/res/values{,-vi}/strings.xml  expenses_bad_fund + the six fund strings
   ui/src/test/kotlin/…                  ExpenseEditorTest, ExpensesViewModelTest, GoalLogicTest, ExpensesScreenTest,
@@ -170,7 +174,8 @@ apps/expenses/
 tools/evals/tool_routing.py             two spending cases; State knows each added expense's fund
 web/src/apps/expenses/                  expensesApi (FundOption), expensesLogic (draft fund, fundsIn,
                                         draftWithCurrency, spentShown, bad_fund), ExpensesController (funds, open),
-                                        ExpenseEditorSheet.tsx (FundChips), ExpensesScreen.tsx, GoalSheet.tsx; tests
+                                        ExpenseEditorSheet.tsx (FundChips), ExpensesScreen.tsx, GoalSheet.tsx,
+                                        BudgetEditorSheet.tsx (hint from previous_spent); tests
 ```
 
 ---
@@ -650,7 +655,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ### Task 2: Server — the budget leaves fund expenses out
 
 **Files:**
-- Modify: `apps/expenses/service/ledger.py`, `apps/expenses/service/api.py` (`read_month`'s `month_budgets` call), `apps/expenses/service/triggers.py`
+- Modify: `apps/expenses/service/models.py` (`CurrencyBudget.previous_spent`), `apps/expenses/service/ledger.py`, `apps/expenses/service/api.py` (`read_month`'s `month_budgets` call), `apps/expenses/service/triggers.py`, `apps/expenses/service/tools.py` (`_named` only)
 - Test: `apps/expenses/tests/test_expenses_fund_spend.py` (append), `apps/expenses/tests/test_expenses_triggers.py` (append)
 
 **Interfaces:**
@@ -658,6 +663,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 - Produces:
   - `ledger.totals(ctx, month, *, budgeted: bool = False) -> list[CurrencyTotal]`. With `budgeted`, a fund expense counts 0 and every currency and category stays listed.
   - `ledger.month_budgets(ctx, month, today) -> list[CurrencyBudget]`. It no longer takes `current`/`previous`, because it reads the budgeted totals itself. Every existing caller (`api.put_budget`, `tools._budget_of`, `tools.expenses_budget`) already passes three arguments.
+  - `models.CurrencyBudget.previous_spent: dict[str, Money] | None = None`: last month's budgeted spending per category, only categories above 0. Response-only; this server always sends it, active or not. Tasks 5–7 read it as the budget editor's per-row hint.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -678,12 +684,15 @@ async def test_the_budget_leaves_fund_expenses_out_while_the_month_total_keeps_t
     vnd = september["budgets"][0]
     assert (vnd["active"], vnd["total_spent"], vnd["remaining"]) == (True, "200000", "800000")
     assert next(r for r in vnd["rows"] if r["category"] == "shopping")["spent"] == "200000"
-    # October's budget is off: last month's suggestion is a budget figure too (ruling 6), while October's comparison
-    # with September is the month's total.
+    # August had no spending: no hint for any row.
+    assert vnd["previous_spent"] == {}
+    # October's budget is off: last month's suggestion and the editor's "Spent … in September" hint are budget figures
+    # too (ruling 6), while October's comparison with September is the month's total.
     await budgets().write_limits(ctx(expenses_user), "VND", "2026-10", None)
     october = (await expenses_client.get(EXPENSES, params={"month": "2026-10"})).json()
     vnd = next(b for b in october["budgets"] if b["currency"] == "VND")
     assert (vnd["active"], vnd["suggested"]["shopping"]) == (False, "200000")
+    assert vnd["previous_spent"] == {"shopping": "200000"}
     assert october["previous_totals"][0]["total"] == "1700000"
 
 
@@ -739,12 +748,59 @@ Expected: FAIL.
 
 - [ ] **Step 3: The budgeted totals**
 
+In `apps/expenses/service/models.py` `class CurrencyBudget`, after `suggested: dict[str, Money] | None = None`, add:
+
+```python
+    # Last month's budgeted spending per category, fund expenses left out (plan 2, ruling 6): the budget editor's
+    # "Spent … in September" hint under each row, the same figure `suggested` ceils. Only categories above 0. Response
+    # only, so it may default; this server always sends it.
+    previous_spent: dict[str, Money] | None = None
+```
+
 In `apps/expenses/service/ledger.py`, before `async def totals`, add:
 
 ```python
 # A fund's expense counts 0 toward a budget figure (spec §4.5). `fund` missing (a row from before plan 2) reads as
-# null, so those rows count in full.
+# null, so those rows count in full. A category spent only from funds sums to the int 0, which Beanie's
+# DecimalAnnotation reads as Decimal(0): test_a_deleted_goals_expenses_stay_out_of_the_budget covers it. Should that
+# ever be refused, use bson.Decimal128("0") here instead.
 _BUDGET_AMOUNT = {"$cond": [{"$eq": [{"$ifNull": ["$fund", None]}, None]}, "$amount", 0]}
+```
+
+Replace the head of `_currency_budget`, down to the inactive branch's `return`, with:
+
+```python
+def _currency_budget(month, keys, currency, total, previous, version, today) -> CurrencyBudget:
+    total_spent = total.total if total else Decimal(0)
+    spent = _by_key(total)
+    # Last month's figures, as month_budgets passes them: the budget's (owner proxy's review), so the editor's hint
+    # agrees with the suggestion it sits beside. Only the user's categories, and only those with spending.
+    before = _by_key(previous)
+    previous_spent = {k: v for k, v in before.items() if k in keys and v > 0}
+    if version is None or version.limits is None:
+        return CurrencyBudget(
+            currency=currency,
+            active=False,
+            total_limit=Decimal(0),
+            total_spent=total_spent,
+            remaining=Decimal(0),
+            rows=[],
+            suggested={k: ceil2(before.get(k, Decimal(0))) for k in keys},
+            previous_spent=previous_spent,
+        )
+```
+
+In the active branch's `return CurrencyBudget(`, after the `pace=…` argument, add:
+
+```python
+        previous_spent=previous_spent,
+```
+
+The chat tools' budget answers keep their shape: the hint is the editor's, and `suggested` already tells the model last month's figure. In `apps/expenses/service/tools.py` `_named`, replace `out = budget.model_dump(mode="json")` with:
+
+```python
+    # The editor's per-row hint is not the model's to speak; `suggested` already carries last month (plan 2).
+    out = budget.model_dump(mode="json", exclude={"previous_spent"})
 ```
 
 Replace `async def totals` with:
@@ -833,7 +889,7 @@ Then run ruff check and ruff format check on `apps/expenses`. Expected: clean.
 - [ ] **Step 6: Commit**
 
 ```bash
-git add apps/expenses/service/ledger.py apps/expenses/service/api.py apps/expenses/service/triggers.py apps/expenses/tests/test_expenses_fund_spend.py apps/expenses/tests/test_expenses_triggers.py
+git add apps/expenses/service/models.py apps/expenses/service/ledger.py apps/expenses/service/api.py apps/expenses/service/triggers.py apps/expenses/service/tools.py apps/expenses/tests/test_expenses_fund_spend.py apps/expenses/tests/test_expenses_triggers.py
 git diff --cached --stat
 git commit -m "feat(expenses): the budget leaves the expenses a fund paid for out
 
@@ -1167,18 +1223,24 @@ async def test_log_pays_from_a_fund_by_name_and_its_card_reads_the_category_with
     fixed_today(monkeypatch)
     c = ctx(expenses_user)
     tet = await _fund(c, "Tết")
-    await budgets_module().write_limits(c, "VND", "2026-10", {"shopping": Decimal("1000000")})
     day = date(2026, 10, 5)
-    await t.expenses_log(c, Decimal("200000"), "Áo", "shopping", "VND", "VND", day)
+
+    def shown(out: dict) -> tuple[str, str]:
+        params = out["display"]["params"]
+        return params["monthTotal"], params["monthLimit"]
+
     out = await t.expenses_log(c, Decimal("1500000"), "Đồ Tết", "shopping", "VND", "VND", day, fund="quỹ tết")
-    card = out.pop("display")
     assert (out["fund"], out["fund_name"]) == (tet["id"], "Tết")
     # Outside the budget: no limit line, and the category's whole month (ruling 7).
-    assert (card["params"]["monthTotal"], card["params"]["monthLimit"]) == ("1700000", "")
-    # An expense the budget counts reads the budget's figure, the fund's left out, against the limit.
+    assert shown(out) == ("1500000", "")
+    # No budget yet: the category's whole month, the fund's included, as the list shows it, and no limit line.
+    plain = await t.expenses_log(c, Decimal("200000"), "Áo", "shopping", "VND", "VND", day)
+    assert shown(plain) == ("1700000", "")
+    assert (plain["fund"], plain["fund_name"]) == (None, None)
+    # With a limit to read it against, the budget's figure, the fund's left out.
+    await budgets_module().write_limits(c, "VND", "2026-10", {"shopping": Decimal("1000000")})
     other = await t.expenses_log(c, Decimal("100000"), "Tất", "shopping", "VND", "VND", day)
-    assert (other["display"]["params"]["monthTotal"], other["display"]["params"]["monthLimit"]) == ("300000", "1000000")
-    assert (other["fund"], other["fund_name"]) == (None, None)
+    assert shown(other) == ("300000", "1000000")
     # The fund paid for it: nothing was put in, so its progress is below 0 (spec §2).
     assert (await t.expenses_goals(c))["goals"][0]["progress"] == "-1500000"
 
@@ -1257,21 +1319,21 @@ Replace `_card` with:
 async def _card(ctx: AppContext, expense: Expense, event: str, category: ExpenseCategory | None) -> dict:
     # Plugin-owned keys, read only by Expenses' own ChatCard (apps/expenses/ui). Data and
     # codes, never prose: the client words "This month on food" in the user's language.
-    # A fund's expense is outside the budget (spec §4.5, ruling 7): its card has no limit line and reads the category's
-    # whole month; any other's reads the budget's figure, fund expenses left out, against the limit.
+    # A fund's expense is outside the budget (spec §4.5, ruling 7): its card has no limit line.
+    month = month_of(expense.spent_on)
     from_fund = expense.fund is not None
+    limits = None if from_fund else active_limits(await versions(ctx, expense.currency), expense.currency, month)
+    # The budget's figure against the limit; without a limit, the category's whole month, as the list shows it.
     month_total = next(
         (
             cat.total
-            for cur in await totals(ctx, month_of(expense.spent_on), budgeted=not from_fund)
+            for cur in await totals(ctx, month, budgeted=limits is not None)
             if cur.currency == expense.currency
             for cat in cur.by_category
             if cat.category == expense.category
         ),
         expense.amount,
     )
-    month = month_of(expense.spent_on)
-    limits = None if from_fund else active_limits(await versions(ctx, expense.currency), expense.currency, month)
     return {
         "app_id": "expenses",
         "title": expense.title,
@@ -1493,7 +1555,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ### Task 5: Clients' data layer — codegen, the draft's fund, the month's funds, the quiet reload and `spentShown` on both clients
 
 **Files:**
-- Regenerate: `apps/expenses/ui/src/main/kotlin/generated/*` (adds `FundOption.kt`; changes `ExpenseIn.kt`, `ExpenseUpdate.kt`, `ExpenseOut.kt`, `ExpenseMonth.kt`, `GoalOut.kt`), `web/src/generated/api.d.ts`
+- Regenerate: `apps/expenses/ui/src/main/kotlin/generated/*` (adds `FundOption.kt`; changes `ExpenseIn.kt`, `ExpenseUpdate.kt`, `ExpenseOut.kt`, `ExpenseMonth.kt`, `GoalOut.kt`, `CurrencyBudget.kt`), `web/src/generated/api.d.ts`
 - Modify (Android): `ExpenseEditor.kt` (the draft only, no UI), `ExpenseFormat.kt`, `ExpensesViewModel.kt`, `ExpensesApi.kt`, `GoalLogic.kt`, `FundsView.kt` (previews' `GoalOut`)
 - Modify (web): `web/src/apps/expenses/expensesApi.ts`, `expensesLogic.ts`, `ExpensesController.ts`
 - Test (Android): `ExpenseEditorTest.kt`, `ExpensesViewModelTest.kt`, `GoalLogicTest.kt` (new tests), plus the fixtures listed in Step 3
@@ -1508,7 +1570,8 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
     - `ExpenseUpdate(fund: String?, amount: String? = null, currency: String? = null, title: String? = null, category: String? = null, spentOn: String? = null)`, with `fund` first because it is required. Always call it with named arguments;
     - `ExpenseOut(…, createdAt, fund: String? = null, fundName: String? = null)`;
     - `ExpenseMonth(…, budgets, funds: List<FundOption>? = null)`;
-    - `GoalOut(…, overdueMonths, spent: String)`.
+    - `GoalOut(…, overdueMonths, spent: String)`;
+    - `CurrencyBudget(…, suggested, previousSpent: Map<String, String>? = null)` (TS `previous_spent?: { [key: string]: string } | null`). It is defaulted, so every positional `CurrencyBudget` fixture stands as it is; Tasks 6 and 7 read it.
   - Kotlin:
     - `ExpenseDraft(amount, currency, title, category, day, fund: String? = null)`, with `toInput()`/`toUpdate()` carrying `fund`, `ExpenseDraft.of(e, categories)` taking `e.fund`, and `withCurrency(code, funds): ExpenseDraft`;
     - `fundsIn(funds: List<FundOption>, currency: String): List<FundOption>`;
@@ -1528,9 +1591,9 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 Run: `~/.local/bin/uv.exe run python tools/codegen/generate.py`, then `cd web && npm run gen:api`. If `web/src/generated/tokens.css` shows as modified, run `git checkout -- web/src/generated/tokens.css`.
 Expected:
-- `git diff --stat -- apps/expenses/ui/src/main/kotlin/generated web/src/generated` lists `FundOption.kt` as new, and the five changed models.
+- `git diff --stat -- apps/expenses/ui/src/main/kotlin/generated web/src/generated` lists `FundOption.kt` as new, and the six changed models. `CurrencyBudget.kt` gains `previousSpent: Map<String, String>? = null` after `suggested`.
 - Open `ExpenseIn.kt` and `ExpenseUpdate.kt`: `fund` is `kotlin.String?` with **no** `= null`, because ruling 1 made it required. If it has a default, `_fund_always_sent` did not reach the schema; fix Task 1, not the generated file.
-- In `api.d.ts`, `ExpenseUpdate` has `fund: string | null;` (no `?`), and `ExpenseOut` has `fund?: string | null; fund_name?: string | null;`.
+- In `api.d.ts`, `ExpenseUpdate` has `fund: string | null;` (no `?`), `ExpenseOut` has `fund?: string | null; fund_name?: string | null;`, and `CurrencyBudget` has `previous_spent?: { [key: string]: string } | null;`.
 
 - [ ] **Step 2: Write the failing Android tests**
 
@@ -2084,17 +2147,18 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 If codegen also touched `web/openapi.json` or `web/src/generated/strings`, add them to the same commit. Never add `web/src/generated/tokens.css` (line-ending noise, checked out in Step 1).
 
 ---
-### Task 6: Android UI — the editor's fund chips, the row's mark, the goal sheet's spent line, and the quiet reload of Spending
+### Task 6: Android UI — the editor's fund chips, the row's mark, the goal sheet's spent line, the budget hint, and the quiet reload of Spending
 
 **Files:**
-- Modify: `apps/expenses/ui/src/main/kotlin/ExpenseEditor.kt` (the `funds` parameter, `FundChips`, previews), `apps/expenses/ui/src/main/kotlin/GoalSheet.kt` (`spent`), `apps/expenses/ui/src/main/kotlin/ExpensesScreen.kt`
+- Modify: `apps/expenses/ui/src/main/kotlin/ExpenseEditor.kt` (the `funds` parameter, `FundChips`, previews), `apps/expenses/ui/src/main/kotlin/GoalSheet.kt` (`spent`), `apps/expenses/ui/src/main/kotlin/BudgetEditor.kt` (the hint, no `previous`), `apps/expenses/ui/src/main/kotlin/ExpensesScreen.kt`
 - Modify: `apps/expenses/ui/src/main/res/values/strings.xml`, `apps/expenses/ui/src/main/res/values-vi/strings.xml` (the six UI strings)
 - Test: `apps/expenses/ui/src/test/kotlin/ExpensesScreenTest.kt`, `apps/expenses/ui/src/test/kotlin/GoalSheetTest.kt`
 
 **Interfaces:**
-- Consumes: Task 5's `ExpenseDraft.fund`, `withCurrency`, `fundsIn`, `ExpensesContent.funds`, `ExpensesViewModel.open()`, `spentShown`; generated `FundOption`, `ExpenseOut.fund`/`fundName`, `GoalOut.spent`.
+- Consumes: Task 5's `ExpenseDraft.fund`, `withCurrency`, `fundsIn`, `ExpensesContent.funds`, `ExpensesViewModel.open()`, `spentShown`; generated `FundOption`, `ExpenseOut.fund`/`fundName`, `GoalOut.spent`, `CurrencyBudget.previousSpent`.
 - Produces:
   - `ExpenseEditorSheet(…, categories, funds: List<FundOption>, canAddCategory, …)`;
+  - `BudgetEditorSheet(currency, month, budget, categories, draft, …)`, with no `previous` parameter: each row's hint reads `budget.previousSpent`;
   - `GoalSheet(…, onDismiss, spent: String? = null)`;
   - `ExpensesScreen(…, onOpenFunds, onOpenSpending: () -> Unit, …)`;
   - the six `R.string.expenses_fund_*` / `expenses_from_*` / `expenses_goal_spent` strings, which Task 7's web reads through codegen.
@@ -2241,6 +2305,31 @@ Each of these goes red on one change:
 - The third goes red if the dead chip is dropped while selected, or if None leaves it.
 - The fourth goes red if the row loses its mark, or names a dead fund.
 - The fifth goes red if `Spending -> Unit` is kept.
+
+The budget editor's hint (owner proxy's review) is tested where it already is: in `ExpensesScreenTest.kt`. `BudgetEditorTest.kt` has no hint test, and no web test covers the sheet. Make the fixture's hint a budget figure that differs from the month's total, so the test can tell which one the row reads:
+- `USD_SUGGESTED` gains a last argument, after `suggested = …,`:
+
+```kotlin
+    // September's budget figures: a fund paid $20.00 of its $320.00 of food, so the hint reads $300.00.
+    previousSpent = mapOf("food" to "300.00", "bills" to "296.50"),
+```
+
+- In `without an active budget the month offers Set a budget, which opens the editor on the suggestions`, replace
+
+```kotlin
+        // The hint is last month's spending in that category.
+        compose.onNodeWithText("Spent $320.00 in September", useUnmergedTree = true).assertExists()
+```
+
+with:
+
+```kotlin
+        // The hint is last month's budgeted spending in that category, not its whole total (plan 2).
+        compose.onNodeWithText("Spent $300.00 in September", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("Spent $320.00 in September", useUnmergedTree = true).assertDoesNotExist()
+```
+
+This goes red if the row still reads `previousTotals` (SEPTEMBER's food is $320.00). The Vietnamese test `in Vietnamese the budget editor keeps tháng lowercase mid-sentence` finds "trong tháng 9" from the same fixture, unchanged.
 
 In `apps/expenses/ui/src/test/kotlin/GoalSheetTest.kt`:
 - Add the parameter `spent: String? = null,` to `SheetUnderTest` after `onDelete`, and pass `spent = spent,` after `onDismiss = {},`.
@@ -2498,7 +2587,44 @@ In `PREVIEW_ITEMS`, replace the Groceries line with:
 
 In the screen preview's `ExpensesScreen(` call, add `onOpenSpending = {},` after `onOpenFunds = {},`.
 
-- [ ] **Step 7: Run the tests to verify they pass, and the lints**
+In the `BudgetEditorSheet(` call, delete the line `previous = loaded.previousTotals.find { it.currency == budgetCurrency },`.
+
+- [ ] **Step 7: The budget editor's hint reads the budget**
+
+In `apps/expenses/ui/src/main/kotlin/BudgetEditor.kt`:
+- Delete the KDoc line `@param previous the previous month's spending in [currency], for each row's hint; null when none.`
+- Delete the parameter `previous: CurrencyTotal?,`.
+- Delete the imports `com.superin.apps.expenses.generated.CategoryTotal` and `com.superin.apps.expenses.generated.CurrencyTotal`; nothing else in the file uses them once `PREVIEW_SEPTEMBER` changes below.
+
+Replace the two lines that read the hint:
+
+```kotlin
+                    val spent = previous?.byCategory?.firstOrNull { it.category == category.key }?.total
+                        ?.takeIf { BigDecimal(it).signum() > 0 }
+```
+
+with:
+
+```kotlin
+                    // Last month's budget figure, as the suggestion beside it (plan 2): a fund's spending is not in it.
+                    val spent = budget.previousSpent?.get(category.key)?.takeIf { BigDecimal(it).signum() > 0 }
+```
+
+Replace `PREVIEW_SEPTEMBER` with:
+
+```kotlin
+// September's budgeted spending per category: each row's "Spent … in September" hint.
+private val PREVIEW_SEPTEMBER = mapOf(
+    "food" to "2740000",
+    "bills" to "2500000",
+    "transport" to "450000",
+    "c1a2b3c4" to "280000",
+)
+```
+
+Give both preview budgets the map: add `previousSpent = PREVIEW_SEPTEMBER,` as the last argument of `PREVIEW_ACTIVE` (after `fromMonth = "2026-10",`) and of `PREVIEW_SUGGESTED` (after its `suggested = mapOf(…),`). `PREVIEW_SEPTEMBER` is declared after them, so move its declaration above `PREVIEW_ACTIVE`; a top-level `val` used before its declaration in the same file would read null at class init. In `BudgetEditorPreview`, delete `previous = PREVIEW_SEPTEMBER,`.
+
+- [ ] **Step 8: Run the tests to verify they pass, and the lints**
 
 Run: `JAVA_TOOL_OPTIONS="-Djdk.net.unixdomain.tmpdir=C:/dev/.udstmp" bash /c/dev/gradle-locked.sh :apps-expenses-ui:testDebugUnitTest :apps-expenses-ui:ktlintCheck --console=plain -q`
 Expected: PASS, the six new tests and every existing one.
@@ -2507,10 +2633,10 @@ Expected: PASS, the six new tests and every existing one.
 
 Then run `~/.local/bin/uv.exe run python tools/lint/check_composable_strings.py` and `~/.local/bin/uv.exe run python tools/lint/check_isolation.py`. Expected: clean.
 
-- [ ] **Step 8: Commit**
+- [ ] **Step 9: Commit**
 
 ```bash
-git add apps/expenses/ui/src/main/kotlin/ExpenseEditor.kt apps/expenses/ui/src/main/kotlin/GoalSheet.kt apps/expenses/ui/src/main/kotlin/ExpensesScreen.kt apps/expenses/ui/src/main/res/values/strings.xml apps/expenses/ui/src/main/res/values-vi/strings.xml apps/expenses/ui/src/test/kotlin/ExpensesScreenTest.kt apps/expenses/ui/src/test/kotlin/GoalSheetTest.kt
+git add apps/expenses/ui/src/main/kotlin/ExpenseEditor.kt apps/expenses/ui/src/main/kotlin/GoalSheet.kt apps/expenses/ui/src/main/kotlin/BudgetEditor.kt apps/expenses/ui/src/main/kotlin/ExpensesScreen.kt apps/expenses/ui/src/main/res/values/strings.xml apps/expenses/ui/src/main/res/values-vi/strings.xml apps/expenses/ui/src/test/kotlin/ExpensesScreenTest.kt apps/expenses/ui/src/test/kotlin/GoalSheetTest.kt
 git diff --cached --stat
 git commit -m "feat(expenses): pick the fund an expense is paid from on Android
 
@@ -2518,17 +2644,18 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
 
 ---
-### Task 7: Web UI — the same fund chips, mark, spent line and quiet reload
+### Task 7: Web UI — the same fund chips, mark, spent line, budget hint and quiet reload
 
 **Files:**
 - Regenerate: `web/src/generated/strings` (the six strings from Task 6)
-- Modify: `web/src/apps/expenses/ExpenseEditorSheet.tsx`, `web/src/apps/expenses/ExpensesScreen.tsx`, `web/src/apps/expenses/GoalSheet.tsx`
+- Modify: `web/src/apps/expenses/ExpenseEditorSheet.tsx`, `web/src/apps/expenses/ExpensesScreen.tsx`, `web/src/apps/expenses/GoalSheet.tsx`, `web/src/apps/expenses/BudgetEditorSheet.tsx`
 
 **Interfaces:**
-- Consumes: Task 5's web `FundOption`, `ExpenseDraft.fund`, `fundsIn`, `draftWithCurrency`, `spentShown`, `ExpensesContent.funds`, `ExpensesController.open()`, `GOAL_GLYPH`, `formatMoney`; Task 6's string keys.
+- Consumes: Task 5's web `FundOption`, `ExpenseDraft.fund`, `fundsIn`, `draftWithCurrency`, `spentShown`, `ExpensesContent.funds`, `ExpensesController.open()`, `CurrencyBudget.previous_spent`, `GOAL_GLYPH`, `formatMoney`; Task 6's string keys.
 - Produces:
   - `ExpenseEditorSheet` takes `funds: readonly FundOption[]`;
   - `GoalSheet` takes `spent: string | null`;
+  - `BudgetEditorSheet` drops `previous`: each row's hint reads `budget.previous_spent`;
   - Spending opens its controller each time it shows.
 
 The web has no component tests for these sheets: no web test names `ExpensesScreenTest.kt` or `GoalSheetTest.kt`, so `check_parity` asks for none. The behaviour they cover is the logic Task 5 ported, plus Task 8's 390×844 walkthrough.
@@ -2684,7 +2811,7 @@ Replace `ExpenseRow`'s middle `<span className="flex min-w-0 flex-1 flex-col"> �
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="truncate text-title-small text-label">{expense.title}</span>
           <span className="truncate text-body-medium text-label2">{look.label}</span>
-          {/* Paid from a fund (spec §4.5, ruling 14): its own line, opening and closing as a reload adds or drops it. */}
+          {/* Paid from a fund (spec §4.5, ruling 14): its own line, opening and closing as a reload changes it. */}
           <AnimatedRow shown={mark !== null}>
             {mark !== null && <span className="block truncate text-body-small text-tint">{mark}</span>}
           </AnimatedRow>
@@ -2699,16 +2826,40 @@ and add, after `const look = lookOf(…);`:
     : expense.fund_name != null ? t("expenses_from_fund", expense.fund_name) : t("expenses_from_a_fund");
 ```
 
-- [ ] **Step 5: Run the web checks**
+In the `<BudgetEditorSheet` call, delete the line `previous={data.value.previousTotals.find((p) => p.currency === budgetEditor.currency) ?? null}`.
+
+- [ ] **Step 5: The budget editor's hint reads the budget**
+
+In `web/src/apps/expenses/BudgetEditorSheet.tsx`:
+- Change the `./expensesApi` import to `import type { CategoryOut, CurrencyBudget } from "./expensesApi";`.
+- Delete the KDoc line `@param previous the previous month's spending in \`currency\`, for each row's hint; null when none.`
+- Delete `previous` from the destructured props and `previous: CurrencyTotal | null;` from the prop types.
+
+Replace the line that reads the hint:
+
+```tsx
+              const spent = previous?.by_category.find((c) => c.category === category.key)?.total;
+```
+
+with:
+
+```tsx
+              // Last month's budget figure, as the suggestion beside it (BudgetEditor.kt, plan 2).
+              const spent = budget.previous_spent?.[category.key];
+```
+
+The `hint=` expression below it stays: `spent !== undefined && isPositive(spent) ? … : null`.
+
+- [ ] **Step 6: Run the web checks**
 
 Run: `cd web && npm run typecheck && npm run lint && npm test`. Expected: PASS.
 Then run `~/.local/bin/uv.exe run python tools/lint/check_parity.py`. Expected: green.
-Then run `cd web && npm run dev` against the local backend on :8000 at 390×844, and open a VND expense in a month with a VND fund. Check that the row opens and closes with the currency, and that there is no console error. Screens come in Task 8.
+Then run `cd web && npm run dev` against the local backend on :8000 at 390×844, and open a VND expense in a month with a VND fund. Check that the row opens and closes with the currency, and that there is no console error. Then open the budget editor: each row's hint reads last month's budgeted spending. Screens come in Task 8.
 
-- [ ] **Step 6: Commit**
+- [ ] **Step 7: Commit**
 
 ```bash
-git add web/src/generated/strings web/src/apps/expenses/ExpenseEditorSheet.tsx web/src/apps/expenses/ExpensesScreen.tsx web/src/apps/expenses/GoalSheet.tsx
+git add web/src/generated/strings web/src/apps/expenses/ExpenseEditorSheet.tsx web/src/apps/expenses/ExpensesScreen.tsx web/src/apps/expenses/GoalSheet.tsx web/src/apps/expenses/BudgetEditorSheet.tsx
 git diff --cached --stat
 git commit -m "feat(expenses): pick the fund an expense is paid from on the web
 
@@ -2785,16 +2936,19 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
     - `spent` counts the goal's currency over all dates, and the overdraw check stays on contributions (ruling 5).
   - §3:
     - `ExpenseMonth.funds` and `FundOption` (ruling 8);
-    - `GoalOut.spent` is required and last (ruling 13).
+    - `GoalOut.spent` is required and last (ruling 13);
+    - `CurrencyBudget.previous_spent`: last month's budgeted spending per category above 0, response-only (ruling 6).
   - §4.5:
     - the budget figures that leave fund expenses out, `suggested` included, and the totals that keep them (ruling 6);
+    - the budget editor's per-row hint is a budget figure, read from `previous_spent`, not `previous_totals` (ruling 6);
     - the chip row and its "Quỹ đã xoá" chip (ruling 9);
     - the quiet reload of Spending (ruling 10);
     - the row's third line (ruling 14);
     - the spent line only above 0 (ruling 18).
   - §5.1:
     - `log(fund)` matching and its two errors, and no `fund` on `update` (ruling 11);
-    - the card of a fund expense (ruling 7);
+    - the card: a fund expense's has no limit line and reads the category's whole month; any other reads the budget's
+      figure only against an active limit, else the whole month as the list shows it (ruling 7);
     - `_goal_row` unchanged (ruling 12).
   - §5.3: the two cases and the reruns (ruling 16).
 
@@ -2831,6 +2985,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
   - the editor's fund row → Tasks 6 and 7;
   - the list's mark → Tasks 6 and 7, and "a fund's expense says which fund paid for it…";
   - the budget exclusion → Task 2;
+  - the budget editor's hint as a budget figure (owner proxy's review) → Task 2's `previous_spent`, Tasks 6 and 7, and the reworked hint test in `ExpensesScreenTest`;
   - the goal sheet's spent line → Tasks 5–7;
   - a deleted goal's expenses → Task 1, Task 2, and the "Deleted fund" chip.
 - §5.1 `log(fund=…)` → Task 4.
@@ -2856,7 +3011,8 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 - Server names:
   - `check_expense_fund(ctx, before, fund, currency)`, `fund_names(ctx)`, `names_of(rows)` and `fund_option(row)` are used in Tasks 1 and 4 as defined in Task 1;
   - `fund_sums(ctx)`, `spent_of(goal, sums)`, `progress(goal, account, spent)`, `to_goal_out(row, accounts, today, sums)` and `order_goals(rows, accounts, sums)` are used in Tasks 3 and 4 as defined in Task 3;
-  - `totals(ctx, month, *, budgeted=False)` and `month_budgets(ctx, month, today)` are used in Tasks 2 and 4 as defined in Task 2.
+  - `totals(ctx, month, *, budgeted=False)` and `month_budgets(ctx, month, today)` are used in Tasks 2 and 4 as defined in Task 2;
+  - `CurrencyBudget.previous_spent` (Task 2) is generated as Kotlin `previousSpent` and TS `previous_spent` (Task 5), and read by Tasks 6 and 7's budget editors.
 - Clients:
   - Kotlin `ExpenseDraft.fund`, `withCurrency(code, funds)`, `fundsIn(funds, currency)`, `ExpensesContent.funds`, `open()` and `spentShown(goal)` match their web twins `fund`, `draftWithCurrency(d, code, funds)`, `fundsIn(funds, currency)`, `ExpensesContent.funds`, `open()` and `spentShown(goal)`;
   - Task 6 consumes exactly the Kotlin names, and Task 7 exactly the web ones;
