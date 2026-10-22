@@ -4,11 +4,12 @@ import { OFFLINE_WRITE } from "@/platform/online";
 import type { ScreenState } from "@/platform/screenState";
 import {
   createExpensesApi, type BudgetIn, type CategoryDeleted, type CategoryOut, type CurrencyBudget, type CurrencyTotal,
-  type Expense,
+  type Expense, type FundOption,
 } from "./expensesApi";
 import {
   canGoNext, currencies, ExpensesController, selectedBudget, selectedTotal, type ExpensesContent,
 } from "./ExpensesController";
+import { draftToUpdate, type ExpenseDraft } from "./expensesLogic";
 
 const CATS: CategoryOut[] = [
   { key: "food", name: null, emoji: null, is_default: true },
@@ -148,7 +149,7 @@ test("create posts and then reloads the month, so totals are the server's", asyn
   const { c, log } = await server({ "2026-10": reloaded }, row("1", "14.00"));
   let done = 0;
 
-  c.create({ amount: "14.00", currency: "USD", title: "Lunch", category: "food", spent_on: "2026-10-05" }, () => done++);
+  c.create({ amount: "14.00", currency: "USD", title: "Lunch", category: "food", spent_on: "2026-10-05", fund: null }, () => done++);
   await flush();
 
   const posts = log.filter((l) => l.startsWith("POST"));
@@ -316,7 +317,7 @@ test("a mutation is never cancelled by a month switch, and the newest month wins
   await flush();
   let done = 0;
 
-  c.create({ amount: "1", currency: "USD", title: "T", category: "food", spent_on: "2026-10-05" }, () => done++);
+  c.create({ amount: "1", currency: "USD", title: "T", category: "food", spent_on: "2026-10-05", fund: null }, () => done++);
   await flush();
   c.showMonth("2026-09");
   await flush();
@@ -341,7 +342,7 @@ test("a second write while one is in flight is ignored, so a double tap records 
   const c = new ExpensesController(createExpensesApi(http), clock);
   c.refresh();
   await flush();
-  const lunch = { amount: "14.00", currency: "USD", title: "Lunch", category: "food", spent_on: "2026-10-05" } as const;
+  const lunch = { amount: "14.00", currency: "USD", title: "Lunch", category: "food", spent_on: "2026-10-05", fund: null } as const;
   let done = 0;
 
   c.create(lunch, () => done++);
@@ -367,7 +368,7 @@ test("a failed mutation keeps the list and carries the plugin message", async ()
   await flush();
   let done = false;
 
-  c.update("1", { title: "New" }, () => (done = true));
+  c.update("1", { fund: null, title: "New" }, () => (done = true));
   await flush();
 
   const state = data(c);
@@ -466,7 +467,7 @@ test("offline, a save sends nothing, says it needs a connection, and the next sa
   const { c, log } = await server();
   c.refresh();
   await flush();
-  const input = { amount: "5", currency: "USD", title: "Tea", category: "food", spent_on: "2026-10-05" } as const;
+  const input = { amount: "5", currency: "USD", title: "Tea", category: "food", spent_on: "2026-10-05", fund: null } as const;
   setOnline(false);
   c.create(input);
   await flush();
@@ -590,4 +591,87 @@ test("currencies come from the budgets, so a currency spent only last month stil
   await flush();
   expect(currencies(content(c))).toEqual(["USD", "VND"]);
   expect(content(c).selectedCurrency).toBe("USD");
+});
+
+test("the month carries the user's funds, none from an older server", async () => {
+  const funds: FundOption[] = [{ id: "g1", name: "Tết", emoji: "🧧", currency: "VND" }];
+  const withFunds = await fakeHttp(() => json(200, { ...page([]), funds }));
+  const c = new ExpensesController(createExpensesApi(withFunds.http), clock);
+  c.refresh();
+  await flush();
+  expect(content(c).funds).toEqual(funds);
+  // A server from before plan 2 sends no `funds`.
+  const older = await fakeHttp(() => json(200, page([])));
+  const o = new ExpensesController(createExpensesApi(older.http), clock);
+  o.refresh();
+  await flush();
+  expect(content(o).funds).toEqual([]);
+});
+
+test("a return to Spending reloads quietly, and nothing before the first load", async () => {
+  let held: () => void = () => {};
+  const gate = new Promise<void>((resolve) => { held = resolve; });
+  let gets = 0;
+  const { http } = await fakeHttp(async () => {
+    gets++;
+    // Only the reload open() starts is held, so it is genuinely in flight when the second open() comes.
+    if (gets === 2) await gate;
+    return json(200, page([]));
+  });
+  const c = new ExpensesController(createExpensesApi(http), clock);
+  // Before the first load, which the screen starts, open() asks for nothing.
+  c.open();
+  await flush();
+  expect(gets).toBe(0);
+  c.refresh();
+  await flush();
+  c.open();
+  await flush();
+  // Quiet: the month stands, without the refresh indicator, while the reload is held in flight.
+  expect(data(c).refreshing ?? false).toBe(false);
+  expect(gets).toBe(2);
+  // A second open while that load runs is dropped: it would otherwise abort it and ask again.
+  c.open();
+  await flush();
+  expect(gets).toBe(2);
+  held();
+  await flush();
+  expect(gets).toBe(2);
+});
+
+test("an edit always sends fund, null included", async () => {
+  const { c, log } = await server();
+  c.refresh();
+  await flush();
+  const lunch: ExpenseDraft = { amount: "14", currency: "USD", title: "Lunch", category: "food", day: "2026-10-05" };
+  c.update("e1", draftToUpdate(lunch));
+  await flush();
+  c.update("e1", draftToUpdate({ ...lunch, fund: "g1" }));
+  await flush();
+  // An omitted fund is kept by the server (spec §1.2): only a sent null clears it.
+  const patches = log.filter((l) => l.startsWith("PATCH"));
+  expect(patches[0]).toContain(`"fund":null`);
+  expect(patches[1]).toContain(`"fund":"g1"`);
+});
+
+test("a restore sends the deleted row's fund back", async () => {
+  const { c, log } = await server();
+  c.refresh();
+  await flush();
+  c.restore({ ...row("e9", "1500000", "VND"), fund: "g1", fund_name: "Tết" });
+  await flush();
+  const restore = log.find((l) => l.startsWith(`POST ${EXPENSES}/e9/restore`));
+  expect(restore).toContain(`"fund":"g1"`);
+  expect(restore).not.toContain("fund_name");
+});
+
+test("a fund that cannot pay for the expense carries its own message", async () => {
+  const { http } = await fakeHttp((req) =>
+    req.method === "GET" ? json(200, page([row("1", "14.00")])) : envelope("expenses_bad_fund", 422));
+  const c = new ExpensesController(createExpensesApi(http), clock);
+  c.refresh();
+  await flush();
+  c.update("1", { fund: "g1" });
+  await flush();
+  expect(data(c).error).toEqual({ key: "expenses_bad_fund" });
 });

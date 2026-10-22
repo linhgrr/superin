@@ -5,6 +5,7 @@ export type Expense = components["schemas"]["ExpenseOut"];
 export type ExpenseIn = components["schemas"]["ExpenseIn"];
 export type ExpenseUpdate = components["schemas"]["ExpenseUpdate"];
 export type ExpenseMonth = components["schemas"]["ExpenseMonth"];
+export type FundOption = components["schemas"]["FundOption"];
 export type CurrencyTotal = components["schemas"]["CurrencyTotal"];
 export type CategoryOut = components["schemas"]["CategoryOut"];
 export type CategoryIn = components["schemas"]["CategoryIn"];

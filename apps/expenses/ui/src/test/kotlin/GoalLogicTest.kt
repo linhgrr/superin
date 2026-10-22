@@ -40,6 +40,7 @@ private fun tet(
     reached = reached,
     pace = pace,
     overdueMonths = overdue,
+    spent = "0",
 )
 
 private val VCB = AccountOut("a1", "VCB", null, ASSET, "bank", "VND", "12000000", "2026-10-01")
@@ -250,5 +251,13 @@ class GoalLogicTest {
         assertFalse(paceShowsYear(LocalDate.of(2027, 2, 6), TODAY))
         assertFalse(paceShowsYear(LocalDate.of(2027, 10, 22), TODAY))
         assertTrue(paceShowsYear(LocalDate.of(2027, 10, 23), TODAY))
+    }
+
+    @Test
+    fun `the spent line shows only what a fund has paid for`() {
+        assertEquals("1500000", spentShown(tet().copy(spent = "1500000")))
+        assertNull(spentShown(tet()))
+        assertNull(spentShown(tet().copy(spent = "0.00")))
+        assertNull(spentShown(null))
     }
 }

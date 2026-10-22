@@ -69,9 +69,9 @@ async def test_progress_is_the_linked_accounts_balance_else_the_sum_of_contribut
     vcb = acct()
     unlinked = stub(moves=("2000000", "-500000"))
     linked = stub(moves=("2000000",), account_id="a" * 24)
-    assert g.progress(unlinked, g.resolve_account(unlinked, [vcb])) == Decimal(1500000)
-    assert g.progress(linked, g.resolve_account(linked, [vcb])) == Decimal(3000000)
-    out = g.to_goal_out(linked, [vcb], TODAY)
+    assert g.progress(unlinked, g.resolve_account(unlinked, [vcb]), Decimal(0)) == Decimal(1500000)
+    assert g.progress(linked, g.resolve_account(linked, [vcb]), Decimal(0)) == Decimal(3000000)
+    out = g.to_goal_out(linked, [vcb], TODAY, {})
     assert (out.account_id, out.account_name, out.progress) == ("a" * 24, "VCB", Decimal(3000000))
 
 
@@ -80,7 +80,7 @@ async def test_an_account_gone_turned_debt_or_in_another_currency_reads_as_unlin
     linked = stub(moves=("700000",), account_id="a" * 24)
     for held in ([], [acct(kind="debt")], [acct(currency="USD")], [acct(id_="b" * 24)]):
         assert g.resolve_account(linked, held) is None
-        out = g.to_goal_out(linked, held, TODAY)
+        out = g.to_goal_out(linked, held, TODAY, {})
         assert (out.account_id, out.account_name, out.progress) == (None, None, Decimal(700000))
 
 
@@ -92,11 +92,11 @@ async def test_the_ratio_is_clamped_floored_to_four_places_and_reached_flips_bot
     assert g.ratio(Decimal(-5), Decimal(4)) == Decimal(0)
     vcb = acct(balance="10000000")
     linked = stub(account_id="a" * 24)
-    out = g.to_goal_out(linked, [vcb], TODAY)
+    out = g.to_goal_out(linked, [vcb], TODAY, {})
     assert (out.reached, str(out.ratio), out.pace, out.overdue_months) == (True, "1.0000", None, None)
     # A reached goal whose progress drops goes back to the open ones (spec "Settled").
     vcb.balance = Decimal("9999999")
-    out = g.to_goal_out(linked, [vcb], TODAY)
+    out = g.to_goal_out(linked, [vcb], TODAY, {})
     assert (out.reached, str(out.ratio)) == (False, "0.9999")
 
 
@@ -140,9 +140,49 @@ async def test_open_goals_come_soonest_due_first_then_reached_ones_newest_first(
         stub("G", created=7, account_id="a" * 24),
     ]
     held = [acct(balance="20000000")]
-    assert [r.name for r in goals().order_goals(rows, held)] == ["D", "B", "A", "F", "G", "E", "C"]
+    assert [r.name for r in goals().order_goals(rows, held, {})] == ["D", "B", "A", "F", "G", "E", "C"]
     # Without the account, G reads unlinked and empty: open and undated, newest of the undated, so still after F.
-    assert [r.name for r in goals().order_goals(rows, [])] == ["D", "B", "A", "F", "G", "E", "C"]
+    assert [r.name for r in goals().order_goals(rows, [], {})] == ["D", "B", "A", "F", "G", "E", "C"]
+
+
+async def test_a_funds_spending_comes_off_its_contributions_but_never_off_a_linked_balance(expenses_client):
+    g = goals()
+    vcb = acct()
+    unlinked = stub(moves=("2000000",))
+    linked = stub(moves=("2000000",), account_id="a" * 24, created=2)
+    dated = stub(moves=("2000000",), due=date(2027, 2, 6), created=3)
+    sums = {
+        (unlinked.id, "VND"): Decimal(2500000),
+        # Another currency's spending is never this goal's (ruling 5).
+        (unlinked.id, "USD"): Decimal(7),
+        (linked.id, "VND"): Decimal(1000),
+        (dated.id, "VND"): Decimal(2500000),
+    }
+    out = g.to_goal_out(unlinked, [vcb], TODAY, sums)
+    # Σ contributions less what it paid for, and below 0 is allowed; the bar then reads empty.
+    assert (out.spent, out.progress, str(out.ratio), out.reached) == (
+        Decimal(2500000),
+        Decimal(-500000),
+        "0.0000",
+        False,
+    )
+    # A dated one saves the whole gap: 10,500,000 over October to February.
+    assert g.to_goal_out(dated, [vcb], TODAY, sums).pace.per_month == Decimal(2100000)
+    # Linked: the account's balance, which the user updates by hand; what it paid for is reported, not taken off.
+    out = g.to_goal_out(linked, [vcb], TODAY, sums)
+    assert (out.spent, out.progress) == (Decimal(1000), Decimal(3000000))
+    assert g.to_goal_out(stub(created=4), [], TODAY, sums).spent == Decimal(0)
+    # Order follows the progress after spending: 2,000,000 put in and 2,500,000 spent is not reached at 1,000,000.
+    small = stub(target="1000000", moves=("2000000",), created=5)
+    spent = {(small.id, "VND"): Decimal(2500000)}
+    assert [r.name for r in g.order_goals([small], [], {})] == ["Tết"]
+    assert g.to_goal_out(small, [], TODAY, {}).reached is True
+    assert g.to_goal_out(small, [], TODAY, spent).reached is False
+    # A fund expense turns a reached goal back into an open one, so it is ordered among the open goals.
+    other = stub(target="1000000", moves=("1000000",), created=6)
+    rows = [small, other]
+    assert [r.id for r in g.order_goals(rows, [], {})] == [other.id, small.id]
+    assert [r.id for r in g.order_goals(rows, [], spent)] == [small.id, other.id]
 
 
 async def test_a_fund_is_found_by_id_or_by_its_name_without_a_fund_word(expenses_client):
@@ -239,7 +279,7 @@ async def test_a_link_must_be_one_of_the_users_asset_accounts_in_the_goals_curre
             await g.create_goal(c, goal_in(account_id=account_id))
         assert (e.value.code, e.value.status_code) == ("expenses_goal_account", 422)
     row = await g.create_goal(c, goal_in(account_id=vcb))
-    assert g.to_goal_out(row, await accounts().user_accounts(c), TODAY).progress == Decimal(3000000)
+    assert g.to_goal_out(row, await accounts().user_accounts(c), TODAY, {}).progress == Decimal(3000000)
     # Two goals may link one account; both read its whole balance.
     assert (await g.create_goal(c, goal_in(name="Laptop", account_id=vcb))).account_id == vcb
 
@@ -294,11 +334,11 @@ async def test_a_goal_whose_account_is_gone_reads_unlinked_takes_contributions_a
     row = await g.create_goal(c, goal_in(account_id=vcb, contributions=[put("100000", t)]))
     gone = await accounts().delete_account(c, vcb)
     row = await g.add_to_goal(c, row, Decimal("50000"), t, None)
-    out = g.to_goal_out(row, await accounts().user_accounts(c), TODAY)
+    out = g.to_goal_out(row, await accounts().user_accounts(c), TODAY, {})
     assert (out.account_id, out.progress) == (None, Decimal(150000))
     # Deleting the account wrote nothing to the goal, so its Undo relinks it (spec §1.1).
     await accounts().restore_account(c, vcb, gone)
-    out = g.to_goal_out(row, await accounts().user_accounts(c), TODAY)
+    out = g.to_goal_out(row, await accounts().user_accounts(c), TODAY, {})
     assert (out.account_id, out.progress) == (vcb, Decimal(3000000))
 
 
@@ -431,6 +471,7 @@ async def test_creating_a_fund_answers_the_whole_goal_with_its_derived_figures(e
         "reached": False,
         "pace": None,
         "overdue_months": None,
+        "spent": "0",
     }
     due = date(t.year + 1, 12, 31)
     dated = await create(expenses_client, name="Laptop", due=due.isoformat(), contributions=[given("1000000", t)])
@@ -674,7 +715,7 @@ async def test_the_goal_models_keep_one_schema_each_and_require_every_field(expe
     ours = {"GoalIn", "AddIn", "GoalOut", "GoalPace", "Contribution", "GoalDeleted", "GoalsOut"}
     assert not [n for n in schemas if n.endswith(("-Input", "-Output")) and n.split("-")[0] in ours]
     every = {"name", "emoji", "currency", "target", "due", "account_id", "contributions"}
-    derived = {"id", "account_name", "progress", "ratio", "reached", "pace", "overdue_months"}
+    derived = {"id", "account_name", "progress", "ratio", "reached", "pace", "overdue_months", "spent"}
     assert set(schemas["GoalIn"]["required"]) == every
     assert set(schemas["GoalOut"]["required"]) == every | derived
     assert set(schemas["AddIn"]["required"]) == {"amount", "date", "note"}

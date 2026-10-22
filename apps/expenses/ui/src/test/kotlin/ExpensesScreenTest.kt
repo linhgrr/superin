@@ -24,6 +24,7 @@ import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -59,6 +60,7 @@ import com.superin.apps.expenses.generated.CurrencyTotal
 import com.superin.apps.expenses.generated.ExpenseIn
 import com.superin.apps.expenses.generated.ExpenseOut
 import com.superin.apps.expenses.generated.ExpenseUpdate
+import com.superin.apps.expenses.generated.FundOption
 import com.superin.apps.expenses.generated.GoalDeleted
 import com.superin.apps.expenses.generated.GoalIn
 import com.superin.apps.expenses.generated.GoalOut
@@ -118,6 +120,11 @@ private fun total(currency: String, total: String, vararg byCategory: Pair<Strin
 private val LUNCH = expense("e1", "14.50", "Lunch")
 private val GROCERIES = expense("e2", "312.00", "Groceries", day = "2026-10-04")
 private val POWER = expense("e3", "290.00", "Electricity", day = "2026-10-01", category = "bills")
+
+// The user's funds (plan 2): two in USD, the month's currency, and one in VND.
+private val TRIP_FUND = FundOption("f1", "Trip", null, "USD")
+private val CAR_FUND = FundOption("f2", "Car", "🚗", "USD")
+private val TET_FUND = FundOption("f3", "Tết", "🧧", "VND")
 private val USD_ITEMS = listOf(LUNCH, GROCERIES, POWER)
 private val USD = total(
     "USD",
@@ -151,6 +158,7 @@ private fun content(
             rows = emptyList(),
         )
     },
+    funds: List<FundOption> = emptyList(),
 ) = ExpensesContent(
     OCTOBER,
     OCTOBER,
@@ -161,6 +169,7 @@ private fun content(
     categories,
     custom,
     budgets,
+    funds,
 )
 
 // USD for October at $1,000: food 326.50 of 400, bills 290 of 250; Coffee and Other at 0 and 350.
@@ -189,6 +198,8 @@ private val USD_SUGGESTED = CurrencyBudget(
     remaining = "0",
     rows = emptyList(),
     suggested = mapOf("food" to "330", "bills" to "290", "c1a2b3c4" to "0", "other" to "0"),
+    // September's budget figures: a fund paid $20.00 of its $320.00 of food, so the hint reads $300.00.
+    previousSpent = mapOf("food" to "300.00", "bills" to "296.50"),
 )
 
 private val SEPTEMBER = listOf(total("USD", "616.50", "food" to "320.00", "bills" to "296.50"))
@@ -273,6 +284,7 @@ private val TRIP = GoalOut(
     false,
     null,
     2,
+    "0",
 )
 private val LAPTOP = GoalOut(
     "g-laptop",
@@ -289,6 +301,7 @@ private val LAPTOP = GoalOut(
     false,
     GoalPace("250", 3),
     null,
+    "0",
 )
 private val RAINY = GoalOut(
     "g-rainy",
@@ -305,6 +318,7 @@ private val RAINY = GoalOut(
     false,
     null,
     null,
+    "0",
 )
 private val TET = GoalOut(
     "g-tet",
@@ -321,6 +335,7 @@ private val TET = GoalOut(
     true,
     null,
     null,
+    "0",
 )
 private val GOALS = listOf(TRIP, LAPTOP, RAINY, TET)
 
@@ -372,6 +387,7 @@ private fun ExpensesScreenUnderTest(
     openFunds: FundsTarget? = null,
     onOpenFundsConsumed: () -> Unit = {},
     onOpenFunds: () -> Unit = {},
+    onOpenSpending: () -> Unit = {},
     onRefreshFunds: () -> Unit = {},
     onCreateGoal: (GoalIn, () -> Unit) -> Unit = { _, _ -> },
     onSaveGoal: (String, GoalIn, () -> Unit) -> Unit = { _, _, _ -> },
@@ -424,6 +440,7 @@ private fun ExpensesScreenUnderTest(
                 openFunds = openFunds,
                 onOpenFundsConsumed = onOpenFundsConsumed,
                 onOpenFunds = onOpenFunds,
+                onOpenSpending = onOpenSpending,
                 onRefreshFunds = onRefreshFunds,
                 onCreateGoal = onCreateGoal,
                 onSaveGoal = onSaveGoal,
@@ -580,7 +597,14 @@ class ExpensesScreenTest {
         compose.onNode(hasSetTextAction() and hasText("Lunch")).performTextReplacement("Team lunch")
         saveButton().performClick()
 
-        val body = ExpenseUpdate("14.50", "USD", "Team lunch", "food", "2026-10-05")
+        val body = ExpenseUpdate(
+            fund = null,
+            amount = "14.50",
+            currency = "USD",
+            title = "Team lunch",
+            category = "food",
+            spentOn = "2026-10-05",
+        )
         assertEquals("e1" to body, updated)
         // Closed by onSuccess.
         compose.onNodeWithText(string(R.string.expenses_editor_edit)).assertDoesNotExist()
@@ -609,7 +633,7 @@ class ExpensesScreenTest {
         saveButton().assertIsEnabled().performClick()
 
         // USD is the month's newest expense's currency; today and the first category are the defaults.
-        assertEquals(ExpenseIn("14", "USD", "Lunch", "food", "2026-10-05"), created)
+        assertEquals(ExpenseIn("14", "USD", "Lunch", "food", "2026-10-05", fund = null), created)
         compose.onNodeWithText(string(R.string.expenses_editor_new)).assertDoesNotExist()
     }
 
@@ -974,6 +998,138 @@ class ExpensesScreenTest {
     private fun openActiveBudget() = compose.onNodeWithContentDescription("$383.50 left of $1,000.00").performClick()
 
     @Test
+    fun `the editor offers the funds in the expense's currency, and Save sends the one picked`() {
+        var updated: ExpenseUpdate? = null
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                ScreenState.Data(content(funds = listOf(TRIP_FUND, CAR_FUND, TET_FUND))),
+                onUpdate = { _, body, _ -> updated = body },
+            )
+        }
+
+        compose.onNodeWithText("Lunch").performClick()
+        compose.onNodeWithText(string(R.string.expenses_fund_field)).performScrollTo().assertIsDisplayed()
+        compose.onNode(hasText(string(R.string.expenses_fund_none)) and isSelected()).assertExists()
+        // USD's funds only: Tết is VND.
+        compose.onNodeWithText("Car").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Tết").assertDoesNotExist()
+        compose.onNodeWithText("Trip").performScrollTo().performClick()
+        saveButton().performClick()
+
+        assertEquals("f1", updated?.fund)
+    }
+
+    @Test
+    fun `no fund row shows without a fund in the expense's currency`() {
+        compose.setContent { ExpensesScreenUnderTest(ScreenState.Data(content(funds = listOf(TET_FUND)))) }
+
+        compose.onNodeWithText("Lunch").performClick()
+        compose.onNodeWithText(string(R.string.expenses_editor_edit)).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.expenses_fund_field)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a fund whose goal is gone keeps its chip until None is picked`() {
+        var updated: ExpenseUpdate? = null
+        val items = listOf(LUNCH.copy(fund = "gone"), GROCERIES, POWER)
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                ScreenState.Data(content(items = items, funds = listOf(TRIP_FUND))),
+                onUpdate = { _, body, _ -> updated = body },
+            )
+        }
+
+        compose.onNodeWithText("Lunch").performClick()
+        val deleted = string(R.string.expenses_fund_deleted)
+        compose.onNode(hasText(deleted) and isSelected()).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.expenses_fund_none)).performScrollTo().performClick()
+        // It fades out once another chip is picked.
+        compose.onNodeWithText(deleted).assertDoesNotExist()
+        saveButton().performClick()
+
+        // A sent null is what clears it (spec §1.2).
+        val cleared = ExpenseUpdate(
+            fund = null,
+            amount = "14.50",
+            currency = "USD",
+            title = "Lunch",
+            category = "food",
+            spentOn = "2026-10-05",
+        )
+        assertEquals(cleared, updated)
+    }
+
+    @Test
+    fun `a fund's expense says which fund paid for it, or that a fund did once its goal is gone`() {
+        val items = listOf(LUNCH.copy(fund = "f1", fundName = "Trip"), GROCERIES.copy(fund = "gone"), POWER)
+        compose.setContent { ExpensesScreenUnderTest(ScreenState.Data(content(items = items))) }
+
+        compose.onNodeWithText("from the Trip fund").assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.expenses_from_a_fund)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `Spending asks for a quiet reload each time it shows again`() {
+        var opened = 0
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                ScreenState.Data(content()),
+                funds = ScreenState.Data(fundsOf()),
+                onOpenSpending = { opened++ },
+            )
+        }
+        compose.waitForIdle()
+        // The first showing asks too; the ViewModel drops it before its first load (ExpensesViewModel.open).
+        assertEquals(1, opened)
+
+        compose.onNodeWithText(string(R.string.expenses_view_funds)).performClick()
+        compose.onNodeWithText(string(R.string.expenses_view_spending)).performClick()
+        compose.onNodeWithText("Lunch").assertIsDisplayed()
+
+        assertEquals(2, opened)
+    }
+
+    @Test
+    fun `changing a fund expense's currency drops its fund, and Save sends the null`() {
+        var updated: ExpenseUpdate? = null
+        val vnd = total("VND", "50000", "food" to "50000")
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                ScreenState.Data(
+                    content(
+                        items = listOf(LUNCH.copy(fund = "f1", fundName = "Trip"), GROCERIES, POWER),
+                        totals = listOf(USD, vnd),
+                        funds = listOf(TRIP_FUND, CAR_FUND),
+                    ),
+                ),
+                onUpdate = { _, body, _ -> updated = body },
+            )
+        }
+
+        compose.onNodeWithText("Lunch").performClick()
+        compose.onNode(hasText(string(R.string.expenses_field_currency))).performClick()
+        compose.onNode(hasText("VND") and hasAnyAncestor(isPopup())).performClick()
+        saveButton().performClick()
+
+        assertEquals("VND", updated?.currency)
+        assertNull(updated?.fund)
+    }
+
+    @Test
+    fun `a fund that has paid for something says so in its sheet`() {
+        val paid = LAPTOP.copy(spent = "12.50")
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                ScreenState.Data(content()),
+                funds = ScreenState.Data(fundsOf(listOf(paid))),
+                openFunds = FundsTarget(goal = "g-laptop"),
+            )
+        }
+
+        compose.onNodeWithText("Spent from this fund $12.50").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
     fun `without an active budget the month offers Set a budget, which opens the editor on the suggestions`() {
         compose.setContent {
             ExpensesScreenUnderTest(ScreenState.Data(content(previous = SEPTEMBER, budgets = listOf(USD_SUGGESTED))))
@@ -987,8 +1143,9 @@ class ExpensesScreenTest {
             .assertIsDisplayed()
         compose.onNode(hasSetTextAction() and hasText("330")).assertExists()
         compose.onNode(hasSetTextAction() and hasText("290")).assertExists()
-        // The hint is last month's spending in that category.
-        compose.onNodeWithText("Spent $320.00 in September", useUnmergedTree = true).assertExists()
+        // The hint is last month's budgeted spending in that category, not its whole total (plan 2).
+        compose.onNodeWithText("Spent $300.00 in September", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("Spent $320.00 in September", useUnmergedTree = true).assertDoesNotExist()
         // Nothing to turn off yet.
         compose.onNodeWithText("Turn off budget USD").assertDoesNotExist()
     }

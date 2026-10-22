@@ -74,6 +74,7 @@ private const val MINUS = "−"
  * @param onSave gets the goal to save: the draft without any contribution whose row is still leaving, so a Save during
  *   that exit never sends what the user just removed.
  * @param onDelete null for a new goal; asks first, naming [deleteName].
+ * @param spent what the fund has paid for (spentShown), or null to show no line (spec §4.5, ruling 18).
  */
 @Composable
 internal fun GoalSheet(
@@ -89,6 +90,7 @@ internal fun GoalSheet(
     onDelete: (() -> Unit)?,
     deleteName: String,
     onDismiss: () -> Unit,
+    spent: String? = null,
 ) {
     val locale = LocalConfiguration.current.locales[0]
     val dates = remember(locale) { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale) }
@@ -264,6 +266,15 @@ internal fun GoalSheet(
                             )
                         }
                     }
+                }
+                // What it paid for (spec §4.5), under either source: a linked fund reports it too (ruling 4).
+                AnimatedRow(spent, topGap = Spacing.md) {
+                    Text(
+                        stringResource(R.string.expenses_goal_spent, formatMoney(it, draft.currency, locale)),
+                        GoalEdge,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
             // No spacedBy here: each reason brings its own gap, so it opens and closes with it.
@@ -478,6 +489,7 @@ private fun GoalSheetPreview(darkTheme: Boolean, extra: ContributionDraft? = nul
             onDelete = {},
             deleteName = "Tết",
             onDismiss = {},
+            spent = "1500000",
         )
     }
 }

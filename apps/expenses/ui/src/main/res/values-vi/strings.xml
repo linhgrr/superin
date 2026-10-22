@@ -26,6 +26,7 @@
     <string name="expenses_goal_account">Hãy chọn một tài khoản tài sản cùng loại tiền với quỹ.</string>
     <string name="expenses_goal_linked">Quỹ này theo số dư một tài khoản. Hãy cập nhật tài khoản đó.</string>
     <string name="expenses_goal_currency">Không thể đổi loại tiền của quỹ.</string>
+    <string name="expenses_bad_fund">Hãy chọn một quỹ của bạn cùng loại tiền với khoản chi này.</string>
     <string name="expenses_category_food">Ăn uống</string>
     <string name="expenses_category_transport">Đi lại</string>
     <string name="expenses_category_shopping">Mua sắm</string>
@@ -263,4 +264,11 @@
     <string name="expenses_card_goal_created">Đã tạo quỹ</string>
     <string name="expenses_card_goal_added">Đã cập nhật quỹ</string>
     <string name="expenses_card_open_funds">Mở</string>
+    <!-- Chi từ quỹ (spec §4.5, plan 2). -->
+    <string name="expenses_fund_field">Từ quỹ</string>
+    <string name="expenses_fund_none">Không</string>
+    <string name="expenses_fund_deleted">Quỹ đã xoá</string>
+    <string name="expenses_from_fund">từ quỹ %1$s</string>
+    <string name="expenses_from_a_fund">từ quỹ</string>
+    <string name="expenses_goal_spent">Đã chi từ quỹ %1$s</string>
 </resources>

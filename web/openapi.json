@@ -6145,6 +6145,20 @@
        }
       ],
       "title": "Suggested"
+     },
+     "previous_spent": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "type": "string"
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Previous Spent"
      }
     },
     "type": "object",
@@ -6509,6 +6523,18 @@
       "type": "string",
       "format": "date",
       "title": "Spent On"
+     },
+     "fund": {
+      "anyOf": [
+       {
+        "type": "string",
+        "pattern": "^[0-9a-f]{24}$"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Fund"
      }
     },
     "type": "object",
@@ -6517,9 +6543,11 @@
      "currency",
      "title",
      "category",
-     "spent_on"
+     "spent_on",
+     "fund"
     ],
-    "title": "ExpenseIn"
+    "title": "ExpenseIn",
+    "description": "POST /expenses, and the restore body. The server model defaults `fund` (spec §1.2) so an older build's POST and\nrestore, which carry none, still validate; the published schema makes it required, so new clients always send it\n(null included)."
    },
    "ExpenseMonth": {
     "properties": {
@@ -6561,6 +6589,20 @@
       },
       "type": "array",
       "title": "Budgets"
+     },
+     "funds": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/FundOption"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Funds"
      }
     },
     "type": "object",
@@ -6605,6 +6647,28 @@
       "type": "string",
       "format": "date-time",
       "title": "Created At"
+     },
+     "fund": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Fund"
+     },
+     "fund_name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Fund Name"
      }
     },
     "type": "object",
@@ -6680,10 +6744,61 @@
        }
       ],
       "title": "Spent On"
+     },
+     "fund": {
+      "anyOf": [
+       {
+        "type": "string",
+        "pattern": "^[0-9a-f]{24}$"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Fund"
      }
     },
     "type": "object",
+    "required": [
+     "fund"
+    ],
     "title": "ExpenseUpdate"
+   },
+   "FundOption": {
+    "properties": {
+     "id": {
+      "type": "string",
+      "title": "Id"
+     },
+     "name": {
+      "type": "string",
+      "title": "Name"
+     },
+     "emoji": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Emoji"
+     },
+     "currency": {
+      "type": "string",
+      "title": "Currency"
+     }
+    },
+    "type": "object",
+    "required": [
+     "id",
+     "name",
+     "emoji",
+     "currency"
+    ],
+    "title": "FundOption",
+    "description": "A goal an expense may be paid from (spec §4.5): one of the expense editor's fund chips. Response only."
    },
    "GoalDeleted": {
     "properties": {
@@ -6889,6 +7004,10 @@
        }
       ],
       "title": "Overdue Months"
+     },
+     "spent": {
+      "type": "string",
+      "title": "Spent"
      }
     },
     "type": "object",
@@ -6906,7 +7025,8 @@
      "ratio",
      "reached",
      "pace",
-     "overdue_months"
+     "overdue_months",
+     "spent"
     ],
     "title": "GoalOut",
     "description": "Also inside GoalDeleted, a request body: no defaulted field. Everything from `account_name` on but\n`contributions` is derived; a restore recomputes it."

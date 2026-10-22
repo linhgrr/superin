@@ -182,7 +182,7 @@ class ExpensesChatCardTest {
             calls,
         )
         assertEquals(
-            """{"amount":"20","currency":"USD","title":"Lunch","category":"food","spent_on":"2026-10-05"}""",
+            """{"amount":"20","currency":"USD","title":"Lunch","category":"food","spent_on":"2026-10-05","fund":null}""",
             posted,
         )
     }

@@ -20,7 +20,7 @@ import { EmojiField } from "./CategoriesSheet";
 import type { AccountOut } from "./expensesApi";
 import { CurrencySelect } from "./ExpenseEditorSheet";
 import {
-  currencyOptions, GOAL_GLYPH, goalDraftOverdrawn, goalDraftValid, goalDraftWithCurrency, goalDraftWithLinked, goalDraftWithTet, groupAmount,
+  currencyOptions, formatMoney, GOAL_GLYPH, goalDraftOverdrawn, goalDraftValid, goalDraftWithCurrency, goalDraftWithLinked, goalDraftWithTet, groupAmount,
   linkableAccounts, TET_GLYPH, withContribution, withContributionAdded, withoutContribution, type ContributionDraft, type GoalDraft,
 } from "./expensesLogic";
 import { ClearDue } from "./LoanSheet";
@@ -47,9 +47,10 @@ type Source = "manual" | "account";
  * @param today the latest day a contribution may be, what "＋ Add" and "− Take out" date, and what the Tết chip counts from.
  * @param error the Funds view's failure, drawn here because the scrim hides the snackbar.
  * @param onDelete null for a new goal; asks first, naming `deleteName`.
+ * @param spent what the fund has paid for (spentShown), or null to show no line (spec §4.5, ruling 18).
  */
 export function GoalSheet({
-  open, editing, draft, dirty, accounts, currencies, today, error, onDraft, onSave, onDelete, deleteName, onDismiss,
+  open, editing, draft, dirty, accounts, currencies, today, error, onDraft, onSave, onDelete, deleteName, spent, onDismiss,
 }: {
   open: boolean;
   editing: boolean;
@@ -63,6 +64,7 @@ export function GoalSheet({
   onSave(): void;
   onDelete: (() => void) | null;
   deleteName: string;
+  spent: string | null;
   onDismiss(): void;
 }) {
   const translator = useT();
@@ -195,6 +197,14 @@ export function GoalSheet({
                 </GlideHeight>
               </InsetGroup>
             </div>
+          </AnimatedRow>
+          {/* What it paid for (spec §4.5), under either source: a linked fund reports it too (ruling 4). */}
+          <AnimatedRow shown={spent !== null} className="px-4 pt-3">
+            {spent !== null && (
+              <span className="text-body-medium text-label2">
+                {t("expenses_goal_spent", formatMoney(spent, draft.currency, locale))}
+              </span>
+            )}
           </AnimatedRow>
         </div>
         {/* No gap here: each reason brings its own, so it opens and closes with it. */}

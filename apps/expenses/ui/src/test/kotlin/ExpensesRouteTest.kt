@@ -73,6 +73,7 @@ class ExpensesRouteTest {
         compose.waitForIdle()
         dispatcher.scheduler.advanceUntilIdle()
 
-        assertEquals(listOf<String?>("2026-09", "2026-10"), months)
+        // The recreated Spending view asks for a quiet reload of the month the user is on (plan 2), the second 2026-10.
+        assertEquals(listOf<String?>("2026-09", "2026-10", "2026-10"), months)
     }
 }

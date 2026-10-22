@@ -12,7 +12,7 @@ const GOALS = "/v1/apps/expenses/goals";
 const GOAL: GoalOut = {
   id: TET_ID, name: "Tết", emoji: "🧧", currency: "VND", target: "10000000", due: "2027-02-06", account_id: null,
   account_name: null, contributions: [{ amount: "1000000", date: "2026-10-03", note: null }], progress: "1000000",
-  ratio: "0.1000", reached: false, pace: { per_month: "1800000", months_left: 5 }, overdue_months: null,
+  ratio: "0.1000", reached: false, pace: { per_month: "1800000", months_left: 5 }, overdue_months: null, spent: "0",
 };
 // What GET /goals answers.
 const PAGE: GoalsOut = { goals: [GOAL], accounts: [] };

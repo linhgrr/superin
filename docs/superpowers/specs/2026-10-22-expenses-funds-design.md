@@ -66,9 +66,13 @@ The Phase 1, wave-2 and Phase 2 conventions all apply unchanged:
 ### 1.2 `Expense.fund` (plan 2)
 - `fund: str | None` names a goal id. On a write it must be one of this user's goals, in the expense's currency; anything else returns 422 `expenses_bad_fund`.
   - A linked goal may be a fund too. The expense leaves the budget, and the goal's progress stays the account's balance, because balances are manual.
+  - **(plan 2)** A fund is checked only when it changes: on a POST that names one, on a PATCH that names a different one, and on a PATCH that changes the currency of an expense that keeps one. A fund the expense already had is never checked again, so a deleted goal's expenses stay editable. A currency change that keeps a deleted or foreign fund returns 422; the clients drop the fund when the currency changes.
+  - **(plan 2)** Restore takes exactly what DELETE returned and does not check `fund`, so a deleted goal's expense comes back still excluded. `expenses.update` (chat) has no `fund`; a currency change on a fund expense through it answers `bad_fund`.
 - **Deleting the goal** leaves its expenses' `fund` in place. They stay out of the budget, and their label falls back to "từ quỹ" ("from a fund") with no name. February's budget history never changes.
 - **Old clients.** Expenses are edited by PATCH with `ExpenseUpdate`, where `None` means "leave it alone".
+  - **(plan 2)** The "PUT" that omits `fund` is this PATCH: expenses are edited by PATCH with `ExpenseUpdate`, never PUT.
   - `ExpenseUpdate.fund` is `str | None = None`.
+  - **(plan 2)** `fund` is required in the published schema of `ExpenseIn` and `ExpenseUpdate` and defaulted in the model (`json_schema_extra`). Generated clients must always send it, `null` included, because kotlinx leaves a defaulted `null` out of a body and could never clear a fund. An old build, which never sends `fund`, still passes.
   - `update_expense` writes `fund` whenever the field is in `body.model_fields_set`, `null` included. It is the only field whose explicit `null` is applied. An omitted `fund` is kept, so a Play build that predates plan 2 cannot wipe it on an edit.
   - `ExpenseIn.fund` is `str | None = None`. The model is request-only, so the default is allowed. An old build's `POST /expenses` and `/restore` still pass, and a restore from an old build comes back without a fund.
 
@@ -77,6 +81,8 @@ The Phase 1, wave-2 and Phase 2 conventions all apply unchanged:
 - **progress:**
   - **linked**, with the account resolved: the account's `balance`;
   - **unlinked**: Σ contributions, minus Σ the amounts of expenses whose `fund` is this goal (plan 2). It may be negative after plan 2.
+  - **(plan 2)** A linked goal that pays for expenses keeps its account's balance as progress: balances are manual, so subtracting the spending again would count it twice.
+- **(plan 2) `spent`** = Σ the amounts of the goal's fund expenses in the goal's own currency, over all dates. A negative progress clamps the ratio to 0, and a dated goal's pace grows. The overdraw check (§1.1) stays on Σ contributions only, and `goal_add`'s `goal_overdrawn` still reports Σ contributions as `progress`.
 - **reached** = progress ≥ target.
 - **ratio** = clamp(progress ÷ target, 0, 1). It drives the bar. The amount shows unclamped.
 - **pace** applies to a dated, unreached goal whose `due` ≥ today:
@@ -104,8 +110,10 @@ The Phase 1, wave-2 and Phase 2 conventions all apply unchanged:
     progress, ratio, reached,
     pace: {per_month, months_left} | null,
     overdue_months: int | null,
+    spent,                                                # (plan 2) required and declared last (§4.5)
   }
   ```
+  **(plan 2)** `GoalOut.spent` is required, not defaulted, because `GoalOut` is inside `GoalDeleted`, the restore body; a restore ignores it, as it is derived.
   `ratio` is a decimal string with 4 places, which the clients only draw.
 - **`POST /goals`** takes `GoalIn {name, emoji, currency, target, due, account_id, contributions}` and returns 201 `GoalOut`. Every field is required, as with `LoanIn`.
 - **`PUT /goals/{id}`** takes a whole `GoalIn`.
@@ -120,6 +128,8 @@ The Phase 1, wave-2 and Phase 2 conventions all apply unchanged:
 - **(plan 1)** A write's `GoalOut` (POST, PUT, `/add`, DELETE, restore) carries no `?today=`, so it dates its pace by the server's UTC day. The clients reload `GET /goals?today=` after every write and never read a write's figures.
 - An unknown id, or another user's, returns 404 `expenses_not_found`.
 - **Plan 2:** `ExpenseIn` and `ExpenseOut` gain `fund`, and `ExpenseOut` also gains `fund_name: str | null`. The month view's per-currency budget figures exclude fund expenses (§4.5).
+  - **(plan 2)** `ExpenseMonth.funds: [FundOption{id, name, emoji, currency}]` lists every goal, oldest first, reached ones included, for the editor's chips. It is `list | None = None`, as `ExpenseOut.fund` and `fund_name` are `str | None = None`, all response-only, so a client meeting an older server reads none.
+  - **(plan 2)** `CurrencyBudget.previous_spent: dict[str, Money] | None = None` is last month's budgeted spending per category, only categories above 0. It is response-only and this server always sends it. Tool answers do not carry it.
 
 ## 4. Screens (Android + web)
 
@@ -185,6 +195,12 @@ The switch becomes three segments: **"Chi tiêu | Tài sản | Quỹ"** / **"Spe
   - the trigger's 80%, 100% and pace pushes.
 
   The month's **total spent** and the category list still include them.
+- **(plan 2) What the budget leaves out.** Budget figures are `CurrencyBudget`'s `total_spent`, `remaining`, the rows' `spent` and `projected`, `daily_left`, `pace`, `suggested` and `previous_spent`; all of them, and the budget trigger, count a fund expense as 0. `suggested` is included so a Tết month never suggests a Tết-sized budget for March. `ExpenseMonth.totals` and `previous_totals` keep fund expenses, and so do the weekly recap's week sums (its nearest category and per-day figure are the budget's and leave them out).
+- **(plan 2) The budget editor's per-row hint is a budget figure.** It reads `previous_spent`, not `previous_totals`, so a Tết month does not show "Spent ₫1,700,000 in February" over a field prefilled with the budgeted 200,000. Both clients' `BudgetEditor` drop their `previous` parameter.
+- **(plan 2) The fund row is a chip row.** Label "Từ quỹ", then a "Không" chip, then one chip per fund in the expense's currency (emoji, else 🎯, and name), as the category chips are. It shows while the user has a fund in that currency or the expense names one, and animates open and closed. A fund whose goal is gone shows as a selected "Quỹ đã xoá" ("Deleted fund") chip until another is picked. Changing the currency keeps the fund only if the new currency's funds include it. The web editor's chip copies that are leaving are inert.
+- **(plan 2) Spending reloads quietly each time it shows again**, on recreation too, as Funds does: a fund made, renamed or deleted there reaches the chips and the rows' marks. It does nothing before the first load or while a load is in flight.
+- **(plan 2) The row's mark** is a third line under the category, body-small, in the tint, and it opens and closes when a reload adds or drops it.
+- **(plan 2) The sheet's spent line shows only when `spent` > 0**, in either source, and opens and closes with the sheet's rows.
 - **The goal's sheet:** plan 2 adds `GoalOut.spent: Money`, the sum of the goal's fund expenses. The sheet shows it as one line under the contributions: "Đã chi từ quỹ 1.500.000 ₫" ("Spent from this fund ₫1,500,000"). There is no per-expense list.
 
 ### 4.6 Motion (owner rule)
@@ -218,6 +234,9 @@ Tool descriptions are ASCII, as before.
 - **Plan 2:** `expenses.log` gains `fund?`, matched like `goal`.
   - It covers "mua đồ Tết 1tr5 từ quỹ Tết" ("bought ₫1.5M of Tết things from the Tết fund").
   - An unknown fund returns `unknown_fund` and the expense is not logged. The model asks first.
+  - **(plan 2)** `fund` is matched as `goal_add` matches a goal (`find_goals`), among the user's funds in the expense's currency. Several matches return `ambiguous_fund` with their ids, and nothing is logged. `_NOT_A_FUND` now says money spent from a fund is an expense with `fund`, and `goal_add`'s description says spending is not taking money out. `expenses.update` has no `fund`.
+  - **(plan 2)** Expense rows (`log`, `list`, `update`) gain `fund` and `fund_name`. `_goal_row` is unchanged and stays compact, so it gains no `spent`.
+- **(plan 2) The expense card** is unchanged in its 10 params and both clients' parse. A fund expense's card sends `monthLimit: ""`, so it has no limit line, and its `monthTotal` is the category's whole month. Any other expense reads the budget's figure (fund expenses left out) only against an active limit; with no active budget it reads the category's whole month, as the list shows it, with no limit line.
 
 ### 5.2 Card
 The **goal card** has the events `goal_created` and `goal_added`, and exactly 8 params:
@@ -239,6 +258,7 @@ Following the owner's frugal-eval rule, run `--runs 1` and use `--only` for the 
 - **Plan 2** adds:
   - "mua do Tet 1tr5 tu quy Tet" ("bought 1.5M of Tết things from the Tết fund") → `log(fund=…)`;
   - a control, "mua do Tet 1tr5" with no fund named → `log` without `fund`.
+  - **(plan 2)** The two cases are `vi-fund/chi-tu-quy` and `vi-fund/chi-control`. `vi-fund/de-danh` and `vi-fund/rut` rerun too, because plan 2 edits the descriptions they route on. All at `--runs 1`.
 
 ## 6. Release
 - **Privacy page** (`server/legal/privacy.html`, EN + VI, under "Data we collect"): the Expenses line adds "the savings funds you set up and the money you record into them". In VI: "các quỹ tiết kiệm bạn lập và số tiền bạn ghi vào đó". Bump the effective date.
@@ -267,7 +287,7 @@ Following the owner's frugal-eval rule, run `--runs 1` and use `--only` for the 
 - **Plan 2:**
   - budget spent excludes fund expenses while the month total keeps them;
   - the triggers' warnings ignore fund expenses;
-  - a PUT that omits `fund` keeps it, and an explicit `null` clears it;
+  - a PATCH that omits `fund` keeps it, and an explicit `null` clears it (plan 2: the "PUT" of the first draft is the PATCH, §1.2);
   - goal progress subtracts fund expenses;
   - a deleted goal's expenses stay excluded.
 - **Clients:**

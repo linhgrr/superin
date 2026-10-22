@@ -3,7 +3,7 @@ from typing import Annotated
 
 from beanie import DecimalAnnotation, Document
 from beanie.odm.utils.encoder import Encoder
-from pydantic import AfterValidator, BaseModel, Field, StringConstraints, WithJsonSchema
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, WithJsonSchema
 from pymongo import IndexModel
 
 from server.sdk import UtcMillis, utc_now
@@ -108,6 +108,10 @@ class Expense(Document):
     # encoder converts query values the same way, so range queries compare like with like.
     spent_on: date
     created_at: UtcMillis = Field(default_factory=utc_now)
+    # The goal it was paid from (spec §1.2), or None. Kept when that goal is deleted: the expense stays out of the
+    # budget either way, so a past month's budget never changes. A row from before plan 2 has no such key, which every
+    # query reads as None.
+    fund: str | None = None
 
     class Settings:
         name = "expenses.expenses"
@@ -305,23 +309,46 @@ class CurrencyBudget(BaseModel):
     daily_left: Money | None = None
     pace: BudgetPace | None = None
     suggested: dict[str, Money] | None = None
+    # Last month's budgeted spending per category, fund expenses left out (plan 2, ruling 6): the budget editor's
+    # "Spent … in September" hint under each row, the same figure `suggested` ceils. Only categories above 0. Response
+    # only, so it may default; this server always sends it.
+    previous_spent: dict[str, Money] | None = None
+
+
+def _fund_always_sent(schema: dict) -> None:
+    """Ruling 1 (spec §1.2): the published schema lists `fund` as required, so both generated clients always send it,
+    a null included, and an explicit null can clear it. kotlinx leaves a defaulted null out of a body. The model
+    itself defaults it, so a build from before plan 2, which never sends it, still passes."""
+    schema["required"] = [*schema.get("required", []), "fund"]
 
 
 class ExpenseIn(BaseModel):
+    """POST /expenses, and the restore body. The server model defaults `fund` (spec §1.2) so an older build's POST and
+    restore, which carry none, still validate; the published schema makes it required, so new clients always send it
+    (null included)."""
+
+    model_config = ConfigDict(json_schema_extra=_fund_always_sent)
+
     amount: Amount
     currency: Currency
     title: ExpenseTitle
     category: CategoryKey
     spent_on: date
+    fund: ObjectIdStr | None = None
 
 
 class ExpenseUpdate(BaseModel):
-    # None means "leave it alone"; every stored field is non-null, so there is nothing to clear.
+    # None means "leave it alone"; every stored field is non-null, so there is nothing to clear. `fund` is the one
+    # exception (spec §1.2): an explicit null clears it and an omitted one is kept (api.update_expense reads
+    # model_fields_set), so a build from before plan 2 cannot wipe it on an edit.
+    model_config = ConfigDict(json_schema_extra=_fund_always_sent)
+
     amount: Amount | None = None
     currency: Currency | None = None
     title: ExpenseTitle | None = None
     category: CategoryKey | None = None
     spent_on: date | None = None
+    fund: ObjectIdStr | None = None
 
 
 class ExpenseOut(BaseModel):
@@ -332,6 +359,10 @@ class ExpenseOut(BaseModel):
     category: str
     spent_on: date
     created_at: UtcMillis
+    # Response only, so they may default: a client meeting an older server reads none. `fund_name` is None once the
+    # goal is deleted, and the clients then say "from a fund" (spec §4.5).
+    fund: str | None = None
+    fund_name: str | None = None
 
 
 class CategoryTotal(BaseModel):
@@ -345,6 +376,15 @@ class CurrencyTotal(BaseModel):
     by_category: list[CategoryTotal]
 
 
+class FundOption(BaseModel):
+    """A goal an expense may be paid from (spec §4.5): one of the expense editor's fund chips. Response only."""
+
+    id: str
+    name: str
+    emoji: str | None
+    currency: str
+
+
 class ExpenseMonth(BaseModel):
     items: list[ExpenseOut]
     totals: list[CurrencyTotal]
@@ -352,6 +392,9 @@ class ExpenseMonth(BaseModel):
     categories: list[CategoryOut]
     custom_categories: bool
     budgets: list[CurrencyBudget]
+    # Every goal of the user's, oldest first, reached ones too (spec §4.5, ruling 8). This server always lists them;
+    # None is only an older server's, which a client reads as none.
+    funds: list[FundOption] | None = None
 
 
 class AccountIn(BaseModel):
@@ -517,6 +560,9 @@ class GoalOut(BaseModel):
     reached: bool
     pace: GoalPace | None
     overdue_months: int | None
+    # Σ the amounts of the expenses paid from it, in its own currency (spec §4.5, ruling 5): derived, so a restore
+    # recomputes it. Required: GoalOut is inside GoalDeleted, a request body.
+    spent: Money
 
 
 class GoalDeleted(BaseModel):
@@ -565,7 +611,8 @@ class GoalsOut(BaseModel):
     accounts: list[AccountOut]
 
 
-def to_out(expense: Expense) -> ExpenseOut:
+def to_out(expense: Expense, fund_names: dict[str, str]) -> ExpenseOut:
+    """`fund_names` is goals.fund_names': every goal's name by id. A fund whose goal is gone has no name."""
     return ExpenseOut(
         id=str(expense.id),
         amount=expense.amount,
@@ -574,6 +621,8 @@ def to_out(expense: Expense) -> ExpenseOut:
         category=expense.category,
         spent_on=expense.spent_on,
         created_at=expense.created_at,
+        fund=expense.fund,
+        fund_name=None if expense.fund is None else fund_names.get(expense.fund),
     )
 
 

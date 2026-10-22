@@ -18,7 +18,9 @@ export function FadeSwap({ presentProps, className, children, ref }: {
 }) {
   const present = useIsPresent();
   return (
-    <motion.div ref={ref} {...fadeMotion} {...(present ? presentProps : { "aria-hidden": true })} className={className}>
+    <motion.div ref={ref} {...fadeMotion} {...(present ? presentProps : { "aria-hidden": true, inert: true })}
+      className={present ? className : `pointer-events-none ${className ?? ""}`}
+    >
       {children}
     </motion.div>
   );

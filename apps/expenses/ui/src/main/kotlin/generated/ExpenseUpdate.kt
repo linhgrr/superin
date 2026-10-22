@@ -24,6 +24,7 @@ import kotlinx.serialization.Contextual
 /**
  * 
  *
+ * @param fund 
  * @param amount 
  * @param currency 
  * @param title 
@@ -33,6 +34,9 @@ import kotlinx.serialization.Contextual
 @Serializable
 
 data class ExpenseUpdate (
+
+    @SerialName(value = "fund")
+    val fund: kotlin.String?,
 
     @SerialName(value = "amount")
     val amount: kotlin.String? = null,

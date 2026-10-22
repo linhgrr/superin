@@ -1304,7 +1304,12 @@ async def test_the_fund_tools_own_the_saving_sentences(expenses_client):
     goals = t.expenses_goals.__tool__.description
     assert '"tiet kiem duoc bao nhieu roi"' in goals
     log = t.expenses_log.__tool__.description
-    assert "Money put into or taken out of a fund is not an expense; use expenses.goal_add." in log
+    assert "Money put into a fund or taken back out of it is not an expense; use expenses.goal_add." in log
+    assert "Money spent from a fund is an expense: log it with fund." in log
+    assert '"mua do Tet 1tr5 tu quy Tet"' in log and "unknown_fund" in log and "ambiguous_fund" in log
+    assert "Spending money from a fund is not taking it out" in add
+    log_schema = t.expenses_log.__tool__.params_schema
+    assert "fund" in log_schema["properties"] and "fund" not in log_schema["required"]
     for text in (create, add, goals, log):
         assert text.isascii()
     assert set(t.expenses_goal_create.__tool__.params_schema["required"]) == {"name", "target"}
@@ -1312,3 +1317,67 @@ async def test_the_fund_tools_own_the_saving_sentences(expenses_client):
     assert set(schema["required"]) == {"goal", "amount"}
     assert schema["properties"]["amount"]["type"] == "string"
     assert t.expenses_goals.__tool__.read_only and not t.expenses_goal_add.__tool__.read_only
+
+
+async def test_log_pays_from_a_fund_by_name_and_its_card_reads_the_category_without_a_limit(
+    expenses_client, expenses_user, monkeypatch
+):
+    t = tools()
+    fixed_today(monkeypatch)
+    c = ctx(expenses_user)
+    tet = await _fund(c, "Tết")
+    day = date(2026, 10, 5)
+
+    def shown(out: dict) -> tuple[str, str]:
+        params = out["display"]["params"]
+        return params["monthTotal"], params["monthLimit"]
+
+    out = await t.expenses_log(c, Decimal("1500000"), "Đồ Tết", "shopping", "VND", "VND", day, fund="quỹ tết")
+    assert (out["fund"], out["fund_name"]) == (tet["id"], "Tết")
+    # Outside the budget: no limit line, and the category's whole month (ruling 7).
+    assert shown(out) == ("1500000", "")
+    # No budget yet: the category's whole month, the fund's included, as the list shows it, and no limit line.
+    plain = await t.expenses_log(c, Decimal("200000"), "Áo", "shopping", "VND", "VND", day)
+    assert shown(plain) == ("1700000", "")
+    assert (plain["fund"], plain["fund_name"]) == (None, None)
+    # With a limit to read it against, the budget's figure, the fund's left out.
+    await budgets_module().write_limits(c, "VND", "2026-10", {"shopping": Decimal("1000000")})
+    other = await t.expenses_log(c, Decimal("100000"), "Tất", "shopping", "VND", "VND", day)
+    assert shown(other) == ("300000", "1000000")
+    # The fund paid for it: nothing was put in, so its progress is below 0 (spec §2).
+    assert (await t.expenses_goals(c))["goals"][0]["progress"] == "-1500000"
+
+
+async def test_log_with_an_unknown_or_ambiguous_fund_logs_nothing_and_lists_the_funds(
+    expenses_client, expenses_user, monkeypatch
+):
+    t = tools()
+    fixed_today(monkeypatch)
+    c = ctx(expenses_user)
+    first = await _fund(c, "Tết")
+    second = await _fund(c, "Tết", target="5000000")
+    trip = await t.expenses_goal_create(c, "Trip", Decimal("500"), currency="USD", currency_evidence="USD")
+    day = date(2026, 10, 5)
+    unknown = await t.expenses_log(c, Decimal("1"), "x", "shopping", "VND", "VND", day, fund="Laptop")
+    # Only the funds in the expense's currency are offered: Trip is USD.
+    assert unknown["error"] == "unknown_fund"
+    assert [f["id"] for f in unknown["funds"]] == [first["id"], second["id"]]
+    two = await t.expenses_log(c, Decimal("1"), "x", "shopping", "VND", "VND", day, fund="Tết")
+    assert two["error"] == "ambiguous_fund" and {f["id"] for f in two["funds"]} == {first["id"], second["id"]}
+    usd = await t.expenses_log(c, Decimal("1"), "x", "shopping", "VND", "VND", day, fund=trip["id"])
+    assert usd["error"] == "unknown_fund"
+    assert await t.expenses_list(c, month="2026-10") == []
+    by_id = await t.expenses_log(c, Decimal("1"), "x", "shopping", "VND", "VND", day, fund=second["id"])
+    assert by_id["fund"] == second["id"]
+
+
+async def test_update_refuses_a_currency_the_expenses_fund_is_not_in(expenses_client, expenses_user, monkeypatch):
+    t = tools()
+    fixed_today(monkeypatch)
+    c = ctx(expenses_user)
+    await _fund(c, "Tết")
+    out = await t.expenses_log(c, Decimal("1500000"), "Đồ Tết", "shopping", "VND", "VND", date(2026, 10, 5), fund="Tết")
+    assert await t.expenses_update(c, out["id"], currency="USD") == {"error": "bad_fund"}
+    # The rest of an edit leaves the fund alone.
+    edited = await t.expenses_update(c, out["id"], title="Bánh chưng")
+    assert (edited["title"], edited["currency"], edited["fund"]) == ("Bánh chưng", "VND", out["fund"])

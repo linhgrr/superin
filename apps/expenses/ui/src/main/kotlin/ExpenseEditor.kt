@@ -1,5 +1,12 @@
 package com.superin.apps.expenses
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -19,17 +26,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.IntSize
 import com.superin.apps.expenses.generated.CategoryIn
 import com.superin.apps.expenses.generated.CategoryOut
 import com.superin.apps.expenses.generated.ExpenseIn
 import com.superin.apps.expenses.generated.ExpenseOut
 import com.superin.apps.expenses.generated.ExpenseUpdate
+import com.superin.apps.expenses.generated.FundOption
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.ui.CapsuleChip
 import com.superin.platform.sdk.ui.InsetGroup
@@ -38,10 +48,12 @@ import com.superin.platform.sdk.ui.SuperinEditorSheet
 import com.superin.platform.sdk.ui.SuperinInlineError
 import com.superin.platform.sdk.ui.insetFieldColors
 import com.superin.platform.sdk.ui.theme.AnimatedRow
+import com.superin.platform.sdk.ui.theme.Motion
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import com.superin.platform.sdk.ui.theme.animatedEnabled
+import com.superin.platform.sdk.ui.theme.semanticsOnlyWhen
 import java.io.Serializable
 import java.math.BigDecimal
 import java.time.Instant
@@ -66,6 +78,8 @@ internal data class ExpenseDraft(
     val title: String,
     val category: String,
     val day: LocalDate,
+    // The goal that pays for it (spec §1.2), or null.
+    val fund: String? = null,
 ) : Serializable {
     private val parsed: BigDecimal? get() = amount.trim().replace(',', '.').toBigDecimalOrNull()
 
@@ -77,9 +91,13 @@ internal data class ExpenseDraft(
 
     fun toInputOrNull(): ExpenseIn? = if (isValid) toInput() else null
 
-    /** Every field, so an edit is one PATCH; the server only sets what it is given. */
+    /**
+     * Every field, so an edit is one PATCH; the server only sets what it is given. `fund` goes too, null included:
+     * a null is what clears it (spec §1.2, ruling 1).
+     */
     fun toUpdate(): ExpenseUpdate = toInput().let {
         ExpenseUpdate(
+            fund = fund,
             amount = it.amount,
             currency = it.currency,
             title = it.title,
@@ -94,7 +112,18 @@ internal data class ExpenseDraft(
         title = title.trim(),
         category = category,
         spentOn = day.toString(),
+        fund = fund,
     )
+
+    /**
+     * Another currency (spec §1.2, ruling 9): a fund in another currency cannot pay for the expense, so it goes, and
+     * so does one deleted since. The same currency again changes nothing.
+     */
+    fun withCurrency(code: String, funds: List<FundOption>): ExpenseDraft = if (code == currency) {
+        this
+    } else {
+        copy(currency = code, fund = fund?.takeIf { id -> fundsIn(funds, code).any { it.id == id } })
+    }
 
     companion object {
         private val CURRENCY = Regex("^[A-Z]{3}$")
@@ -102,7 +131,7 @@ internal data class ExpenseDraft(
         /**
          * [e] as the editor opens it. A category missing from [categories] was deleted while the month
          * was loaded: the server has moved the expense to Other, so the draft says so too, a chip is
-         * selected, and Save does not send a dead key.
+         * selected, and Save does not send a dead key. Its fund is kept as it is, a deleted one included.
          */
         fun of(e: ExpenseOut, categories: List<CategoryOut>) = ExpenseDraft(
             e.amount,
@@ -111,9 +140,14 @@ internal data class ExpenseDraft(
             // An empty list is no evidence: nothing loaded says the key is gone.
             e.category.takeIf { key -> categories.isEmpty() || categories.any { it.key == key } } ?: OTHER_KEY,
             LocalDate.parse(e.spentOn),
+            e.fund,
         )
     }
 }
+
+/** The user's funds an expense in [currency] may be paid from (spec §4.5), reached ones included. */
+internal fun fundsIn(funds: List<FundOption>, currency: String): List<FundOption> =
+    funds.filter { it.currency == currency }
 
 /** [recent] = currencies of the loaded month, newest expense first. */
 internal fun defaultCurrency(recent: List<String>, locale: Locale): String =
@@ -146,6 +180,7 @@ internal fun newExpenseDay(viewed: YearMonth, today: LocalDate): LocalDate =
  *
  * @param currencies the month's currencies; the dropdown adds the locale's and the draft's own.
  * @param categories the user's categories, the chips in their order.
+ * @param funds every goal of the user's; the fund row offers those in the draft's currency (spec §4.5).
  * @param canAddCategory whether the chips end with "＋ Add" (the server's rollout switch).
  * @param onAddCategory creates one from the inline row; its callback gets the stored category,
  *   which the draft then selects.
@@ -162,6 +197,7 @@ internal fun ExpenseEditorSheet(
     dirty: Boolean,
     currencies: List<String>,
     categories: List<CategoryOut>,
+    funds: List<FundOption>,
     canAddCategory: Boolean,
     onAddCategory: (CategoryIn, (CategoryOut) -> Unit) -> Unit,
     today: LocalDate,
@@ -215,7 +251,7 @@ internal fun ExpenseEditorSheet(
                 CurrencyField(
                     selected = draft.currency,
                     options = currencyOptions(currencies, draft.currency, locale),
-                    onSelect = { onDraft(draft.copy(currency = it)) },
+                    onSelect = { onDraft(draft.withCurrency(it, funds)) },
                 )
                 InsetSeparator()
                 TextField(
@@ -296,6 +332,12 @@ internal fun ExpenseEditorSheet(
             // No spacedBy here: the row below brings its own gap, so the gap opens and closes
             // with it instead of hopping at either end of the animation.
             Column(Modifier.fillMaxWidth()) {
+                // From a fund (spec §4.5, ruling 9): while the user has one in this currency, or the expense names one.
+                // FundChips brings its own bottom gap, so the gap opens and closes with the row.
+                val offered = fundsIn(funds, draft.currency)
+                AnimatedRow(offered.takeIf { it.isNotEmpty() || draft.fund != null }) { shown ->
+                    FundChips(shown, draft.fund, onPick = { onDraft(draft.copy(fund = it)) })
+                }
                 InsetGroup {
                     Row(
                         Modifier
@@ -354,6 +396,75 @@ private fun ChipGlyph(look: CategoryLook) {
         Text(look.emoji, style = MaterialTheme.typography.labelLarge)
     } else {
         CategoryGlyph(look, Modifier.size(FilterChipDefaults.IconSize))
+    }
+}
+
+/**
+ * The editor's "From a fund" row (spec §4.5, ruling 9): None, then each fund in the expense's currency, as the category
+ * chips. A fund no longer offered (its goal deleted) stays as a selected "Deleted fund" chip until another chip is
+ * picked, then fades out.
+ */
+@Composable
+private fun FundChips(offered: List<FundOption>, selected: String?, onPick: (String?) -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().padding(bottom = Spacing.md),
+        verticalArrangement = Arrangement.spacedBy(Spacing.md),
+    ) {
+        Text(
+            stringResource(R.string.expenses_fund_field),
+            style = MaterialTheme.typography.labelLarge,
+            modifier = ScreenEdge,
+        )
+        // The chips swap with the currency, or when a reload adds or drops a fund: the old set fades out as the new one
+        // fades in, and the row's height follows.
+        AnimatedContent(
+            offered,
+            transitionSpec = {
+                fadeIn(Motion.fast()) togetherWith fadeOut(Motion.fast()) using
+                    SizeTransform { _, _ -> Motion.medium(IntSize.VisibilityThreshold) }
+            },
+            label = "fundChips",
+        ) { shown ->
+            FlowRow(
+                Modifier.semanticsOnlyWhen(shown == offered).then(ScreenEdge).fillMaxWidth().selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+                verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+            ) {
+                CapsuleChip(
+                    selected = selected == null,
+                    onClick = { if (shown == offered) onPick(null) },
+                    label = stringResource(R.string.expenses_fund_none),
+                    singleChoice = true,
+                )
+                shown.forEach { fund ->
+                    CapsuleChip(
+                        selected = selected == fund.id,
+                        onClick = { if (shown == offered) onPick(fund.id) },
+                        label = fund.name,
+                        singleChoice = true,
+                        // Decorative: the name is the chip's label.
+                        leadingIcon = {
+                            Text(
+                                fund.emoji ?: GOAL_GLYPH,
+                                Modifier.clearAndSetSemantics {},
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                        },
+                    )
+                }
+                // RowScope's AnimatedVisibility: it fades and narrows out, and the chips after it slide.
+                AnimatedVisibility(selected != null && shown.none { it.id == selected }) {
+                    CapsuleChip(
+                        // Its colour fades with the shrink once another chip is picked: never two selected.
+                        selected = selected != null && shown.none { it.id == selected },
+                        // Already the pick: tapping it changes nothing (the server never re-checks it, ruling 3).
+                        onClick = {},
+                        label = stringResource(R.string.expenses_fund_deleted),
+                        singleChoice = true,
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -448,7 +559,7 @@ private fun ExpenseEditorPreview(darkTheme: Boolean, error: UserMessage? = null)
     SuperinTheme(darkTheme = darkTheme) {
         ExpenseEditorSheet(
             editing = true,
-            draft = ExpenseDraft("14.50", "USD", "Lunch", "food", LocalDate.of(2026, 10, 5)),
+            draft = ExpenseDraft("14.50", "USD", "Lunch", "food", LocalDate.of(2026, 10, 5), fund = "g1"),
             onDraft = {},
             dirty = false,
             currencies = listOf("USD", "VND"),
@@ -457,6 +568,7 @@ private fun ExpenseEditorPreview(darkTheme: Boolean, error: UserMessage? = null)
                 CategoryOut("c1a2b3c4", "Coffee", "☕", false),
                 CategoryOut("other", null, null, true),
             ),
+            funds = listOf(FundOption("g1", "Trip", null, "USD"), FundOption("g2", "Tết", "🧧", "VND")),
             canAddCategory = true,
             onAddCategory = { _, _ -> },
             today = LocalDate.of(2026, 10, 5),

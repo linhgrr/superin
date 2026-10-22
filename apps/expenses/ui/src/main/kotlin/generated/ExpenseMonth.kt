@@ -30,6 +30,7 @@ import kotlinx.serialization.Contextual
  * @param categories 
  * @param customCategories 
  * @param budgets 
+ * @param funds 
  */
 @Serializable
 
@@ -51,7 +52,10 @@ data class ExpenseMonth (
     val customCategories: kotlin.Boolean,
 
     @SerialName(value = "budgets")
-    val budgets: kotlin.collections.List<CurrencyBudget>
+    val budgets: kotlin.collections.List<CurrencyBudget>,
+
+    @SerialName(value = "funds")
+    val funds: kotlin.collections.List<FundOption>? = null
 
 ) {
 

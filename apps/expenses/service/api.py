@@ -28,7 +28,21 @@ from .categories import (
     update_category,
     user_categories,
 )
-from .goals import add_to_goal, create_goal, delete_goal, edit_goal, find_goal, goal_out, goals_out, restore_goal
+from .goals import (
+    add_to_goal,
+    check_expense_fund,
+    create_goal,
+    delete_goal,
+    edit_goal,
+    find_goal,
+    fund_names,
+    fund_option,
+    goal_out,
+    goals_out,
+    names_of,
+    restore_goal,
+    user_goals,
+)
 from .ledger import assets_out, month_budgets, month_range, previous_month, totals
 from .loans import create_loan, delete_loan, edit_loan, find_loan, repay, restore_loan, to_loan_out
 from .models import (
@@ -122,13 +136,16 @@ async def read_month(month: MonthQuery, ctx: AppContext = Ctx, today: date | Non
         .to_list()
     )
     current, previous = await totals(ctx, month), await totals(ctx, previous_month(month))
+    goals = await user_goals(ctx)
+    names = names_of(goals)
     return ExpenseMonth(
-        items=[to_out(r) for r in rows],
+        items=[to_out(r, names) for r in rows],
         totals=current,
         previous_totals=previous,
         categories=[to_category_out(r) for r in await user_categories(ctx)],
         custom_categories=custom_categories_on(),
-        budgets=await month_budgets(ctx, month, today, current, previous),
+        budgets=await month_budgets(ctx, month, today),
+        funds=[fund_option(g) for g in goals],
     )
 
 
@@ -156,7 +173,8 @@ async def turn_off_budget(currency: CurrencyPath, month: MonthQuery, ctx: AppCon
 @router.post("/expenses", response_model=ExpenseOut, status_code=201)
 async def create_expense(body: ExpenseIn, ctx: AppContext = Ctx) -> ExpenseOut:
     await require_key(ctx, body.category)
-    return to_out(await ctx.repo(Expense).insert(**body.model_dump()))
+    await check_expense_fund(ctx, None, body.fund, body.currency)
+    return to_out(await ctx.repo(Expense).insert(**body.model_dump()), await fund_names(ctx))
 
 
 @router.patch("/expenses/{expense_id}", response_model=ExpenseOut)
@@ -164,11 +182,20 @@ async def update_expense(expense_id: str, body: ExpenseUpdate, ctx: AppContext =
     if body.category is not None:
         await require_key(ctx, body.category)
     fields = {k: v for k, v in body.model_dump(exclude_unset=True).items() if v is not None}
+    # `fund` is the one field an explicit null applies to (spec §1.2); an omitted one is kept, so a build from before
+    # plan 2 cannot clear it on an edit.
+    if "fund" in body.model_fields_set:
+        fields["fund"] = body.fund
     repo = ctx.repo(Expense)
+    if "fund" in fields or "currency" in fields:
+        before = await repo.get(expense_id)
+        if before is None:
+            raise AppError("expenses_not_found", status_code=404)
+        await check_expense_fund(ctx, before, fields.get("fund", before.fund), fields.get("currency", before.currency))
     expense = await repo.update(expense_id, to_mongo(fields)) if fields else await repo.get(expense_id)
     if expense is None:
         raise AppError("expenses_not_found", status_code=404)
-    return to_out(expense)
+    return to_out(expense, await fund_names(ctx))
 
 
 @router.delete("/expenses/{expense_id}", response_model=ExpenseOut)
@@ -177,7 +204,7 @@ async def delete_expense(expense_id: str, ctx: AppContext = Ctx) -> ExpenseOut:
     expense = await ctx.repo(Expense).delete(expense_id)
     if expense is None:
         raise AppError("expenses_not_found", status_code=404)
-    return to_out(expense)
+    return to_out(expense, await fund_names(ctx))
 
 
 @router.post("/expenses/{expense_id}/restore", response_model=ExpenseOut)
@@ -188,10 +215,11 @@ async def restore_expense(expense_id: ExpenseId, body: ExpenseIn, ctx: AppContex
     # The category may have been deleted since; its expenses live in Other now, and so does this one.
     if fields["category"] not in await category_keys(ctx):
         fields["category"] = OTHER
+    # `fund` comes back as DELETE answered it, unchecked (ruling 3): a deleted goal's expense stays out of the budget.
     expense = await ctx.repo(Expense).restore(expense_id, **fields)
     if expense is None:
         raise AppError("expenses_not_found", status_code=404)
-    return to_out(expense)
+    return to_out(expense, await fund_names(ctx))
 
 
 @router.get("/assets", response_model=AssetsOut)

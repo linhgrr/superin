@@ -38,6 +38,7 @@ import kotlinx.serialization.Contextual
  * @param reached 
  * @param pace 
  * @param overdueMonths 
+ * @param spent 
  */
 @Serializable
 
@@ -83,7 +84,10 @@ data class GoalOut (
     val pace: GoalPace?,
 
     @SerialName(value = "overdue_months")
-    val overdueMonths: kotlin.Int?
+    val overdueMonths: kotlin.Int?,
+
+    @SerialName(value = "spent")
+    val spent: kotlin.String
 
 ) {
 

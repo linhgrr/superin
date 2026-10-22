@@ -1,5 +1,5 @@
 "use client";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useT } from "@/platform/i18n";
 import { AnimatedRow } from "@/platform/ui/AnimatedRow";
@@ -7,15 +7,19 @@ import { CapsuleChip } from "@/platform/ui/CapsuleChip";
 import { DateRow } from "@/platform/ui/DateTimeRows";
 import { EditorSheet } from "@/platform/ui/EditorSheet";
 import { FadeSwap } from "@/platform/ui/FadeSwap";
+import { GlideHeight } from "@/platform/ui/GlideHeight";
 import { Icon } from "@/platform/ui/Icon";
 import { InsetGroup, Separator } from "@/platform/ui/InsetGroup";
 import { InsetTextField } from "@/platform/ui/InsetTextField";
-import { fadeMotion } from "@/platform/ui/motion";
+import { fadeMotion, fast } from "@/platform/ui/motion";
 import { InlineError } from "@/platform/ui/ScreenContent";
 import { resolve, type UserMessage } from "@/platform/userMessage";
 import { addCategoryLabel, CATEGORY_NAME_MAX, EmojiField } from "./CategoriesSheet";
-import type { CategoryIn, CategoryOut } from "./expensesApi";
-import { currencyOptions, defaultIcon, draftValid, groupAmount, lookOf, OTHER_KEY, type ExpenseDraft } from "./expensesLogic";
+import type { CategoryIn, CategoryOut, FundOption } from "./expensesApi";
+import {
+  currencyOptions, defaultIcon, draftValid, draftWithCurrency, fundsIn, GOAL_GLYPH, groupAmount, lookOf, OTHER_KEY,
+  type ExpenseDraft,
+} from "./expensesLogic";
 
 /** The server's title bound (apps/expenses/service/models.py): 1..120 characters. */
 const TITLE_MAX = 120;
@@ -27,6 +31,7 @@ const TITLE_MAX = 120;
  *
  * @param currencies the month's currencies; the select adds the locale's and the draft's own.
  * @param categories the user's categories, the chips in their order.
+ * @param funds every goal of the user's; the fund row offers those in the draft's currency (spec §4.5).
  * @param canAddCategory whether the chips end with "＋ Add" (the server's rollout switch).
  * @param onAddCategory creates one from the inline row; `onCreated` runs once it is stored. ExpensesRoute selects
  *   it on the draft as the draft is then, not as it was when Add was tapped.
@@ -36,7 +41,7 @@ const TITLE_MAX = 120;
  * @param onDelete null for a new expense, which has nothing stored to delete, and for one no longer in the month.
  */
 export function ExpenseEditorSheet({
-  open, editing, draft, dirty, currencies, categories, canAddCategory, onAddCategory, today, error, onDraft, onSave, onDelete,
+  open, editing, draft, dirty, currencies, categories, funds, canAddCategory, onAddCategory, today, error, onDraft, onSave, onDelete,
   onDismiss,
 }: {
   open: boolean;
@@ -45,6 +50,7 @@ export function ExpenseEditorSheet({
   dirty: boolean;
   currencies: readonly string[];
   categories: readonly CategoryOut[];
+  funds: readonly FundOption[];
   canAddCategory: boolean;
   onAddCategory(input: CategoryIn, onCreated: () => void): void;
   today: string;
@@ -60,6 +66,9 @@ export function ExpenseEditorSheet({
   const categoryId = useId();
   const title = useRef<HTMLInputElement>(null);
   const options = currencyOptions(currencies, draft.currency, locale);
+  // From a fund (ExpenseEditor.kt, ruling 9): while the user has one in this currency, or the expense names one.
+  const offered = fundsIn(funds, draft.currency);
+  const fund = draft.fund ?? null;
   // The inline "＋ Add" row: open or not, and what it holds. Sheets never stack (spec §1.5).
   const [adding, setAdding] = useState(false);
   const [newName, setNewName] = useState("");
@@ -105,7 +114,7 @@ export function ExpenseEditorSheet({
             label={t("expenses_field_currency")}
             value={draft.currency}
             options={options}
-            onChange={(currency) => onDraft({ ...draft, currency })}
+            onChange={(currency) => onDraft(draftWithCurrency(draft, currency, funds))}
           />
           <InsetTextField
             label={t("expenses_field_title")}
@@ -185,6 +194,10 @@ export function ExpenseEditorSheet({
         </div>
         {/* No gap here: the error row brings its own, so it opens and closes with the row. */}
         <div className="flex flex-col">
+          {/* Its own bottom gap, so the gap opens and closes with the row. */}
+          <AnimatedRow shown={offered.length > 0 || fund !== null} className="pb-3">
+            <FundChips funds={offered} selected={fund} onPick={(picked) => onDraft({ ...draft, fund: picked })} />
+          </AnimatedRow>
           <InsetGroup>
             {/* No future dates: an expense is money already spent. */}
             <DateRow label={t("expenses_field_date")} value={draft.day} max={today} onChange={(day) => onDraft({ ...draft, day })} />
@@ -248,5 +261,81 @@ export function CurrencySelect({ label, value, options, onChange }: {
         ))}
       </select>
     </div>
+  );
+}
+
+/**
+ * The editor's "From a fund" row (ExpenseEditor.kt FundChips, spec §4.5, ruling 9): None, then each fund in the
+ * expense's currency, as the category chips. The chips swap with the currency, or when a reload adds or drops a fund:
+ * the old set fades out as the new one fades in, the height gliding. A fund no longer offered (its goal deleted)
+ * stays as a selected "Deleted fund" chip until another chip is picked, then fades out.
+ */
+function FundChips({ funds, selected, onPick }: {
+  funds: readonly FundOption[];
+  selected: string | null;
+  onPick(fund: string | null): void;
+}) {
+  const { t } = useT();
+  const labelId = useId();
+  return (
+    <div className="flex flex-col gap-3">
+      <span id={labelId} className="px-4 text-label-large text-label">{t("expenses_fund_field")}</span>
+      <GlideHeight>
+        <AnimatePresence mode="popLayout" initial={false}>
+          {/* Keyed by what it offers: a set that changes is one leaving and another arriving. */}
+          <FadeSwap key={funds.map((f) => `${f.id}:${f.name}:${f.emoji ?? ""}`).join(",")}>
+            <div role="radiogroup" aria-labelledby={labelId} className="flex flex-wrap gap-1 px-4">
+              <CapsuleChip single selected={selected === null} onClick={() => onPick(null)} label={t("expenses_fund_none")} />
+              {funds.map((f) => (
+                <CapsuleChip
+                  key={f.id}
+                  single
+                  selected={selected === f.id}
+                  onClick={() => onPick(f.id)}
+                  label={f.name}
+                  // Decorative, as every chip's glyph: the name is the label.
+                  emoji={f.emoji ?? GOAL_GLYPH}
+                />
+              ))}
+              <DeletedFundChip gone={selected !== null && !funds.some((f) => f.id === selected)} />
+            </div>
+          </FadeSwap>
+        </AnimatePresence>
+      </GlideHeight>
+    </div>
+  );
+}
+
+/**
+ * A fund whose goal is gone, as a selected "Deleted fund" chip while the expense still names it. Already the pick:
+ * tapping it changes nothing (the server never re-checks it, ruling 3). Once another chip is picked it fades and
+ * narrows out, its colour following the selection, so two chips are never selected; then it leaves the tree. It is
+ * there from the first frame, so it never animates in (`initial={false}`).
+ */
+function DeletedFundChip({ gone }: { gone: boolean }) {
+  const { t } = useT();
+  const [kept, setKept] = useState(gone);
+  if (gone && !kept) setKept(true);
+  // Read live by the animation's end, which may land after another pick brought it back.
+  const goneNow = useRef(gone);
+  useEffect(() => {
+    goneNow.current = gone;
+  }, [gone]);
+  if (!kept) return null;
+  return (
+    <motion.span
+      initial={false}
+      animate={gone ? { opacity: 1, width: "auto" } : { opacity: 0, width: 0 }}
+      transition={fast}
+      onAnimationComplete={() => {
+        if (!goneNow.current) setKept(false);
+      }}
+      // Leaving: hidden from assistive tech and unfocusable meanwhile.
+      aria-hidden={gone ? undefined : true}
+      inert={!gone}
+      className="flex overflow-hidden"
+    >
+      <CapsuleChip single selected={gone} onClick={() => {}} label={t("expenses_fund_deleted")} />
+    </motion.span>
   );
 }

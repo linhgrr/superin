@@ -33,7 +33,7 @@ private val GOAL =
         """"account_id":null,"account_name":null,""" +
         """"contributions":[{"amount":"1000000","date":"2026-10-03","note":null}],""" +
         """"progress":"1000000","ratio":"0.1000","reached":false,""" +
-        """"pace":{"per_month":"1800000","months_left":5},"overdue_months":null}"""
+        """"pace":{"per_month":"1800000","months_left":5},"overdue_months":null,"spent":"0"}"""
 
 // What GET /goals answers.
 private val PAGE = """{"goals":[$GOAL],"accounts":[]}"""

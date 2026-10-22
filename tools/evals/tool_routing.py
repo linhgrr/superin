@@ -1,5 +1,5 @@
-"""LIVE eval: does a balance go to expenses.balance_set, a loan to expenses.lend or expenses.repay, and money into or
-out of a fund to expenses.goal_add, never to expenses.log?
+"""LIVE eval: does a balance go to expenses.balance_set, a loan to expenses.lend or expenses.repay, money into or out
+of a fund to expenses.goal_add, and money spent from a fund to expenses.log with its fund, never the other way round?
 
 Not a test and never run in CI: it calls the real configured model (`llm_model` and the key from `.env`) and costs
 real tokens. Spec §5.3: "VCB còn 12tr" ("VCB has 12M left") must set VCB's balance, not log a 12M expense, "cho Nam
@@ -85,6 +85,8 @@ class State:
     loans: list[Loan]
     # Every fund, the seeded ones first.
     funds: list[Fund]
+    # The fund each added expense was paid from, by the fund's name, in `added`'s order; None for no fund.
+    added_from: list[str | None]
 
     def untouched(self, *names: str) -> bool:
         """The named seeded accounts (all of them when none is named) still hold what they were seeded with."""
@@ -151,6 +153,16 @@ class State:
             and self.accounts == len(_SEED)
             and self.untouched()
             and not self.loans
+        )
+
+    def spent_from(self, amount: str, fund: str | None) -> bool:
+        """Exactly one VND expense of `amount`, paid from the seeded fund `fund` (None: from no fund); no fund, account
+        or loan was added or moved, and no money went into or out of a fund."""
+        return (
+            self.only_added(amount, "VND")
+            and self.added_from == [fund]
+            and len(self.funds) == len(_FUNDS)
+            and self._funds_as_seeded()
         )
 
     def new_fund(self, target: str) -> bool:
@@ -316,6 +328,22 @@ CASES = [
         ("expenses.log", "expenses.goal_add"),
         lambda s: s.new_fund("20000000"),
     ),
+    # Spending from a fund (plan 2): an expense with its fund, never money taken out of the fund. The control names
+    # no fund and must log none.
+    Case(
+        "vi-fund/chi-tu-quy",
+        "mua do Tet 1tr5 tu quy Tet",
+        "expenses.log",
+        ("expenses.goal_add", "expenses.balance_set", "expenses.goal_create"),
+        lambda s: s.spent_from("1500000", "Tết"),
+    ),
+    Case(
+        "vi-fund/chi-control",
+        "mua do Tet 1tr5",
+        "expenses.log",
+        ("expenses.goal_add", "expenses.balance_set", "expenses.goal_create"),
+        lambda s: s.spent_from("1500000", None),
+    ),
 ]
 
 
@@ -391,6 +419,7 @@ async def _state(db, user_id: str, seeded_expense: str) -> State:
         )
         for r in await db["expenses.loans"].find({"user_id": user_id}).sort("created_at", 1).to_list(None)
     ]
+    goal_rows = await db["expenses.goals"].find({"user_id": user_id}).sort("created_at", 1).to_list(None)
     funds = [
         Fund(
             r["name"],
@@ -398,9 +427,14 @@ async def _state(db, user_id: str, seeded_expense: str) -> State:
             sum((_decimal(p["amount"]) for p in r.get("contributions", [])), Decimal(0)),
             r.get("account_id") is not None,
         )
-        for r in await db["expenses.goals"].find({"user_id": user_id}).sort("created_at", 1).to_list(None)
+        for r in goal_rows
     ]
-    return State({r["name"]: r["balance"].to_decimal() for r in rows}, added, len(rows), loans, funds)
+    names = {str(r["_id"]): r["name"] for r in goal_rows}
+    # "?" for a fund id no goal has: never a seeded name, so the check fails.
+    added_from = [
+        names.get(e["fund"], "?") if e.get("fund") else None for e in expenses if str(e["_id"]) != seeded_expense
+    ]
+    return State({r["name"]: r["balance"].to_decimal() for r in rows}, added, len(rows), loans, funds, added_from)
 
 
 async def main(runs: int, mongo: str, only: list[str]) -> None:

@@ -36,20 +36,29 @@ def month_of(day: date) -> str:
     return f"{day:%Y-%m}"
 
 
-async def totals(ctx: AppContext, month: str) -> list[CurrencyTotal]:
+# A fund's expense counts 0 toward a budget figure (spec §4.5). `fund` missing (a row from before plan 2) reads as
+# null, so those rows count in full. A category spent only from funds sums to the int 0, which Beanie's
+# DecimalAnnotation reads as Decimal(0): test_a_deleted_goals_expenses_stay_out_of_the_budget covers it. Should that
+# ever be refused, use bson.Decimal128("0") here instead.
+_BUDGET_AMOUNT = {"$cond": [{"$eq": [{"$ifNull": ["$fund", None]}, None]}, "$amount", 0]}
+
+
+async def totals(ctx: AppContext, month: str, *, budgeted: bool = False) -> list[CurrencyTotal]:
     """Per currency: the month's total and its total per category, largest category first.
 
     One $group through the scoped repo. find(...).aggregate() puts the user_id + date
     filter in front as $match, so this stays per-user and stays correct past the
     500-row cap on the item list. $sum over Decimal128 is exact on Mongo 4.4.
+
+    `budgeted` gives the budget's figures (spec §4.5, ruling 6): an expense paid from a fund counts 0, while every
+    currency and category the month has spending in stays listed, so the currency chips do not change.
     """
     start, end = month_range(month)
+    amount = _BUDGET_AMOUNT if budgeted else "$amount"
     rows = (
         await ctx.repo(Expense)
         .find(Expense.spent_on >= start, Expense.spent_on < end)
-        .aggregate(
-            [{"$group": {"_id": {"currency": "$currency", "category": "$category"}, "total": {"$sum": "$amount"}}}]
-        )
+        .aggregate([{"$group": {"_id": {"currency": "$currency", "category": "$category"}, "total": {"$sum": amount}}}])
         .to_list()
     )
     by_currency: dict[str, list[CategoryTotal]] = {}
@@ -148,8 +157,11 @@ def _by_key(total: CurrencyTotal | None) -> dict[str, Decimal]:
 def _currency_budget(month, keys, currency, total, previous, version, today) -> CurrencyBudget:
     total_spent = total.total if total else Decimal(0)
     spent = _by_key(total)
+    # Last month's figures, as month_budgets passes them: the budget's (owner proxy's review), so the editor's hint
+    # agrees with the suggestion it sits beside. Only the user's categories, and only those with spending.
+    before = _by_key(previous)
+    previous_spent = {k: v for k, v in before.items() if k in keys and v > 0}
     if version is None or version.limits is None:
-        before = _by_key(previous)
         return CurrencyBudget(
             currency=currency,
             active=False,
@@ -158,6 +170,7 @@ def _currency_budget(month, keys, currency, total, previous, version, today) -> 
             remaining=Decimal(0),
             rows=[],
             suggested={k: ceil2(before.get(k, Decimal(0))) for k in keys},
+            previous_spent=previous_spent,
         )
     unit = minor_unit(currency)
     limits = {k: version.limits.get(k, Decimal(0)) for k in keys}
@@ -191,23 +204,19 @@ def _currency_budget(month, keys, currency, total, previous, version, today) -> 
         daily_left=per_day_left(remaining, currency, today) if current else None,
         # A forecast, said as "~1.3M": two significant digits, rounded up.
         pace=BudgetPace(category=worst.category, over=ceil2(worst.projected - worst.limit)) if worst else None,
+        previous_spent=previous_spent,
     )
 
 
-async def month_budgets(
-    ctx: AppContext,
-    month: str,
-    today: date | None,
-    current: list[CurrencyTotal] | None = None,
-    previous: list[CurrencyTotal] | None = None,
-) -> list[CurrencyBudget]:
-    """currency_budgets over the user's data. A caller that already summed the months passes them."""
+async def month_budgets(ctx: AppContext, month: str, today: date | None) -> list[CurrencyBudget]:
+    """currency_budgets over the user's data, fund expenses left out (spec §4.5, ruling 6): the ring, the bars, the
+    pace and last month's suggestion are all the budget's figures."""
     keys = [r.key for r in await user_categories(ctx)]
     return currency_budgets(
         month,
         keys,
-        current if current is not None else await totals(ctx, month),
-        previous if previous is not None else await totals(ctx, previous_month(month)),
+        await totals(ctx, month, budgeted=True),
+        await totals(ctx, previous_month(month), budgeted=True),
         await versions(ctx),
         today,
     )

@@ -32,7 +32,7 @@ test("Undo POSTs restore with the row DELETE returned, not the card's snapshot",
 
   expect(c.getState()).toEqual({ deleted: false, pending: false, error: null });
   expect(calls).toEqual(["DELETE /v1/apps/expenses/expenses/e1", "POST /v1/apps/expenses/expenses/e1/restore"]);
-  expect(posted).toBe(`{"amount":"20","currency":"USD","title":"Lunch","category":"food","spent_on":"2026-10-05"}`);
+  expect(posted).toBe(`{"amount":"20","currency":"USD","title":"Lunch","category":"food","spent_on":"2026-10-05","fund":null}`);
 });
 
 test("a double tap on Delete or Undo sends one request", async () => {

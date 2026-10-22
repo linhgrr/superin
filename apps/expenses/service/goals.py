@@ -18,7 +18,9 @@ from .models import (
     CONTRIBUTION_CAP,
     GOAL_CAP,
     Contribution,
+    Expense,
     ExpenseGoal,
+    FundOption,
     GoalDeleted,
     GoalIn,
     GoalOut,
@@ -54,9 +56,16 @@ def contributed(goal) -> Decimal:
     return plain_amount(sum((c.amount for c in goal.contributions), Decimal(0)))
 
 
-def progress(goal, account) -> Decimal:
-    """Spec §2: a resolved account's balance, else Σ contributions."""
-    return account.balance if account is not None else contributed(goal)
+def progress(goal, account, spent: Decimal) -> Decimal:
+    """Spec §2: a resolved account's balance, else Σ contributions less what the fund paid for (plan 2), which may take
+    it below 0. A linked fund's balance is the user's to update, so what it paid for is not taken off again (ruling 4).
+    """
+    return account.balance if account is not None else plain_amount(contributed(goal) - spent)
+
+
+def spent_of(goal, sums: dict) -> Decimal:
+    """What the goal paid for: its expenses in its own currency (ruling 5). `sums` is fund_sums'."""
+    return sums.get((str(goal.id), goal.currency), Decimal(0))
 
 
 def ratio(have: Decimal, target: Decimal) -> Decimal:
@@ -91,9 +100,10 @@ def is_reached(have: Decimal, target: Decimal) -> bool:
     return have >= target
 
 
-def to_goal_out(row, accounts: list, today: date) -> GoalOut:
+def to_goal_out(row, accounts: list, today: date, sums: dict) -> GoalOut:
     account = resolve_account(row, accounts)
-    have = progress(row, account)
+    spent = spent_of(row, sums)
+    have = progress(row, account, spent)
     return GoalOut(
         id=str(row.id),
         name=row.name,
@@ -109,6 +119,7 @@ def to_goal_out(row, accounts: list, today: date) -> GoalOut:
         reached=is_reached(have, row.target),
         pace=pace(row.target, have, row.due, today),
         overdue_months=overdue_months(row.target, have, row.due, today),
+        spent=spent,
     )
 
 
@@ -149,10 +160,51 @@ async def user_goals(ctx: AppContext) -> list[ExpenseGoal]:
     return await ctx.repo(ExpenseGoal).find().sort("created_at", "_id").to_list()
 
 
-def order_goals(rows: list, accounts: list) -> list:
+async def fund_sums(ctx: AppContext) -> dict[tuple[str, str], Decimal]:
+    """Σ the user's fund expenses by (goal id, currency) (spec §2, §4.5): one $group over the rows that carry a fund,
+    exact over Decimal128 on Mongo 4.4. ponytail: no index on `fund` (ruling 17); the (user_id, …) prefix bounds the
+    scan to one user's expenses."""
+    rows = (
+        await ctx.repo(Expense)
+        .find(Expense.fund != None)  # noqa: E711
+        .aggregate([{"$group": {"_id": {"fund": "$fund", "currency": "$currency"}, "total": {"$sum": "$amount"}}}])
+        .to_list()
+    )
+    return {(r["_id"]["fund"], r["_id"]["currency"]): plain_amount(Decimal(str(r["total"]))) for r in rows}
+
+
+def names_of(rows: list) -> dict[str, str]:
+    """Each goal's name by id: what an expense's `fund_name` reads (spec §3)."""
+    return {str(r.id): r.name for r in rows}
+
+
+async def fund_names(ctx: AppContext) -> dict[str, str]:
+    """names_of every goal of the user's. A deleted goal is absent, so its expenses read "from a fund"."""
+    return names_of(await user_goals(ctx))
+
+
+def fund_option(row) -> FundOption:
+    return FundOption(id=str(row.id), name=row.name, emoji=row.emoji, currency=row.currency)
+
+
+async def check_expense_fund(ctx: AppContext, before, fund: str | None, currency: str) -> None:
+    """Spec §1.2: an expense's fund is one of the user's goals in the expense's currency, else 422 expenses_bad_fund.
+    Checked only when it changes (ruling 3): a new expense with one (`before` is None), a different fund, or another
+    currency with the fund kept. A fund the expense already had is not checked again, so a deleted goal's expenses stay
+    editable."""
+    if fund is None or (before is not None and fund == before.fund and currency == before.currency):
+        return
+    goal = await ctx.repo(ExpenseGoal).get(fund)
+    if goal is None or goal.currency != currency:
+        raise AppError("expenses_bad_fund", status_code=422)
+
+
+def order_goals(rows: list, accounts: list, sums: dict) -> list:
     """Spec §2's orders: open goals by due date, soonest first and undated last, ties oldest first; then reached ones,
-    newest first."""
-    reached = {str(r.id) for r in rows if is_reached(progress(r, resolve_account(r, accounts)), r.target)}
+    newest first. Reached is read after spending (`sums`)."""
+    reached = {
+        str(r.id) for r in rows if is_reached(progress(r, resolve_account(r, accounts), spent_of(r, sums)), r.target)
+    }
     open_ = sorted(
         (r for r in rows if str(r.id) not in reached),
         key=lambda r: (r.due is None, r.due or date.max, r.created_at, str(r.id)),
@@ -164,8 +216,10 @@ def order_goals(rows: list, accounts: list) -> list:
 async def goals_out(ctx: AppContext, today: date) -> GoalsOut:
     """GET /goals (spec §3): every goal in §2's order, and every asset account for the sheet's link picker."""
     accounts = await user_accounts(ctx)
+    sums = await fund_sums(ctx)
+    rows = order_goals(await user_goals(ctx), accounts, sums)
     return GoalsOut(
-        goals=[to_goal_out(r, accounts, today) for r in order_goals(await user_goals(ctx), accounts)],
+        goals=[to_goal_out(r, accounts, today, sums) for r in rows],
         accounts=[to_account_out(a) for a in accounts if a.kind == "asset"],
     )
 
@@ -173,7 +227,7 @@ async def goals_out(ctx: AppContext, today: date) -> GoalsOut:
 async def goal_out(ctx: AppContext, row: ExpenseGoal) -> GoalOut:
     """One goal after a REST write, its pace dated by the server's UTC day (deviation 3): the clients reload the list
     with their own day."""
-    return to_goal_out(row, await user_accounts(ctx), datetime.now(UTC).date())
+    return to_goal_out(row, await user_accounts(ctx), datetime.now(UTC).date(), await fund_sums(ctx))
 
 
 async def find_goal(ctx: AppContext, goal_id: str) -> ExpenseGoal:
