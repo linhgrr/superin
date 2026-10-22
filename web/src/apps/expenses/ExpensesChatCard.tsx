@@ -16,9 +16,10 @@ import { ExpenseCardController } from "./ExpenseCardController";
 import { createExpensesApi } from "./expensesApi";
 import {
   barTone, budgetCardOf, categoryPillText, defaultLabelKey, EXPENSES_ACCENT, expenseCardKey, expenseCardOf, formatMoney, fractionOf, limitLineOf,
-  loanCardOf, netWorthCardOf, type ExpenseCard,
+  goalCardOf, loanCardOf, netWorthCardOf, type ExpenseCard,
 } from "./expensesLogic";
 import { dayLabel } from "./ExpensesScreen";
+import { GoalChatCard } from "./GoalChatCard";
 import { LoanChatCard } from "./LoanChatCard";
 import { NetWorthChatCard } from "./NetWorthChatCard";
 
@@ -27,7 +28,7 @@ const ICON = { kind: "glyph", name: "expenses_ic_app" } as const;
 /**
  * Expenses' chat card (ExpensesAppEntry.kt ChatCard): its own for a well-formed log or update, the budget card for a
  * well-formed budget_set, the net-worth card for a well-formed account read or write, the loan card for a well-formed
- * lend or repay, else the default one.
+ * lend or repay, the goal card for a well-formed goal_create or goal_add, else the default one.
  */
 export function ExpensesChatCard({ card, platform, onOpen }: ChatCardProps) {
   const { t } = useT();
@@ -39,6 +40,8 @@ export function ExpensesChatCard({ card, platform, onOpen }: ChatCardProps) {
   if (netWorth !== null) return <NetWorthChatCard card={netWorth} onOpen={onOpen} />;
   const loan = loanCardOf(card);
   if (loan !== null) return <LoanChatCard card={loan} onOpen={onOpen} />;
+  const goal = goalCardOf(card);
+  if (goal !== null) return <GoalChatCard card={goal} onOpen={onOpen} />;
   return <DefaultChatCard icon={ICON} accent={EXPENSES_ACCENT} appName={t("expenses_title")} card={card} onOpen={onOpen} />;
 }
 

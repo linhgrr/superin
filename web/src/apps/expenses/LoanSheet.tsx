@@ -214,7 +214,7 @@ export function LoanSheet({
 }
 
 /** The due date's remove control (LoanSheet.kt DateRow's clear button): it grows in from nothing and shrinks out again. */
-function ClearDue({ label, onClear }: { label: string; onClear(): void }) {
+export function ClearDue({ label, onClear }: { label: string; onClear(): void }) {
   const present = useIsPresent();
   return (
     <motion.button

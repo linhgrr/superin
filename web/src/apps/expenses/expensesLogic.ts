@@ -6,7 +6,7 @@ import type { Locale, Translator } from "@/platform/i18n";
 import type { UserMessage } from "@/platform/userMessage";
 import type {
   AccountEdit, AccountIn, AccountOut, BalanceIn, CategoryDeleted, CategoryOut, CurrencyBudget, Expense, ExpenseIn, ExpenseUpdate, LoanIn,
-  LoanOut, RepayIn,
+  GoalIn, GoalOut, LoanOut, RepayIn,
 } from "./expensesApi";
 
 export { relativeDay } from "@/platform/dates";
@@ -1058,4 +1058,214 @@ export function loanDueNotification(data: Readonly<Record<string, string>>, loca
   // An Android push body cannot be a plural resource, so each has a _one and an _other string (deviation 6).
   const bodyKey = `expenses_push_loan_overdue_${lent ? "lent" : "borrowed"}_${days === 1 ? "one" : "other"}`;
   return { titleKey: "expenses_push_loan_overdue_title", bodyKey, bodyArgs: [...args, String(days)], params };
+}
+
+// GoalLogic.kt: apps/expenses/service/models.py's 1..40 name and 500 contributions.
+const GOAL_NAME_MAX = 40;
+export const CONTRIBUTION_CAP = 500;
+
+/** What a goal with no emoji draws (spec §1.1). */
+export const GOAL_GLYPH = "🎯";
+
+/** The Tết chip's emoji (spec §4.3). */
+export const TET_GLYPH = "🧧";
+
+/**
+ * GoalLogic.kt TET_DAYS: Lunar New Year's Day in Vietnam, 2027 to 2036 (spec §4.3, deviation 1), Hồ Ngọc Đức's
+ * calendar at UTC+7. ponytail: after the last one the chip hides; extend the table before 2036 ends.
+ */
+export const TET_DAYS: readonly string[] = [
+  "2027-02-06", "2028-01-26", "2029-02-13", "2030-02-02", "2031-01-23", "2032-02-11", "2033-01-31", "2034-02-19", "2035-02-08",
+  "2036-01-28",
+];
+
+/** The first Tết strictly after `today` (deviation 16); null after the table's last, and the chip hides. */
+export const nextTet = (today: string): string | null => TET_DAYS.find((d) => d > today) ?? null;
+
+/**
+ * One contribution as the goal sheet holds it (GoalLogic.kt ContributionDraft, deviation 13): typed as a positive
+ * amount, its sign set by the button that added it. The note comes from chat; the sheet never shows it, and keeps it.
+ */
+export type ContributionDraft = { amount: string; out: boolean; date: string; note: string | null };
+
+/** The signed amount as the wire takes it ("-200"), or null while the field is not an amount. */
+export function contributionSigned(c: ContributionDraft): string | null {
+  const plain = parseLoanAmount(c.amount);
+  if (plain === null) return null;
+  return c.out ? `-${plain}` : plain;
+}
+
+/**
+ * What the goal sheet's fields hold, as typed (GoalLogic.kt GoalDraft). Days are "YYYY-MM-DD"; `due` null for none.
+ * `linked` is the source toggle; `accountId` its pick, kept while the toggle is on Manual and never sent then.
+ */
+export type GoalDraft = {
+  name: string; emoji: string; currency: string; target: string; due: string | null; linked: boolean; accountId: string | null;
+  contributions: ContributionDraft[];
+};
+
+/** A new goal: no name, emoji, target or due date; Manual, in `currency`. */
+export const goalDraftNew = (currency: string): GoalDraft => ({
+  name: "", emoji: "", currency, target: "", due: null, linked: false, accountId: null, contributions: [],
+});
+
+/** `goal` as the sheet opens it, each amount as a field shows it; a link the server answered as none opens on Manual. */
+export const goalDraftOf = (goal: GoalOut): GoalDraft => ({
+  name: goal.name, emoji: goal.emoji ?? "", currency: goal.currency, target: shownLimit(goal.target), due: goal.due,
+  linked: goal.account_id !== null, accountId: goal.account_id,
+  contributions: goal.contributions.map((c) => {
+    const out = c.amount.trim().startsWith("-");
+    return { amount: shownLimit(out ? c.amount.trim().slice(1) : c.amount), out, date: c.date, note: c.note };
+  }),
+});
+
+/** Σ contributions as typed; null while any of them is not an amount. */
+export function goalDraftContributed(d: GoalDraft): Decimal | null {
+  let sum = DECIMAL_ZERO;
+  for (const c of d.contributions) {
+    const signed = contributionSigned(c);
+    if (signed === null) return null;
+    sum = addDecimals(sum, decimalOf(signed)!);
+  }
+  return sum;
+}
+
+/** More taken out than put in (spec §1.1): Save is disabled, and the sheet says why. */
+export const goalDraftOverdrawn = (d: GoalDraft): boolean => (goalDraftContributed(d)?.unscaled ?? ZERO) < ZERO;
+
+/** The server's checks (goals.py check_goal), as GoalDraft.isValid. */
+export function goalDraftValid(d: GoalDraft): boolean {
+  const name = d.name.trim().length;
+  const sum = goalDraftContributed(d);
+  return name >= 1 && name <= GOAL_NAME_MAX && parseLoanAmount(d.target) !== null && CURRENCY.test(d.currency)
+    && (!d.linked || d.accountId !== null) && d.contributions.length <= CONTRIBUTION_CAP && sum !== null && sum.unscaled >= ZERO;
+}
+
+/** The whole goal, as POST and PUT take it: contributions oldest first and signed, an empty emoji as none, Manual sends
+ *  no account. Only for a valid draft. */
+export const goalDraftToInput = (d: GoalDraft): GoalIn => ({
+  name: d.name.trim(), emoji: d.emoji.trim() === "" ? null : d.emoji.trim(), currency: d.currency, target: parseLoanAmount(d.target)!,
+  due: d.due, account_id: d.linked ? d.accountId : null,
+  // A stable sort, as Kotlin's sortedBy.
+  contributions: [...d.contributions]
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
+    .map((c) => ({ amount: contributionSigned(c)!, date: c.date, note: c.note })),
+});
+
+/** The Tết chip (spec §4.3): `name`, 🧧 and the next Tết. Null after the table's last, when the chip hides. */
+export function goalDraftWithTet(d: GoalDraft, name: string, today: string): GoalDraft | null {
+  const due = nextTet(today);
+  return due === null ? null : { ...d, name, emoji: TET_GLYPH, due };
+}
+
+/** The asset accounts a goal in `currency` may follow (spec §1.1). */
+export const linkableAccounts = (accounts: readonly AccountOut[], currency: string): AccountOut[] =>
+  accounts.filter((a) => a.kind === ASSET && a.currency === currency);
+
+/** The source toggle: "From an account" picks the first account in the goal's currency unless one is picked. */
+export const goalDraftWithLinked = (d: GoalDraft, linked: boolean, accounts: readonly AccountOut[]): GoalDraft => ({
+  ...d, linked, accountId: linked ? (d.accountId ?? linkableAccounts(accounts, d.currency)[0]?.id ?? null) : d.accountId,
+});
+
+/** A new goal's currency: a pick in the old currency cannot stay. */
+export function goalDraftWithCurrency(d: GoalDraft, code: string, accounts: readonly AccountOut[]): GoalDraft {
+  if (code === d.currency) return d;
+  const first = linkableAccounts(accounts, code)[0]?.id ?? null;
+  return { ...d, currency: code, accountId: d.linked ? first : null };
+}
+
+/** "＋ Add" or "− Take out" (spec §4.3): an empty row of that sign, dated today. */
+export const withContributionAdded = (d: GoalDraft, out: boolean, today: string): GoalDraft =>
+  ({ ...d, contributions: [...d.contributions, { amount: "", out, date: today, note: null }] });
+
+export const withContribution = (d: GoalDraft, index: number, c: ContributionDraft): GoalDraft =>
+  ({ ...d, contributions: d.contributions.map((x, i) => (i === index ? c : x)) });
+
+export const withoutContribution = (d: GoalDraft, index: number): GoalDraft =>
+  ({ ...d, contributions: d.contributions.filter((_, i) => i !== index) });
+
+/** A goal row's one line (GoalLogic.kt GoalLine, spec §4.2, deviation 12). */
+export type GoalLine =
+  | { kind: "pace"; perMonth: string; due: string }
+  | { kind: "overdue"; months: number }
+  | { kind: "percent"; percent: number }
+  | { kind: "reached" };
+
+export function goalLine(goal: GoalOut): GoalLine {
+  if (goal.reached) return { kind: "reached" };
+  if (goal.overdue_months !== null) return { kind: "overdue", months: goal.overdue_months };
+  if (goal.pace !== null && goal.due !== null) return { kind: "pace", perMonth: goal.pace.per_month, due: goal.due };
+  return { kind: "percent", percent: percentOf(goal.ratio) };
+}
+
+const HUNDRED = BigInt(100);
+
+/** The ratio as a whole percent, floored as the server floors the ratio; garbage reads 0. Exact, never a float. */
+export function percentOf(ratio: string): number {
+  const d = decimalOf(ratio);
+  if (d === null || d.unscaled <= ZERO) return 0;
+  const percent = d.scale >= 0 ? (d.unscaled * HUNDRED) / TEN ** BigInt(d.scale) : d.unscaled * HUNDRED * TEN ** BigInt(-d.scale);
+  return percent > HUNDRED ? 100 : Number(percent);
+}
+
+/** The bar's fill (layout only, so a number): the server's ratio, and full once reached. */
+export function fillOf(goal: GoalOut): number {
+  if (goal.reached) return 1;
+  const n = Number(goal.ratio);
+  return Number.isFinite(n) ? Math.min(Math.max(n, 0), 1) : 0;
+}
+
+// The server lists open goals first, soonest due first, then reached ones newest first (spec §2).
+export const openGoals = (goals: readonly GoalOut[]): GoalOut[] => goals.filter((g) => !g.reached);
+export const reachedGoals = (goals: readonly GoalOut[]): GoalOut[] => goals.filter((g) => g.reached);
+
+/** The pace's date carries its year beyond the next 12 months (deviation 12). Day strings compare as dates. */
+export function paceShowsYear(due: string, today: string): boolean {
+  const yearOn = `${String(Number(today.slice(0, 4)) + 1).padStart(4, "0")}${today.slice(4)}`;
+  return due > yearOn;
+}
+
+/** A goal card's own events (ExpensesAppEntry.kt GOAL_EVENTS, apps/expenses/service/tools.py `_goal_card`). */
+export const GOAL_EVENTS: readonly string[] = ["goal_created", "goal_added"];
+
+/** What expenses.goal_create and expenses.goal_add put in their card. */
+export type GoalCard = {
+  goalId: string; name: string;
+  // null: the card draws 🎯.
+  emoji: string | null; progress: string; target: string; currency: string;
+  // null without a due date.
+  due: string | null; event: "goal_created" | "goal_added"; cardId: string | null;
+};
+
+/** A goal card with every field readable, else null (and the entry falls back to the default card). */
+export function goalCardOf(card: components["schemas"]["ChatCard"]): GoalCard | null {
+  const p = card.params ?? {};
+  const event = p.event;
+  if (event !== "goal_created" && event !== "goal_added") return null;
+  // "" is no emoji or no due date; both keys are always there (spec §5.2: exactly 8 params).
+  if (p.emoji === undefined || p.due === undefined) return null;
+  const due = p.due === "" ? null : dayOrNull(p.due);
+  if (p.due !== "" && due === null) return null;
+  const goalId = p.goalId || null;
+  const name = p.name || null;
+  const currency = p.currency || null;
+  const progress = decimalOrNull(p.progress);
+  const target = decimalOrNull(p.target);
+  if (goalId === null || name === null || currency === null || progress === null || target === null || !isPositive(target)) return null;
+  return { goalId, name, emoji: p.emoji || null, progress, target, currency, due, event, cardId: card.id ?? null };
+}
+
+/** The card's bar: progress over target, clamped to 0..1. Layout only, so a number. */
+export const goalCardFill = (card: GoalCard): number =>
+  Math.min(Math.max(Number(card.progress) / Number(card.target), 0), 1);
+
+/** ExpensesAppEntry.kt FundsTarget (spec §4.4): a goal whose sheet opens once it is in the loaded view. */
+export type FundsTarget = { goal: string | null };
+
+/** `view=funds`, a `goal` param, or a goal card's params (whose goal is its `goalId`); anything else opens nothing. */
+export function fundsTargetOf(params: Readonly<Record<string, string>>): FundsTarget | null {
+  const goalCard = GOAL_EVENTS.includes(params.event ?? "");
+  const goal = params.goal || (goalCard && params.goalId) || null;
+  if (params.view !== "funds" && goal === null) return null;
+  return { goal };
 }

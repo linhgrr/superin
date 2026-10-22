@@ -19,8 +19,8 @@ import {
   openLoans, settledLoans, sparkline, type SparkPoint,
 } from "./expensesLogic";
 
-/** The two views under the large title (ExpensesScreen.kt ExpensesView), in the switch's order. */
-export type ExpensesView = "spending" | "assets";
+/** The three views under the large title (ExpensesScreen.kt ExpensesView), in the switch's order. */
+export type ExpensesView = "spending" | "assets" | "funds";
 
 /**
  * Where a row's text starts: the row's 16px inset, the 40px tile, the 12px gap. The separator lines up on it. An
@@ -33,12 +33,16 @@ const W = 100;
 const H = 48;
 const PAD = 4;
 
-/** "Spending | Assets" (ExpensesScreen.kt ViewSwitch, spec §4.1): each view draws it with its own segment selected. */
+/** "Spending | Assets | Funds" (ExpensesScreen.kt ViewSwitch, spec §4.1): each view draws it with its own segment selected. */
 export function ViewSwitch({ view, onView }: { view: ExpensesView; onView(v: ExpensesView): void }) {
   const { t } = useT();
   return (
     <CapsuleSegmentedControl<ExpensesView>
-      options={[{ value: "spending", label: t("expenses_view_spending") }, { value: "assets", label: t("expenses_view_assets") }]}
+      options={[
+        { value: "spending", label: t("expenses_view_spending") },
+        { value: "assets", label: t("expenses_view_assets") },
+        { value: "funds", label: t("expenses_view_funds") },
+      ]}
       selected={view}
       onSelect={onView}
     />
@@ -210,7 +214,7 @@ function loanItems({ loans, today, doneOpen, t, onToggleDone, onOpen, onRepay, o
   if (settled.length === 0) return items;
   items.push(
     <ViewItem key="assets-loans-done" className="pt-2">
-      <DoneToggle count={settled.length} open={doneOpen} onToggle={onToggleDone} />
+      <DoneToggle label={t("expenses_loans_done", settled.length)} open={doneOpen} onToggle={onToggleDone} />
       <AnimatedRow shown={doneOpen}>
         <InsetGroup className="relative">
           <AnimatePresence initial={false} mode="popLayout">

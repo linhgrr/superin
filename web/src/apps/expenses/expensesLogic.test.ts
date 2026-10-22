@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import type { components } from "@/generated/api";
 import { deviceTimeZone, ymdIn } from "@/platform/dates";
 import { makeTranslator, type Locale } from "@/platform/strings";
-import type { AccountOut, CategoryOut, CurrencyBudget, LoanOut } from "./expensesApi";
+import type { AccountOut, CategoryOut, CurrencyBudget, GoalOut, LoanOut } from "./expensesApi";
 import {
   accountBalanceChanged, accountDetailsChanged, accountDraftNew, accountDraftOf, accountDraftToBalance, accountDraftToEdit,
   accountDraftToInput, accountDraftValid, accountDraftWithDetailsOf, accountDraftWithKind, accountGlyph, ASSET_TYPES, assetAccounts,
@@ -16,6 +16,9 @@ import {
   BORROWED, dueState, foldName, initialOf, LENT, loanCardOf, loanDraftNew, loanDraftOf, loanDraftToInput, loanDraftValid,
   loanDueNotification, loanToInput, openLoans, overdueDays, parseLoanAmount, partlyRepaid, personSuggestions, repaidOf, repayAll,
   settledLoans, withoutRepayment, withRepayment, withRepaymentAdded, type LoanDraft,
+  contributionSigned, fillOf, fundsTargetOf, goalCardFill, goalCardOf, goalDraftNew, goalDraftOf, goalDraftOverdrawn, goalDraftToInput,
+  goalDraftValid, goalDraftWithCurrency, goalDraftWithLinked, goalDraftWithTet, goalLine, linkableAccounts, nextTet, openGoals, paceShowsYear,
+  percentOf, reachedGoals, TET_DAYS, TET_GLYPH, withContribution, withContributionAdded, withoutContribution, type GoalDraft,
 } from "./expensesLogic";
 
 const sp = (s: string) => s.replace(/\s/g, " ");
@@ -320,6 +323,28 @@ test("a loan card parses its params, and another Expenses card is not one", () =
   expect(loanCardOf({ ...card, params: { ...params, due: "soon" } })).toBeNull();
   expect(loanCardOf({ ...card, params: { ...params, event: "balance_set" } })).toBeNull();
   expect(loanCardOf({ ...card, params: undefined })).toBeNull();
+});
+
+test("a goal card parses its params, and another Expenses card is not one", () => {
+  const params: Record<string, string> = {
+    goalId: "g1", name: "Tết", emoji: "🧧", progress: "2000000", target: "10000000", currency: "VND", due: "2027-02-06",
+    event: "goal_added",
+  };
+  const card: components["schemas"]["ChatCard"] = { app_id: "expenses", title: "Tết", params, id: "c1" };
+  expect(goalCardOf(card)).toEqual({
+    goalId: "g1", name: "Tết", emoji: "🧧", progress: "2000000", target: "10000000", currency: "VND", due: "2027-02-06",
+    event: "goal_added", cardId: "c1",
+  });
+  expect(goalCardFill(goalCardOf(card)!)).toBeCloseTo(0.2, 4);
+  // No emoji, no due date: none on the card.
+  const bare = goalCardOf({ ...card, params: { ...params, emoji: "", due: "" } })!;
+  expect([bare.emoji, bare.due]).toEqual([null, null]);
+  for (const key of Object.keys(params)) expect(goalCardOf({ ...card, params: without(params, key) }), key).toBeNull();
+  expect(goalCardOf({ ...card, params: { ...params, target: "0" } })).toBeNull();
+  expect(goalCardOf({ ...card, params: { ...params, progress: "lots" } })).toBeNull();
+  expect(goalCardOf({ ...card, params: { ...params, due: "soon" } })).toBeNull();
+  expect(goalCardOf({ ...card, params: { ...params, event: "repaid" } })).toBeNull();
+  expect(goalCardOf({ ...card, params: undefined })).toBeNull();
 });
 
 // ExpensesScreen.kt comparisonText: BigDecimal subtraction, never a float.
@@ -740,6 +765,23 @@ test("a loan link, a loan push or a loan card opens the Assets view on that loan
   expect(assetsTargetOf(without(card, "event"))).toBeNull();
 });
 
+test("view=funds, a goal link or a goal card opens the Funds view on that goal", () => {
+  expect(fundsTargetOf({ view: "funds" })).toEqual({ goal: null });
+  expect(fundsTargetOf({ view: "funds", goal: "g1" })).toEqual({ goal: "g1" });
+  expect(fundsTargetOf({ goal: "g1" })).toEqual({ goal: "g1" });
+  const card = {
+    goalId: "g1", name: "Tết", emoji: "🧧", progress: "3000000", target: "10000000", currency: "VND", due: "2027-02-06",
+    event: "goal_created",
+  };
+  expect(fundsTargetOf(card)).toEqual({ goal: "g1" });
+  expect(fundsTargetOf({ ...card, event: "goal_added" })).toEqual({ goal: "g1" });
+  expect(fundsTargetOf(without(card, "event"))).toBeNull();
+  // A goal card is no Assets card, and an Assets link is no Funds one.
+  expect(assetsTargetOf(card)).toBeNull();
+  expect(fundsTargetOf({ view: "assets", loan: "l1" })).toBeNull();
+  expect(fundsTargetOf({})).toBeNull();
+});
+
 // AssetsLogicTest.kt
 const TODAY = "2026-10-05";
 const VCB: AccountOut = {
@@ -989,4 +1031,175 @@ test("days overdue are counted from the due date to today", () => {
   expect(overdueDays(TODAY, TODAY)).toBe(0);
   expect(overdueDays("2026-10-02", TODAY)).toBe(3);
   expect(overdueDays("2026-10-06", TODAY)).toBe(-1);
+});
+
+// GoalLogicTest.kt
+const GOAL_TODAY = "2026-10-22";
+
+/** Tết as the server answers it: 3,500,000 put in and 170,000 taken out of 10,000,000, due 6 February. */
+const tetGoal = ({
+  reached = false, ratio = "0.3330", pace = { per_month: "1334000", months_left: 5 } as GoalOut["pace"], overdue = null as number | null,
+  due = "2027-02-06" as string | null, accountId = null as string | null,
+} = {}): GoalOut => ({
+  id: "g1", name: "Tết", emoji: "🧧", currency: "VND", target: "10000000.00", due, account_id: accountId,
+  account_name: accountId === null ? null : "VCB",
+  contributions: [{ amount: "3500000", date: "2026-10-01", note: "lương" }, { amount: "-170000", date: "2026-10-15", note: null }],
+  progress: "3330000", ratio, reached, pace, overdue_months: overdue,
+});
+
+const account = (id: string, name: string, type: string, currency: string): AccountOut => ({
+  id, name, emoji: null, kind: "asset", type, currency, balance: "1", balance_date: "2026-10-01",
+});
+const VCB_VND = account("a1", "VCB", "bank", "VND");
+const CHASE = account("a2", "Chase", "bank", "USD");
+const MOMO = account("a3", "MoMo", "ewallet", "VND");
+const named = (d: GoalDraft, extra: Partial<GoalDraft> = {}): GoalDraft => ({ ...d, name: "Laptop", target: "20000000", ...extra });
+
+test("the next Tết is the first one after today, and there is none after the table's last", () => {
+  expect(nextTet(GOAL_TODAY)).toBe("2027-02-06");
+  // On Tết itself the chip offers next year's (deviation 16).
+  expect(nextTet("2027-02-06")).toBe("2028-01-26");
+  // Vietnam's, not China's (deviation 1).
+  expect(nextTet("2030-01-01")).toBe("2030-02-02");
+  expect(nextTet("2036-01-28")).toBeNull();
+  expect(TET_DAYS).toHaveLength(10);
+  expect([...TET_DAYS].sort()).toEqual(TET_DAYS);
+});
+
+test("the Tết chip fills the name, the red envelope and the next Tết", () => {
+  const tet = goalDraftWithTet(goalDraftNew("VND"), "Tết", GOAL_TODAY);
+  expect([tet?.name, tet?.emoji, tet?.due]).toEqual(["Tết", TET_GLYPH, "2027-02-06"]);
+  expect(goalDraftWithTet(goalDraftNew("VND"), "Tết", "2036-02-01")).toBeNull();
+});
+
+test("a draft is valid with a name and a target, and never takes out more than it puts in", () => {
+  const draft = goalDraftNew("VND");
+  expect(goalDraftValid(draft)).toBe(false);
+  const ok = named(draft);
+  expect(goalDraftValid(ok)).toBe(true);
+  expect(goalDraftValid({ ...ok, name: " " })).toBe(false);
+  expect(goalDraftValid({ ...ok, name: "x".repeat(41) })).toBe(false);
+  expect(goalDraftValid({ ...ok, target: "0" })).toBe(false);
+  expect(goalDraftValid({ ...ok, currency: "vnd" })).toBe(false);
+  const saved: GoalDraft = {
+    ...ok,
+    contributions: [
+      { amount: "500000", out: false, date: GOAL_TODAY, note: null },
+      { amount: "500000", out: true, date: GOAL_TODAY, note: null },
+    ],
+  };
+  expect(goalDraftValid(saved)).toBe(true);
+  expect(goalDraftOverdrawn(saved)).toBe(false);
+  const over = withContribution(saved, 1, { amount: "500001", out: true, date: GOAL_TODAY, note: null });
+  expect(goalDraftOverdrawn(over)).toBe(true);
+  expect(goalDraftValid(over)).toBe(false);
+  // A row still being typed is no amount yet: not valid, and not overdrawn either.
+  const typing = withContribution(saved, 1, { amount: "", out: true, date: GOAL_TODAY, note: null });
+  expect(goalDraftValid(typing)).toBe(false);
+  expect(goalDraftOverdrawn(typing)).toBe(false);
+  // From an account needs an account.
+  expect(goalDraftValid({ ...ok, linked: true })).toBe(false);
+  expect(goalDraftValid({ ...ok, linked: true, accountId: "a1" })).toBe(true);
+});
+
+test("a draft goes out whole, contributions oldest first and signed, an empty emoji as none", () => {
+  const draft: GoalDraft = {
+    name: " Tết ", emoji: " ", currency: "VND", target: "10000000.50", due: "2027-02-06", linked: false, accountId: "a1",
+    contributions: [
+      { amount: "200", out: true, date: "2026-10-15", note: null },
+      { amount: "250,5", out: false, date: "2026-10-01", note: "lương" },
+    ],
+  };
+  expect(goalDraftToInput(draft)).toEqual({
+    name: "Tết", emoji: null, currency: "VND", target: "10000000.50", due: "2027-02-06", account_id: null,
+    contributions: [{ amount: "250.5", date: "2026-10-01", note: "lương" }, { amount: "-200", date: "2026-10-15", note: null }],
+  });
+  // From an account sends the account and keeps the contributions (spec §1.1).
+  const linked = goalDraftToInput({ ...draft, linked: true });
+  expect(linked.account_id).toBe("a1");
+  expect(linked.contributions).toHaveLength(2);
+});
+
+test("a goal opens in the sheet as it stands, and an unresolved link opens as Manual", () => {
+  expect(goalDraftOf(tetGoal())).toEqual({
+    name: "Tết", emoji: "🧧", currency: "VND", target: "10000000", due: "2027-02-06", linked: false, accountId: null,
+    contributions: [
+      { amount: "3500000", out: false, date: "2026-10-01", note: "lương" },
+      { amount: "170000", out: true, date: "2026-10-15", note: null },
+    ],
+  });
+  const linked = goalDraftOf(tetGoal({ accountId: "a1" }));
+  expect([linked.linked, linked.accountId]).toEqual([true, "a1"]);
+  // The server answers a link that no longer resolves as none (deviation 15): Manual, and Save clears it.
+  expect(goalDraftToInput(goalDraftOf(tetGoal())).account_id).toBeNull();
+  // An unchanged goal goes back as it came, its note kept (deviation 10).
+  expect(goalDraftToInput(goalDraftOf(tetGoal())).contributions).toEqual(tetGoal().contributions);
+});
+
+test("Add and Take out add an empty row of their sign, dated today, and a row can be removed", () => {
+  const draft = withContributionAdded(withContributionAdded(goalDraftNew("VND"), false, GOAL_TODAY), true, GOAL_TODAY);
+  expect(draft.contributions).toEqual([
+    { amount: "", out: false, date: GOAL_TODAY, note: null },
+    { amount: "", out: true, date: GOAL_TODAY, note: null },
+  ]);
+  expect(withoutContribution(draft, 0).contributions).toEqual([{ amount: "", out: true, date: GOAL_TODAY, note: null }]);
+  expect(withContribution(draft, 1, { ...draft.contributions[1], amount: "5" }).contributions[1].amount).toBe("5");
+  expect(contributionSigned({ amount: "5", out: true, date: GOAL_TODAY, note: null })).toBe("-5");
+});
+
+test("From an account picks the first asset account in the goal's currency, and Manual keeps the pick unsent", () => {
+  const accounts = [CHASE, VCB_VND, MOMO];
+  expect(linkableAccounts(accounts, "VND")).toEqual([VCB_VND, MOMO]);
+  const linked = goalDraftWithLinked({ ...goalDraftNew("VND"), name: "Nhà", target: "1" }, true, accounts);
+  expect(linked.accountId).toBe("a1");
+  const manual = goalDraftWithLinked(linked, false, accounts);
+  expect(manual.accountId).toBe("a1");
+  expect(goalDraftToInput(manual).account_id).toBeNull();
+  // Back on From an account, the pick stands.
+  expect(goalDraftWithLinked(goalDraftWithLinked({ ...linked, accountId: "a3" }, false, accounts), true, accounts).accountId).toBe("a3");
+  // With no account in the currency there is nothing to pick.
+  expect(goalDraftWithLinked(goalDraftNew("EUR"), true, accounts).accountId).toBeNull();
+});
+
+test("a currency change drops a link in the old currency", () => {
+  const accounts = [VCB_VND, CHASE];
+  const linked = goalDraftWithLinked(goalDraftNew("VND"), true, accounts);
+  expect(goalDraftWithCurrency(linked, "USD", accounts).accountId).toBe("a2");
+  expect(goalDraftWithCurrency(goalDraftNew("VND"), "USD", accounts).accountId).toBeNull();
+  expect(goalDraftWithCurrency(linked, "VND", accounts)).toEqual(linked);
+});
+
+test("a row says the pace, the months overdue, the percent, or reached", () => {
+  expect(goalLine(tetGoal())).toEqual({ kind: "pace", perMonth: "1334000", due: "2027-02-06" });
+  expect(goalLine(tetGoal({ pace: null, overdue: 2, due: "2026-08-31" }))).toEqual({ kind: "overdue", months: 2 });
+  expect(goalLine(tetGoal({ pace: null, due: null }))).toEqual({ kind: "percent", percent: 33 });
+  expect(goalLine(tetGoal({ reached: true, ratio: "1.0000", pace: null }))).toEqual({ kind: "reached" });
+});
+
+test("the percent is floored, so a fund never reads 100 before it is reached", () => {
+  expect(percentOf("0.9999")).toBe(99);
+  expect(percentOf("1.0000")).toBe(100);
+  expect(percentOf("0.2")).toBe(20);
+  expect(percentOf("0")).toBe(0);
+  expect(percentOf("lots")).toBe(0);
+});
+
+test("the bar fills to the ratio, and a reached goal's bar is full", () => {
+  expect(fillOf(tetGoal())).toBeCloseTo(0.333, 4);
+  expect(fillOf(tetGoal({ reached: true, ratio: "1.0000", pace: null }))).toBe(1);
+  expect(fillOf(tetGoal({ ratio: "lots" }))).toBe(0);
+});
+
+test("open goals keep the server's order and reached ones come apart", () => {
+  const a = { ...tetGoal(), id: "a" };
+  const b = { ...tetGoal({ due: null, pace: null }), id: "b" };
+  const done = { ...tetGoal({ reached: true, ratio: "1.0000", pace: null }), id: "c" };
+  expect(openGoals([a, b, done]).map((g) => g.id)).toEqual(["a", "b"]);
+  expect(reachedGoals([a, b, done]).map((g) => g.id)).toEqual(["c"]);
+});
+
+test("the pace date shows its year only beyond twelve months", () => {
+  expect(paceShowsYear("2027-02-06", GOAL_TODAY)).toBe(false);
+  expect(paceShowsYear("2027-10-22", GOAL_TODAY)).toBe(false);
+  expect(paceShowsYear("2027-10-23", GOAL_TODAY)).toBe(true);
 });
