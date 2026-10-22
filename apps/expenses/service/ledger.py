@@ -255,6 +255,9 @@ class NetFigures:
 
 def net_figures(accounts: list, history: dict[str, list[tuple[date, Decimal]]], today: date) -> NetFigures:
     """One currency's figures (spec §2): today's from the stored balances, the 12 points from the snapshots."""
+    # The hero's figures come from the stored balances, and the last point from the snapshots as of `today`. They
+    # differ only when a snapshot is dated after the request's `today` (a write allows UTC today + 1, so a client a
+    # time zone behind can read a day earlier than one written ahead); that slack is accepted.
     assets = sum((a.balance for a in accounts if a.kind == "asset"), Decimal(0))
     debts = sum((a.balance for a in accounts if a.kind != "asset"), Decimal(0))
     points = [MonthNet(month=m, net=net_at(accounts, history, end)) for m, end in month_ends(today)]

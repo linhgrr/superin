@@ -536,7 +536,10 @@ def _net_today(ctx: AppContext) -> date:
 
 
 async def _card_after_write(ctx: AppContext, row: ExpenseAccount, event: str) -> dict:
-    n = next(n for n in await net_worth(ctx, _net_today(ctx)) if n.currency == row.currency)
+    """The card after a write, or {"error": "account_not_found"} when the account vanished meanwhile."""
+    n = next((n for n in await net_worth(ctx, _net_today(ctx)) if n.currency == row.currency), None)
+    if n is None:
+        return {"error": "account_not_found"}
     return _net_worth_card(n, event, row)
 
 
@@ -594,7 +597,10 @@ async def expenses_account_create(
     out = _account_row(row)
     if not named:
         out["currency_assumed"] = True
-    out["display"] = await _card_after_write(ctx, row, "account_created")
+    card = await _card_after_write(ctx, row, "account_created")
+    if "error" in card:
+        return card
+    out["display"] = card
     return out
 
 
@@ -634,7 +640,10 @@ async def expenses_balance_set(
     except AppError as e:
         return _error(e)
     out = _account_row(row)
-    out["display"] = await _card_after_write(ctx, row, "balance_set")
+    card = await _card_after_write(ctx, row, "balance_set")
+    if "error" in card:
+        return card
+    out["display"] = card
     return out
 
 

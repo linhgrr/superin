@@ -400,6 +400,14 @@ async def test_the_assets_read_shows_a_listed_currency_and_checks_today(expenses
     assert (await expenses_client.get(ASSETS, params={"currency": "usd"})).status_code == 422
 
 
+@pytest.mark.parametrize(("days", "status"), [(-2, 422), (-1, 200), (0, 200), (1, 200), (2, 422)])
+async def test_the_assets_read_takes_a_today_within_one_day_of_utcs(expenses_client, days, status):
+    r = await expenses_client.get(ASSETS, params={"today": (utc_today() + timedelta(days=days)).isoformat()})
+    assert r.status_code == status, r.text
+    if status == 422:
+        assert r.json()["error"]["code"] == "expenses_bad_day"
+
+
 async def test_accounts_list_assets_first_then_debts_each_oldest_first(expenses_client):
     await create(expenses_client, name="Visa", kind="debt", type="credit_card")
     await create(expenses_client, name="VCB")

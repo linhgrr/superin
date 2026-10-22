@@ -1,6 +1,7 @@
 import sys
 from datetime import UTC, date, datetime
 from decimal import Decimal
+from typing import Literal, get_args, get_origin, get_type_hints
 
 import pytest
 
@@ -721,6 +722,76 @@ async def test_net_worth_reads_every_currency_and_cards_the_one_asked_for(expens
     usd = (await t.expenses_net_worth(c, "USD"))["display"]["params"]
     assert (usd["currency"], usd["net"], usd["change"]) == ("USD", "300", "")
     assert await t.expenses_net_worth(ctx("someone-else")) == {"currencies": []}
+
+
+async def test_account_create_offers_exactly_the_account_types(expenses_client):
+    a = sys.modules["superin_apps.expenses.service.accounts"]
+    hint = get_type_hints(tools().expenses_account_create)["type"]
+    offered = next(arg for arg in get_args(hint) if get_origin(arg) is Literal)
+    assert set(get_args(offered)) == set(a.ASSET_TYPES) | set(a.DEBT_TYPES)
+
+
+async def test_net_worth_without_a_zone_reads_as_of_the_utc_date(expenses_client, expenses_user, monkeypatch):
+    t = tools()
+    fixed_today(monkeypatch)
+    c = ctx(expenses_user)
+    await t.expenses_account_create(c, "VCB", "asset", Decimal("100"), "bank", date(2026, 9, 15), "VND", "VND")
+    await t.expenses_balance_set(c, "VCB", Decimal("150"), date(2026, 10, 1))
+
+    class Frozen(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            # 1 October in Ho Chi Minh City, still 30 September in UTC.
+            return datetime(2026, 9, 30, 20, 0, tzinfo=UTC).astimezone(tz)
+
+    monkeypatch.setattr(t, "datetime", Frozen)
+    # As of 30 September, the month before ended in August with no snapshot: no change. As of October it is +50.
+    [vnd] = (await t.expenses_net_worth(ctx(expenses_user, timezone=None)))["currencies"]
+    assert (vnd["net"], vnd["change_vs_last_month"]) == ("150", None)
+    [vnd] = (await t.expenses_net_worth(c))["currencies"]
+    assert vnd["change_vs_last_month"] == "50"
+
+
+async def test_account_create_without_a_zone_takes_an_explicit_past_day(expenses_client, expenses_user, monkeypatch):
+    t = tools()
+    fixed_today(monkeypatch)
+    no_zone = ctx(expenses_user, timezone=None)
+    out = await t.expenses_account_create(
+        no_zone, "VCB", "asset", Decimal("1"), "bank", date(2026, 10, 1), "VND", "VND"
+    )
+    assert (out["balance_date"], out["display"]["params"]["accountName"]) == ("2026-10-01", "VCB")
+
+
+async def test_net_worth_for_a_currency_the_user_does_not_hold_shows_the_first(
+    expenses_client, expenses_user, monkeypatch
+):
+    t = tools()
+    fixed_today(monkeypatch)
+    c = ctx(expenses_user)
+    await t.expenses_account_create(c, "Chase", "asset", Decimal("2"), "bank", None, "USD", "USD")
+    await t.expenses_account_create(c, "VCB", "asset", Decimal("1"), "bank", None, "VND", "VND")
+    await t.expenses_account_create(c, "Momo", "asset", Decimal("1"), "ewallet", None, "VND", "VND")
+    # First is the currency with the most accounts, as the screen orders them.
+    assert (await t.expenses_net_worth(c, "EUR"))["display"]["params"]["currency"] == "VND"
+
+
+async def test_a_write_whose_account_vanishes_before_its_card_says_account_not_found(
+    expenses_client, expenses_user, monkeypatch
+):
+    t = tools()
+    fixed_today(monkeypatch)
+    c = ctx(expenses_user)
+    await t.expenses_account_create(c, "VCB", "asset", Decimal("1"), "bank", None, "VND", "VND")
+    real = t.set_balance
+    accounts = sys.modules["superin_apps.expenses.service.accounts"]
+
+    async def then_deleted(ctx_, row, balance, day):
+        out = await real(ctx_, row, balance, day)
+        await accounts.delete_account(ctx_, str(row.id))
+        return out
+
+    monkeypatch.setattr(t, "set_balance", then_deleted)
+    assert await t.expenses_balance_set(c, "VCB", Decimal("2")) == {"error": "account_not_found"}
 
 
 async def test_the_balance_tools_own_the_balance_sentences_and_never_create_unasked(expenses_client):

@@ -63,7 +63,7 @@ AccountId = Annotated[str, Path(pattern=r"^[0-9a-f]{24}$")]
 CurrencyQuery = Annotated[str | None, Query(pattern=r"^[A-Z]{3}$")]
 
 
-def _check_day(today: date | None) -> None:
+def _check_today(today: date | None) -> None:
     # The device's calendar day. A day further than one from the server's UTC date is a wrong clock, not a time zone.
     if today is not None and abs((today - datetime.now(UTC).date()).days) > 1:
         raise AppError("expenses_bad_day", status_code=422)
@@ -99,7 +99,7 @@ async def undo_remove_category(key: CategoryPath, body: CategoryDeleted, ctx: Ap
 
 @router.get("/expenses", response_model=ExpenseMonth)
 async def read_month(month: MonthQuery, ctx: AppContext = Ctx, today: date | None = None) -> ExpenseMonth:
-    _check_day(today)
+    _check_today(today)
     start, end = month_range(month)
     rows = (
         await ctx.repo(Expense)
@@ -184,7 +184,7 @@ async def restore_expense(expense_id: ExpenseId, body: ExpenseIn, ctx: AppContex
 @router.get("/assets", response_model=AssetsOut)
 async def read_assets(ctx: AppContext = Ctx, currency: CurrencyQuery = None, today: date | None = None) -> AssetsOut:
     # `today` dates the last point; without one the server's UTC date stands in.
-    _check_day(today)
+    _check_today(today)
     return await assets_out(ctx, currency, today or datetime.now(UTC).date())
 
 
