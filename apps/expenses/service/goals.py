@@ -87,6 +87,10 @@ def overdue_months(target: Decimal, have: Decimal, due: date | None, today: date
     return max(1, month_gap(due, today))
 
 
+def is_reached(have: Decimal, target: Decimal) -> bool:
+    return have >= target
+
+
 def to_goal_out(row, accounts: list, today: date) -> GoalOut:
     account = resolve_account(row, accounts)
     have = progress(row, account)
@@ -102,7 +106,7 @@ def to_goal_out(row, accounts: list, today: date) -> GoalOut:
         contributions=row.contributions,
         progress=have,
         ratio=ratio(have, row.target),
-        reached=have >= row.target,
+        reached=is_reached(have, row.target),
         pace=pace(row.target, have, row.due, today),
         overdue_months=overdue_months(row.target, have, row.due, today),
     )
@@ -148,7 +152,7 @@ async def user_goals(ctx: AppContext) -> list[ExpenseGoal]:
 def order_goals(rows: list, accounts: list) -> list:
     """Spec §2's orders: open goals by due date, soonest first and undated last, ties oldest first; then reached ones,
     newest first."""
-    reached = {str(r.id) for r in rows if progress(r, resolve_account(r, accounts)) >= r.target}
+    reached = {str(r.id) for r in rows if is_reached(progress(r, resolve_account(r, accounts)), r.target)}
     open_ = sorted(
         (r for r in rows if str(r.id) not in reached),
         key=lambda r: (r.due is None, r.due or date.max, r.created_at, str(r.id)),
@@ -217,8 +221,10 @@ async def add_to_goal(ctx: AppContext, row: ExpenseGoal, amount: Decimal, day: d
     """One contribution more (spec §3): expenses.goal_add's write. A linked goal's progress is its account's balance, so
     nothing is recorded into it while the link resolves (deviation 5).
 
-    ponytail: read, then write the whole list, as loans.repay; two adds landing at the same moment could pass the
-    overdraw check together. Each client sends one write at a time.
+    ponytail: read, then `$set` the whole list, as loans.repay. pydantic_ai runs one reply's tool calls concurrently
+    (server/agent/registry.py never sets `sequential`), so two goal_add calls on the same fund in one turn can both
+    read and both `$set`, losing one contribution while both report success (and passing the overdraw check together).
+    The later fix is an atomic `$push` in the SDK, or `sequential=True` on the tool.
     """
     check_day(day)
     if resolve_account(row, await user_accounts(ctx)) is not None:

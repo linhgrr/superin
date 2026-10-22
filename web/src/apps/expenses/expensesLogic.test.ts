@@ -1120,6 +1120,24 @@ test("a draft goes out whole, contributions oldest first and signed, an empty em
   expect(linked.contributions).toHaveLength(2);
 });
 
+test("a linked draft ignores a half-typed contribution row and drops it from the save", () => {
+  const named: GoalDraft = {
+    ...goalDraftNew("VND"), name: "Laptop", target: "20000000",
+    contributions: [{ amount: "", out: false, date: GOAL_TODAY, note: null }],
+  };
+  // On Manual the empty row blocks Save; From an account keeps it but ignores it.
+  expect(goalDraftValid(named)).toBe(false);
+  const linked: GoalDraft = { ...named, linked: true, accountId: "a1" };
+  expect(goalDraftValid(linked)).toBe(true);
+  expect(goalDraftToInput(linked).contributions).toEqual([]);
+  // A row that parses is still sent, kept for an unlink later; the half-typed one is dropped.
+  const kept: GoalDraft = { ...linked, contributions: [...linked.contributions, { amount: "200", out: true, date: GOAL_TODAY, note: null }] };
+  expect(goalDraftToInput(kept).contributions).toEqual([{ amount: "-200", date: GOAL_TODAY, note: null }]);
+  // An overdraw among the parseable rows still blocks, as the server's check does.
+  expect(goalDraftOverdrawn(kept)).toBe(true);
+  expect(goalDraftValid(kept)).toBe(false);
+});
+
 test("a goal opens in the sheet as it stands, and an unresolved link opens as Manual", () => {
   expect(goalDraftOf(tetGoal())).toEqual({
     name: "Tết", emoji: "🧧", currency: "VND", target: "10000000", due: "2027-02-06", linked: false, accountId: null,

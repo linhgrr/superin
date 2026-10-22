@@ -70,11 +70,14 @@ internal data class GoalDraft(
     val accountId: String?,
     val contributions: List<ContributionDraft>,
 ) : Serializable {
-    /** Σ contributions as typed; null while any of them is not an amount. */
+    /**
+     * Σ contributions as typed; null while any of them is not an amount. While [linked], contributions are kept but
+     * ignored (spec Q15), so a half-typed row neither counts nor blocks.
+     */
     val contributed: BigDecimal?
         get() {
             var sum = BigDecimal.ZERO
-            for (c in contributions) sum += c.signed() ?: return null
+            for (c in contributions) sum += c.signed() ?: if (linked) continue else return null
             return sum
         }
 
@@ -96,7 +99,8 @@ internal data class GoalDraft(
     /**
      * The whole goal, as POST and PUT take it: contributions oldest first, each signed and with its note; an empty emoji
      * as none; Manual sends no account, so saving clears a link that no longer resolves (deviation 15). Linking keeps
-     * the contributions: the server stores them and ignores them while the link holds.
+     * the contributions: the server stores them and ignores them while the link holds. A row that is not an amount is
+     * dropped while linked (it cannot be sent); one that parses is still sent, kept for an unlink later.
      */
     fun toInput(): GoalIn = GoalIn(
         name = name.trim(),
@@ -106,6 +110,7 @@ internal data class GoalDraft(
         due = due?.toString(),
         accountId = accountId.takeIf { linked },
         contributions = contributions
+            .filter { !linked || it.signed() != null }
             .sortedBy { it.date }
             .map { Contribution(it.signed()!!.toPlainString(), it.date.toString(), it.note) },
     )

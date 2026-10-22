@@ -591,6 +591,24 @@ async def test_a_goal_restore_takes_only_what_this_user_deleted_and_refuses_a_ta
     assert (await expenses_client.post(url, json=gone)).status_code == 200
 
 
+async def test_a_restore_whose_body_id_is_not_the_path_id_is_not_found_and_spends_nothing(expenses_client):
+    g = await create(expenses_client)
+    gone = (await expenses_client.delete(f"{GOALS}/{g['id']}")).json()
+    url = f"{GOALS}/{g['id']}/restore"
+    r = await expenses_client.post(url, json=gone | {"id": "f" * 24})
+    assert r.status_code == 404 and r.json()["error"]["code"] == "expenses_not_found"
+    r = await expenses_client.post(url, json=gone | {"goal": gone["goal"] | {"id": "f" * 24}})
+    assert r.status_code == 404 and r.json()["error"]["code"] == "expenses_not_found"
+    assert (await expenses_client.post(url, json=gone)).status_code == 200
+
+
+async def test_a_put_that_would_overdraw_is_refused_and_changes_nothing(expenses_client):
+    g = await create(expenses_client, contributions=[given("1000")])
+    r = await expenses_client.put(f"{GOALS}/{g['id']}", json=body(contributions=[given("1000"), given("-1001")]))
+    assert r.status_code == 422 and r.json()["error"]["code"] == "expenses_goal_overdrawn"
+    assert (await expenses_client.get(GOALS)).json()["goals"][0]["progress"] == "1000"
+
+
 async def test_a_restored_goal_keeps_its_place(expenses_client, expenses_user):
     first = await create(expenses_client, name="Laptop")
     second = await create(expenses_client, name="Xe")

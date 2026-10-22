@@ -54,6 +54,7 @@ The Phase 1, wave-2 and Phase 2 conventions all apply unchanged:
   - An `account_id` must name one of this user's **asset** accounts, in the goal's **currency**, when it is written. Anything else returns 422 `expenses_goal_account`.
   - Two goals may link the same account. Both then read its full balance, and this is not checked.
 - **Read-time resolution** (Q11). A linked account that has since been deleted, has become a debt, or no longer matches the currency resolves as **unlinked**: progress is Σ contributions. **(plan 1)** `GoalOut.account_id` is then null, so the sheet opens that fund as "Tự ghi" ("Manual"), and Save clears the dead link. "Không có" ("None") remains only the due row's word. A restore whose account is gone brings the fund back unlinked.
+  - **(plan 1)** Save on an unchanged fund sends nothing, so a dead link stays stored until the fund is next edited; it reads as unlinked meanwhile, and an account Undo relinks it.
   - **(plan 1)** Linked means resolved: `/add`'s 409 `expenses_goal_linked` and `goal_add`'s `linked_goal` apply only while the account resolves, so a goal whose account is gone takes contributions.
   - Deleting an account writes nothing to goals, so the account's Undo relinks them for free.
 - **Overdraw:** a write whose final Σ contributions is below 0 returns 422 `expenses_goal_overdrawn`. Only the final sum counts, so a withdrawal dated before a deposit that was logged later is accepted. The sheet's Save check uses the same final sum. Plan 2's expenses are not checked (§2).

@@ -1119,12 +1119,16 @@ export const goalDraftOf = (goal: GoalOut): GoalDraft => ({
   }),
 });
 
-/** Σ contributions as typed; null while any of them is not an amount. */
+/** Σ contributions as typed; null while any of them is not an amount. While `linked`, contributions are kept but
+ *  ignored (spec Q15), so a half-typed row neither counts nor blocks. */
 export function goalDraftContributed(d: GoalDraft): Decimal | null {
   let sum = DECIMAL_ZERO;
   for (const c of d.contributions) {
     const signed = contributionSigned(c);
-    if (signed === null) return null;
+    if (signed === null) {
+      if (d.linked) continue;
+      return null;
+    }
     sum = addDecimals(sum, decimalOf(signed)!);
   }
   return sum;
@@ -1147,7 +1151,9 @@ export const goalDraftToInput = (d: GoalDraft): GoalIn => ({
   name: d.name.trim(), emoji: d.emoji.trim() === "" ? null : d.emoji.trim(), currency: d.currency, target: parseLoanAmount(d.target)!,
   due: d.due, account_id: d.linked ? d.accountId : null,
   // A stable sort, as Kotlin's sortedBy.
-  contributions: [...d.contributions]
+  // While linked, a row that is not an amount is dropped; a parseable one is still sent, kept for an unlink later.
+  contributions: d.contributions
+    .filter((c) => !d.linked || contributionSigned(c) !== null)
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
     .map((c) => ({ amount: contributionSigned(c)!, date: c.date, note: c.note })),
 });

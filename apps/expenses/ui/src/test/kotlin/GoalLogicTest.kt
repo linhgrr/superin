@@ -131,6 +131,23 @@ class GoalLogicTest {
     }
 
     @Test
+    fun `a linked draft ignores a half-typed contribution row and drops it from the save`() {
+        val named = GoalDraft.new("VND").copy(name = "Laptop", target = "20000000")
+        val half = named.copy(contributions = listOf(ContributionDraft("", false, TODAY, null)))
+        // On Manual the empty row blocks Save; From an account keeps it but ignores it.
+        assertFalse(half.isValid)
+        val linked = half.copy(linked = true, accountId = "a1")
+        assertTrue(linked.isValid)
+        assertEquals(0, linked.toInput().contributions.size)
+        // A row that parses is still sent, kept for an unlink later; the half-typed one is dropped.
+        val kept = linked.copy(contributions = linked.contributions + ContributionDraft("200", true, TODAY, null))
+        assertEquals(listOf(Contribution("-200", TODAY.toString(), null)), kept.toInput().contributions)
+        // An overdraw among the parseable rows still blocks, as the server's check does.
+        assertTrue(kept.overdrawn)
+        assertFalse(kept.isValid)
+    }
+
+    @Test
     fun `a goal opens in the sheet as it stands, and an unresolved link opens as Manual`() {
         assertEquals(
             GoalDraft(
