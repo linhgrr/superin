@@ -654,4 +654,33 @@ class ExpensesChatCardTest {
         compose.onNodeWithText(string(R.string.expenses_card_open_funds)).performClick()
         assertEquals(1, opened)
     }
+
+    @Test
+    fun `the income card shows the title, the plus amount and what is left, and Open opens it`() {
+        val logged = IncomeCard("i1", "Salary", "3000", "USD", LocalDate.of(2026, 10, 5), "2200", "c1")
+        val over = IncomeCard("i2", "Refund", "20", "USD", LocalDate.of(2026, 10, 6), "-150", "c2")
+        var opened = 0
+        compose.setContent {
+            SuperinTheme {
+                Column {
+                    IncomeChatCard(logged, onOpen = { opened++ })
+                    IncomeChatCard(over, onOpen = null)
+                }
+            }
+        }
+
+        compose.onAllNodesWithText(string(R.string.expenses_card_income_logged)).assertCountEquals(2)
+        val texts = listOf(
+            "Salary",
+            "+$3,000.00",
+            "Left this month: $2,200.00",
+            "Refund",
+            "+$20.00",
+            "Over by $150.00 this month",
+        )
+        for (text in texts) compose.onNodeWithText(text, useUnmergedTree = true).assertIsDisplayed()
+        // Only the first card has Open.
+        compose.onNodeWithText(string(R.string.expenses_card_open_income)).performClick()
+        assertEquals(1, opened)
+    }
 }

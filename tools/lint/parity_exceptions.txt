@@ -225,6 +225,7 @@ ExpensesChatCardTest.kt: the updated event reads Expense updated — Compose UI 
 ExpensesChatCardTest.kt: the balance card shows the account line and the net, and Open opens Assets — Compose UI test; the web has no component tests
 ExpensesChatCardTest.kt: the loan card says who owes whom, what remains of what and when it is due, and Open opens it — Compose UI test; the web has no component tests
 ExpensesChatCardTest.kt: the goal card shows the fund, what is saved of what, and Open opens it — Compose UI test; the web has no component tests
+ExpensesChatCardTest.kt: the income card shows the title, the plus amount and what is left, and Open opens it — Compose UI test; the web has no component tests
 ExpensesChatCardTest.kt: the net-worth card shows the net, the split and the change — Compose UI test; the web has no component tests
 FeaturedCardTest.kt: white text clears AA on the Iris card and on its prompt chip — Compose UI test; the web has no component tests
 FirstAppsScreenTest.kt: Start is a full-width button above a full-width Skip — Compose UI test; the web has no component tests

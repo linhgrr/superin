@@ -278,4 +278,23 @@
     <string name="expenses_from_fund">from the %1$s fund</string>
     <string name="expenses_from_a_fund">from a fund</string>
     <string name="expenses_goal_spent">Spent from this fund %1$s</string>
+    <!-- Phase 4, income-lite: the month card (spec §4.2) -->
+    <string name="expenses_figure_income">Income</string>
+    <string name="expenses_figure_spent">Spent</string>
+    <string name="expenses_figure_fund_spent">not counting %1$s from funds</string>
+    <string name="expenses_figure_into_funds">Into funds</string>
+    <string name="expenses_figure_left">Left</string>
+    <string name="expenses_figure_over">Over by %1$s</string>
+    <string name="expenses_income_add">＋ Income</string>
+    <string name="expenses_income_prompt">＋ Add income to see what\'s left this month</string>
+    <!-- The income sheet (spec §4.4) -->
+    <string name="expenses_income_new">New income</string>
+    <string name="expenses_income_edit">Edit income</string>
+    <string name="expenses_income_field_title">Source</string>
+    <string name="expenses_income_deleted">Income deleted</string>
+    <!-- The income chat card (spec §5.2, ruling 14) -->
+    <string name="expenses_card_income_logged">Income logged</string>
+    <string name="expenses_card_income_left">Left this month: %1$s</string>
+    <string name="expenses_card_income_over">Over by %1$s this month</string>
+    <string name="expenses_card_open_income">Open</string>
 </resources>

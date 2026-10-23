@@ -36,6 +36,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntSize
@@ -63,6 +64,8 @@ import com.superin.apps.expenses.generated.GoalDeleted
 import com.superin.apps.expenses.generated.GoalIn
 import com.superin.apps.expenses.generated.GoalOut
 import com.superin.apps.expenses.generated.GoalsOut
+import com.superin.apps.expenses.generated.IncomeIn
+import com.superin.apps.expenses.generated.IncomeOut
 import com.superin.apps.expenses.generated.LoanDeleted
 import com.superin.apps.expenses.generated.LoanIn
 import com.superin.apps.expenses.generated.LoanOut
@@ -116,6 +119,9 @@ private const val NEW_LOAN = ""
 /** The goal sheet's target while adding, as [NEW_EXPENSE]. */
 private const val NEW_GOAL = ""
 
+/** The income sheet's target while adding, as [NEW_EXPENSE]. */
+private const val NEW_INCOME = ""
+
 /** The three views under the large title (spec §4.1), in the switch's order. */
 internal enum class ExpensesView { Spending, Assets, Funds }
 
@@ -141,6 +147,8 @@ private val RowTextIndent = Spacing.base + CategoryTileSize + Spacing.md
  *   the month is loaded.
  * @param openAssets comes from a link or the net-worth card: the Assets view, perhaps an account's sheet.
  * @param openFunds comes from a link or a goal card: the Funds view, perhaps a goal's sheet.
+ * @param editIncomeId an income to open in its sheet once it is in the loaded month, from an income card; [editMonth]
+ *   carries its month.
  */
 @Composable
 fun ExpensesRoute(
@@ -152,6 +160,7 @@ fun ExpensesRoute(
     openBudget: String?,
     openAssets: AssetsTarget? = null,
     openFunds: FundsTarget? = null,
+    editIncomeId: String? = null,
 ) {
     // A card's Edit lands here with the expense's month; jump there once per arrival. Spent in the
     // effect and saved, so recreating the Activity does not snap the user back to it.
@@ -162,6 +171,7 @@ fun ExpensesRoute(
         if (month != null) vm.showMonth(YearMonth.parse(month)) else vm.refreshIfUnloaded()
     }
     var pendingEdit by rememberSaveable(editExpenseId) { mutableStateOf(editExpenseId) }
+    var pendingIncome by rememberSaveable(editIncomeId) { mutableStateOf(editIncomeId) }
     var pendingBudget by rememberSaveable(openBudget) { mutableStateOf(openBudget) }
     // The same for the Assets view: spent once, so a rotation leaves the user where they went.
     var pendingAssets by rememberSaveable(openAssets) { mutableStateOf(openAssets) }
@@ -215,6 +225,12 @@ fun ExpensesRoute(
         onDeleteGoal = fundsVm::deleteGoal,
         onRestoreGoal = fundsVm::restoreGoal,
         onFundsErrorShown = fundsVm::errorShown,
+        editIncomeId = pendingIncome,
+        onEditIncomeConsumed = { pendingIncome = null },
+        onCreateIncome = vm::createIncome,
+        onSaveIncome = vm::saveIncome,
+        onDeleteIncome = vm::deleteIncome,
+        onRestoreIncome = vm::restoreIncome,
     )
 }
 
@@ -251,6 +267,9 @@ fun ExpensesRoute(
  *   the editor (ruling 10).
  * @param onSaveGoal puts the whole goal, contributions included (deviation 4).
  * @param onDeleteGoal hands back what DELETE returned, which is what Undo sends to [onRestoreGoal].
+ * @param editIncomeId an income to open in its sheet once it is in the loaded month; the Screen calls
+ *   [onEditIncomeConsumed] when it has, as with [editExpenseId].
+ * @param onDeleteIncome hands back what DELETE returned, which is what Undo sends to [onRestoreIncome].
  */
 @Composable
 fun ExpensesScreen(
@@ -309,6 +328,12 @@ fun ExpensesScreen(
     onDeleteGoal: (String, (GoalDeleted) -> Unit) -> Unit,
     onRestoreGoal: (GoalDeleted) -> Unit,
     onFundsErrorShown: () -> Unit,
+    editIncomeId: String? = null,
+    onEditIncomeConsumed: () -> Unit = {},
+    onCreateIncome: (IncomeIn, () -> Unit) -> Unit = { _, _ -> },
+    onSaveIncome: (String, IncomeIn, () -> Unit) -> Unit = { _, _, _ -> },
+    onDeleteIncome: (String, (IncomeOut) -> Unit) -> Unit = { _, _ -> },
+    onRestoreIncome: (IncomeOut) -> Unit = {},
 ) {
     val locale = LocalConfiguration.current.locales[0]
     val data = state as? ScreenState.Data
@@ -366,11 +391,27 @@ fun ExpensesScreen(
     var reachedOpen by rememberSaveable { mutableStateOf(false) }
     // A card's or a link's goal, held until the Funds view has loaded.
     var pendingGoal by rememberSaveable { mutableStateOf<String?>(null) }
+    // The income sheet (spec §4.4), as the expense editor's: which income (NEW_INCOME while adding), what it opened with,
+    // what has been typed, and whether it tried a save or a delete.
+    var incomeFor by rememberSaveable { mutableStateOf<String?>(null) }
+    var incomeSeed by rememberSaveable { mutableStateOf<IncomeDraft?>(null) }
+    var incomeDraft by rememberSaveable { mutableStateOf<IncomeDraft?>(null) }
+    var incomeAttempted by rememberSaveable(incomeFor) { mutableStateOf(false) }
     val inlineError = (target != null && actionAttempted) ||
         (managing && categoryAttempted) ||
-        (budgetFor != null && budgetAttempted)
+        (budgetFor != null && budgetAttempted) ||
+        (incomeFor != null && incomeAttempted)
+
+    // Closing forgets an attempt's failure, as closeEditor does.
+    fun closeIncome() {
+        incomeFor = null
+        incomeSeed = null
+        incomeDraft = null
+        if (incomeAttempted) onErrorShown()
+    }
 
     fun openEditor(expense: ExpenseOut?) {
+        if (incomeFor != null) closeIncome()
         val start = expense?.let { ExpenseDraft.of(it, loaded?.categories.orEmpty()) } ?: ExpenseDraft(
             amount = "",
             currency = newExpenseCurrency(loaded?.selectedCurrency, items.orEmpty().map { it.currency }, locale),
@@ -436,6 +477,7 @@ fun ExpensesScreen(
         val month = loaded ?: return
         val budget = month.budgets.find { it.currency == currency } ?: return
         // Sheets never stack: the budget editor replaces whichever one is open.
+        if (incomeFor != null) closeIncome()
         if (target != null) closeEditor()
         if (managing) closeCategories()
         if (accountFor != null) closeAccount()
@@ -449,6 +491,7 @@ fun ExpensesScreen(
 
     fun openAccountSheet(account: AccountOut?, kind: String = ASSET) {
         // Sheets never stack.
+        if (incomeFor != null) closeIncome()
         if (target != null) closeEditor()
         if (managing) closeCategories()
         if (budgetFor != null) closeBudget()
@@ -468,6 +511,7 @@ fun ExpensesScreen(
 
     fun openLoanSheet(loan: LoanOut?) {
         // Sheets never stack.
+        if (incomeFor != null) closeIncome()
         if (target != null) closeEditor()
         if (managing) closeCategories()
         if (budgetFor != null) closeBudget()
@@ -498,6 +542,7 @@ fun ExpensesScreen(
     fun openGoalSheet(goal: GoalOut?, start: GoalDraft? = null) {
         if (goal != null && liveGoals.value?.none { it.id == goal.id } != false) return
         // Sheets never stack.
+        if (incomeFor != null) closeIncome()
         if (target != null) closeEditor()
         if (managing) closeCategories()
         if (budgetFor != null) closeBudget()
@@ -508,6 +553,23 @@ fun ExpensesScreen(
         // The empty state's Tết button opens a clean sheet: its fill is the seed, so dismissing asks nothing.
         goalSeed = start ?: seedNow
         goalDraft = start ?: seedNow
+    }
+
+    fun openIncomeSheet(income: IncomeOut?) {
+        val month = loaded ?: return
+        // Sheets never stack: the income sheet replaces whichever one is open.
+        if (target != null) closeEditor()
+        if (managing) closeCategories()
+        if (budgetFor != null) closeBudget()
+        if (accountFor != null) closeAccount()
+        if (loanFor != null) closeLoan()
+        if (goalFor != null) closeGoal()
+        // A new one in the ring's currency, dated into the month on screen (spec §4.4).
+        val start = income?.let(IncomeDraft::of)
+            ?: newIncome(month.selectedCurrency, month.items.map { it.currency }, month.month, today, locale)
+        incomeFor = income?.id ?: NEW_INCOME
+        incomeSeed = start
+        incomeDraft = start
     }
 
     LaunchedEffect(editExpenseId, items) {
@@ -521,6 +583,14 @@ fun ExpensesScreen(
         view = ExpensesView.Spending
         openEditor(expense)
         onEditConsumed()
+    }
+
+    // An income card's Open: that income's sheet, over its month, once it is loaded; then never again.
+    LaunchedEffect(editIncomeId, loaded?.incomes) {
+        val income = loaded?.incomes?.find { it.id == editIncomeId } ?: return@LaunchedEffect
+        view = ExpensesView.Spending
+        openIncomeSheet(income)
+        onEditIncomeConsumed()
     }
 
     // The budget card's Open: that currency's editor, over that currency's month, once it is loaded.
@@ -544,6 +614,7 @@ fun ExpensesScreen(
     LaunchedEffect(openAssets) {
         val asked = openAssets ?: return@LaunchedEffect
         // Sheets never stack: arriving on Assets closes whichever Spending sheet is open.
+        if (incomeFor != null) closeIncome()
         if (target != null) closeEditor()
         if (managing) closeCategories()
         if (budgetFor != null) closeBudget()
@@ -596,6 +667,7 @@ fun ExpensesScreen(
     LaunchedEffect(openFunds) {
         val asked = openFunds ?: return@LaunchedEffect
         // Sheets never stack: arriving on Funds closes whichever sheet is open, a goal's too (it may be another's).
+        if (incomeFor != null) closeIncome()
         if (target != null) closeEditor()
         if (managing) closeCategories()
         if (budgetFor != null) closeBudget()
@@ -630,7 +702,7 @@ fun ExpensesScreen(
     }
     // Two currencies are never summed: the list, like the total, is the selected one's. The server sends the month
     // newest day first, so grouping keeps the days in order.
-    val days = remember(loaded) { loaded?.let(::daysOf).orEmpty() }
+    val days = remember(loaded) { loaded?.let(::dayRowsOf).orEmpty() }
 
     // Delete at once, then offer Undo, as RemindersScreen; only on success.
     val snackbar = remember { SnackbarHostState() }
@@ -647,6 +719,31 @@ fun ExpensesScreen(
                 val result = snackbar.showSnackbar(deletedText, undoLabel, duration = SnackbarDuration.Long)
                 if (result == SnackbarResult.ActionPerformed) onRestore(removed)
             }
+        }
+    }
+
+    // As an expense: gone at once, then Undo restores exactly what DELETE returned; only on success.
+    val incomeDeletedText = stringResource(R.string.expenses_income_deleted)
+    fun deleteIncome(id: String) {
+        incomeAttempted = true
+        onDeleteIncome(id) { removed ->
+            closeIncome()
+            scope.launch {
+                snackbar.currentSnackbarData?.dismiss()
+                val result = snackbar.showSnackbar(incomeDeletedText, undoLabel, duration = SnackbarDuration.Long)
+                if (result == SnackbarResult.ActionPerformed) onRestoreIncome(removed)
+            }
+        }
+    }
+
+    // The whole income; closed only once the write landed, so a failed save keeps the draft in the fields.
+    fun saveIncome(id: String, open: IncomeDraft) {
+        incomeAttempted = true
+        if (!open.isValid) return
+        if (id == NEW_INCOME) {
+            onCreateIncome(open.toInput()) { closeIncome() }
+        } else {
+            onSaveIncome(id, open.toInput()) { closeIncome() }
         }
     }
 
@@ -854,6 +951,8 @@ fun ExpensesScreen(
                     onOpen = ::openEditor,
                     onManage = { managing = true },
                     onOpenBudget = ::openBudgetEditor,
+                    onAddIncome = { openIncomeSheet(null) },
+                    onOpenIncome = ::openIncomeSheet,
                 )
                 ExpensesView.Assets -> assetsItems(
                     assets,
@@ -939,6 +1038,29 @@ fun ExpensesScreen(
                 // Only an expense still in the loaded month can be deleted and put back.
                 onDelete = expense?.let { { delete(it) } },
                 onDismiss = ::closeEditor,
+            )
+        }
+    }
+
+    val incomeId = incomeFor
+    val incomeOpen = incomeDraft
+    if (incomeId != null && incomeOpen != null) {
+        val income = loaded?.incomes?.find { it.id == incomeId }
+        // Keyed by income: another income never inherits this one's date picker.
+        key(incomeId) {
+            IncomeSheet(
+                editing = incomeId != NEW_INCOME,
+                draft = incomeOpen,
+                onDraft = { incomeDraft = it },
+                dirty = incomeOpen != incomeSeed,
+                currencies = loaded?.currencies.orEmpty(),
+                today = today,
+                // Read off the state: the sheet's scrim hides the snackbar, and a failed save never closes it.
+                error = if (incomeAttempted) data?.error else null,
+                onSave = { saveIncome(incomeId, incomeOpen) },
+                // Only an income still in the loaded month can be deleted and put back.
+                onDelete = income?.let { { deleteIncome(it.id) } },
+                onDismiss = ::closeIncome,
             )
         }
     }
@@ -1101,7 +1223,7 @@ internal fun ExpensesViews(
  */
 private fun LazyListScope.spendingItems(
     state: ScreenState<ExpensesContent>,
-    days: Map<String, List<ExpenseOut>>,
+    days: Map<String, List<DayRow>>,
     today: LocalDate,
     locale: Locale,
     onRetry: () -> Unit,
@@ -1111,6 +1233,8 @@ private fun LazyListScope.spendingItems(
     onOpen: (ExpenseOut) -> Unit,
     onManage: () -> Unit,
     onOpenBudget: (String) -> Unit,
+    onAddIncome: () -> Unit,
+    onOpenIncome: (IncomeOut) -> Unit,
 ) {
     val content = when (state) {
         ScreenState.Loading -> return item(key = "spending-loading") { SuperinSkeleton(rowMotion()) }
@@ -1160,29 +1284,52 @@ private fun LazyListScope.spendingItems(
             rowMotion().padding(horizontal = Spacing.screenMargin),
         )
     }
-    days.forEach { (day, rows) ->
-        // A day is never an ObjectId or one of the keys above, so it cannot collide.
-        item(key = day) { SectionHeader(dayLabel(LocalDate.parse(day), today, locale), rowMotion()) }
-        itemsIndexed(rows, key = { _, row -> row.id }) { i, row ->
-            ExpenseRow(
-                expense = row,
-                categories = content.categories,
-                locale = locale,
-                onOpen = { onOpen(row) },
-                modifier = rowMotion().insetGroupItem(i, rows.size),
-                separator = i > 0,
+    // Ruling 1: between the hero and By category. Its own item, so it comes and goes with item motion (spec §4.1);
+    // none from an older server or for a month with no currency (ruling 4).
+    val card = monthCardOf(content)
+    val cardCurrency = content.selectedCurrency
+    if (card != null && cardCurrency != null) {
+        item(key = "month-card") {
+            MonthCard(
+                card,
+                cardCurrency,
+                locale,
+                onAddIncome,
+                rowMotion().padding(horizontal = Spacing.screenMargin),
             )
+        }
+    }
+    item(key = "by-category") {
+        CategoryBreakdown(content, locale, rowMotion().padding(horizontal = Spacing.screenMargin))
+    }
+    days.forEach { (day, rows) ->
+        // A day is never an ObjectId, an `income-` key or one of the keys above, so it cannot collide.
+        item(key = day) { SectionHeader(dayLabel(LocalDate.parse(day), today, locale), rowMotion()) }
+        itemsIndexed(rows, key = { _, row -> row.key }) { i, row ->
+            val placed = rowMotion().insetGroupItem(i, rows.size)
+            when (row) {
+                is DayRow.Income -> IncomeRow(
+                    income = row.income,
+                    locale = locale,
+                    onOpen = { onOpenIncome(row.income) },
+                    modifier = placed,
+                    separator = i > 0,
+                )
+                is DayRow.Spent -> ExpenseRow(
+                    expense = row.expense,
+                    categories = content.categories,
+                    locale = locale,
+                    onOpen = { onOpen(row.expense) },
+                    modifier = placed,
+                    separator = i > 0,
+                )
+            }
         }
     }
     // Last, after the days: the way into the categories sheet (spec 1.5). An empty month has it
     // inside its empty item.
     item(key = "manage") { ManageCategoriesRow(onManage, rowMotion()) }
 }
-
-/** The month's rows by day, of the selected currency when there are two (two currencies are never summed). */
-private fun daysOf(content: ExpensesContent): Map<String, List<ExpenseOut>> = content.items
-    .filter { content.currencies.size < 2 || it.currency == content.selectedCurrency }
-    .groupBy { it.spentOn }
 
 /** The way into the categories sheet (spec 1.5): the foot of the month, full or empty. */
 @Composable
@@ -1234,8 +1381,8 @@ internal fun dayLabel(day: LocalDate, today: LocalDate, locale: Locale): String 
 }
 
 /**
- * The currency chips, then the hero: the ring and the budget bars with an active budget (spec
- * §3.1), else the total, the comparison line, "Set a budget" and the category card.
+ * The currency chips, then the hero: the ring with an active budget (spec §3.1), else the total, the comparison line
+ * and "Set a budget". "By category" is its own item (ruling 1).
  */
 @Composable
 private fun MonthSummary(
@@ -1273,7 +1420,6 @@ private fun MonthSummary(
                         locale,
                         onOpen = { onOpenBudget(shown.currency) },
                     )
-                    BudgetCategoryCard(shown, content.categories, locale)
                 } else {
                     // An outgoing total hero offers nothing while the ring fades in.
                     TotalHero(content, total, budget?.takeUnless { it.active }, locale, onOpenBudget)
@@ -1284,8 +1430,8 @@ private fun MonthSummary(
 }
 
 /**
- * Today's hero (spec §3.1, no active budget): the total, the comparison line, "Set a budget" when
- * [budget] (inactive) offers one, and the category card.
+ * Today's hero (spec §3.1, no active budget): the total, the comparison line and "Set a budget" when
+ * [budget] (inactive) offers one.
  */
 @Composable
 private fun TotalHero(
@@ -1328,7 +1474,35 @@ private fun TotalHero(
                 Text(stringResource(R.string.expenses_budget_set))
             }
         }
-        AnimatedRow(total.takeIf { it.byCategory.isNotEmpty() }) { CategoryCard(it, content.categories, locale) }
+    }
+}
+
+/**
+ * "By category" for the ring's currency (ruling 1): the budget's bars with an active budget, else one bar per category
+ * with spending. Its own item, under the month card; the two cross-fade as the hero's do.
+ */
+@Composable
+private fun CategoryBreakdown(content: ExpensesContent, locale: Locale, modifier: Modifier = Modifier) {
+    val active = content.selectedBudget?.takeIf { it.active }
+    AnimatedContent(
+        active,
+        modifier,
+        transitionSpec = {
+            fadeIn(Motion.fast()) togetherWith fadeOut(Motion.fast()) using
+                SizeTransform { _, _ -> Motion.medium(IntSize.VisibilityThreshold) }
+        },
+        contentKey = { it != null },
+        label = "byCategory",
+    ) { shown ->
+        Column(Modifier.semanticsOnlyWhen((shown != null) == (active != null))) {
+            if (shown != null) {
+                BudgetCategoryCard(shown, content.categories, locale)
+            } else {
+                AnimatedRow(content.selectedTotal?.takeIf { it.byCategory.isNotEmpty() }) {
+                    CategoryCard(it, content.categories, locale)
+                }
+            }
+        }
     }
 }
 
@@ -1435,6 +1609,52 @@ private fun ExpenseRow(
                 }
             }
             Text(formatMoney(expense.amount, expense.currency, locale), style = MaterialTheme.typography.titleSmall)
+        }
+    }
+}
+
+/**
+ * One income (spec §4.3): a row of its day's inset group, the income glyph in the category tile's place, the title,
+ * and "+₫X" in the tint (ruling 2). No category pill. The whole row opens the income sheet.
+ */
+@Composable
+private fun IncomeRow(
+    income: IncomeOut,
+    locale: Locale,
+    onOpen: () -> Unit,
+    modifier: Modifier = Modifier,
+    separator: Boolean = false,
+) {
+    Column(modifier) {
+        if (separator) InsetSeparator(startIndent = RowTextIndent)
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable(role = Role.Button, onClick = onOpen)
+                .padding(horizontal = Spacing.base, vertical = Spacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier
+                    .size(CategoryTileSize)
+                    .background(MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.shapes.medium),
+                contentAlignment = Alignment.Center,
+            ) {
+                // Decorative: the "+" amount says it is money in.
+                Text(INCOME_GLYPH, Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.titleMedium)
+            }
+            Text(
+                income.title,
+                Modifier.weight(1f).padding(horizontal = Spacing.md),
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                incomeAmountText(income.amount, income.currency, locale),
+                style = MaterialTheme.typography.titleSmall,
+                color = SuperinTheme.colors.tint,
+            )
         }
     }
 }

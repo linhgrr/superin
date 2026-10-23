@@ -338,26 +338,7 @@ internal fun ExpenseEditorSheet(
                 AnimatedRow(offered.takeIf { it.isNotEmpty() || draft.fund != null }) { shown ->
                     FundChips(shown, draft.fund, onPick = { onDraft(draft.copy(fund = it)) })
                 }
-                InsetGroup {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            // Role.Button: not one by shape, but it opens a picker like one.
-                            .clickable(role = Role.Button) { picking = true }
-                            // Inside the clickable, so the whole 48dp it reserves is the touch target.
-                            .minimumInteractiveComponentSize()
-                            .padding(horizontal = Spacing.base, vertical = Spacing.sm),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(stringResource(R.string.expenses_field_date), style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            draft.day.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                }
+                DateFieldRow(draft.day) { picking = true }
                 AnimatedRow(error, topGap = Spacing.md) { SuperinInlineError(it, ScreenEdge) }
             }
 
@@ -386,6 +367,32 @@ internal fun ExpenseEditorSheet(
                 picking = false
             },
         )
+    }
+}
+
+/** A sheet's date row (the expense editor's and the income sheet's): the label, then the date in the tint; a tap picks. */
+@Composable
+internal fun DateFieldRow(day: LocalDate, onClick: () -> Unit) {
+    val locale = LocalConfiguration.current.locales[0]
+    InsetGroup {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                // Role.Button: not one by shape, but it opens a picker like one.
+                .clickable(role = Role.Button, onClick = onClick)
+                // Inside the clickable, so the whole 48dp it reserves is the touch target.
+                .minimumInteractiveComponentSize()
+                .padding(horizontal = Spacing.base, vertical = Spacing.sm),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(stringResource(R.string.expenses_field_date), style = MaterialTheme.typography.bodyLarge)
+            Text(
+                day.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
     }
 }
 

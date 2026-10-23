@@ -745,6 +745,59 @@ internal fun GoalChatCard(card: GoalCard, onOpen: (() -> Unit)?) {
     }
 }
 
+/**
+ * An income after a chat write (spec §5.2, ruling 14): its title, "+₫X" in the tint, and what is left this month, or
+ * "Over by" in the error colour. Open lands on Spending with the income's sheet. Nothing on it writes: no ViewModel.
+ */
+@Composable
+internal fun IncomeChatCard(card: IncomeCard, onOpen: (() -> Unit)?) {
+    val locale = LocalConfiguration.current.locales[0]
+    ActionCard(
+        icon = AppIcon.Drawable(R.drawable.expenses_ic_app),
+        accent = EXPENSES_ACCENT,
+        appName = stringResource(R.string.expenses_title),
+        event = stringResource(R.string.expenses_card_income_logged),
+        onClick = onOpen,
+        actions = onOpen?.let { open -> { CardAction(stringResource(R.string.expenses_card_open_income), open) } },
+    ) {
+        Text(card.title, style = MaterialTheme.typography.titleMedium)
+        Text(
+            incomeAmountText(card.amount, card.currency, locale),
+            style = MaterialTheme.typography.bodyLarge,
+            color = SuperinTheme.colors.tint,
+        )
+        val left = BigDecimal(card.left)
+        val over = left.signum() < 0
+        Text(
+            stringResource(
+                if (over) R.string.expenses_card_income_over else R.string.expenses_card_income_left,
+                formatMoney(left.abs().toPlainString(), card.currency, locale),
+            ),
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (over) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Preview(name = "Income card, light", showBackground = true)
+@Composable
+private fun IncomeChatCardLight() = IncomeChatCardPreview()
+
+@Preview(name = "Income card, dark", showBackground = true, uiMode = UI_MODE_NIGHT_YES)
+@Composable
+private fun IncomeChatCardDark() = IncomeChatCardPreview()
+
+@Composable
+private fun IncomeChatCardPreview() {
+    val logged = IncomeCard("i1", "Lương", "20000000", "VND", LocalDate.of(2026, 10, 5), "17000000", null)
+    SuperinTheme {
+        Column(Modifier.padding(Spacing.base)) {
+            IncomeChatCard(logged, onOpen = {})
+            IncomeChatCard(logged.copy(title = "Hoàn tiền", amount = "200000", left = "-250000"), onOpen = {})
+        }
+    }
+}
+
 @Preview(name = "Loan card, light", showBackground = true)
 @Composable
 private fun LoanChatCardLight() = LoanChatCardPreview()
