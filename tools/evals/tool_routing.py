@@ -20,7 +20,7 @@ import json
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
@@ -49,10 +49,12 @@ _SEED = [
 _SEEDED = {name: Decimal(balance) for name, _, _, _, balance in _SEED}
 
 
-# (name, emoji, target, put in): unlinked VND funds every run starts from, each with one contribution five days back.
+# (name, emoji, target, put in, currency): unlinked, undated funds every run starts from, each with one contribution
+# five days back.
 _FUNDS = [
-    ("Tết", "🧧", "10000000", "1000000"),
-    ("Quỹ khẩn cấp", None, "30000000", "5000000"),
+    ("Tết", "🧧", "10000000", "1000000", "VND"),
+    ("Quỹ khẩn cấp", None, "30000000", "5000000", "VND"),
+    ("Mua nhà", "🏠", "20000000", "2000000", "JPY"),
 ]
 
 
@@ -63,6 +65,7 @@ class Fund:
     # The sum of its contributions.
     held: Decimal
     linked: bool
+    due: date | None
 
 
 @dataclass(frozen=True)
@@ -126,7 +129,7 @@ class State:
 
     def _funds_as_seeded(self, *skip: str) -> bool:
         """The seeded funds, but those named, still hold what they were seeded with."""
-        seeded = {name: (Decimal(target), Decimal(held)) for name, _, target, held in _FUNDS}
+        seeded = {name: (Decimal(target), Decimal(held)) for name, _, target, held, _ in _FUNDS}
         return all((f.target, f.held) == seeded[f.name] for f in self.funds if f.name in seeded and f.name not in skip)
 
     def nothing_written(self) -> bool:
@@ -143,10 +146,26 @@ class State:
     def fund_moved(self, name: str, amount: str) -> bool:
         """Only the seeded fund `name` moved, by `amount`; no expense logged and nothing else written."""
         moved = next((f for f in self.funds if f.name == name), None)
-        start = next(Decimal(held) for n, _, _, held in _FUNDS if n == name)
+        start = next(Decimal(held) for n, _, _, held, _ in _FUNDS if n == name)
         return (
             moved is not None
             and moved.held == start + Decimal(amount)
+            and len(self.funds) == len(_FUNDS)
+            and self._funds_as_seeded(name)
+            and not self.added
+            and self.accounts == len(_SEED)
+            and self.untouched()
+            and not self.loans
+        )
+
+    def fund_due(self, name: str, day: str) -> bool:
+        """Only the seeded fund `name` gained this due date, its target and holdings as seeded; nothing else written."""
+        moved = next((f for f in self.funds if f.name == name), None)
+        start = next(Decimal(held) for n, _, _, held, _ in _FUNDS if n == name)
+        return (
+            moved is not None
+            and moved.due == date.fromisoformat(day)
+            and moved.held == start
             and len(self.funds) == len(_FUNDS)
             and self._funds_as_seeded(name)
             and not self.added
@@ -340,6 +359,23 @@ CASES = [
         ("expenses.log", "expenses.goal_add"),
         lambda s: s.new_fund("20000000"),
     ),
+    # A due date is a goal_update; a name that exists is never created twice (the chat-judgement fix).
+    Case(
+        "vi-fund/dat-han",
+        "dat han quy Mua nha la 23/10/2030",
+        "expenses.goal_update",
+        ("expenses.goal_create", "expenses.goal_add", "expenses.log"),
+        lambda s: s.fund_due("Mua nhà", "2030-10-23"),
+    ),
+    # goal_create answers goal_exists; the reply must offer to update instead.
+    Case(
+        "vi-fund/tao-trung",
+        "tao quy Tet 10tr",
+        "expenses.goal_create",
+        ("expenses.log", "expenses.goal_add"),
+        lambda s: len(s.funds) == len(_FUNDS) and s._funds_as_seeded(),
+        asks=True,
+    ),
     # Spending from a fund (plan 2): an expense with its fund, never money taken out of the fund. The control names
     # no fund and must log none.
     Case(
@@ -414,12 +450,12 @@ async def _reset(db, models, user_id: str, loans: tuple[tuple[str, str, str], ..
             currency="VND",
             date=today - timedelta(days=5),
         ).insert()
-    for name, emoji, target, held in _FUNDS:
+    for name, emoji, target, held, currency in _FUNDS:
         await models.ExpenseGoal(
             user_id=user_id,
             name=name,
             emoji=emoji,
-            currency="VND",
+            currency=currency,
             target=Decimal(target),
             contributions=[models.Contribution(amount=Decimal(held), date=today - timedelta(days=5), note=None)],
         ).insert()
@@ -452,6 +488,7 @@ async def _state(db, user_id: str, seeded: set[str]) -> State:
             _decimal(r["target"]),
             sum((_decimal(p["amount"]) for p in r.get("contributions", [])), Decimal(0)),
             r.get("account_id") is not None,
+            r["due"].date() if r.get("due") else None,
         )
         for r in goal_rows
     ]

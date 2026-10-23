@@ -21,6 +21,7 @@ from .goals import (
     check_expense_fund,
     contributed,
     create_goal,
+    edit_goal,
     find_goals,
     fund_names,
     fund_sums,
@@ -91,10 +92,11 @@ _NOT_A_FUND = (
 )
 _FUND = (
     ' fund is the fund the user paid it from, only when they said so ("mua do Tet 1tr5 tu quy Tet", "paid for it'
-    ' from the trip fund"): its name or its id from expenses.goals. Leave it out otherwise -- never guess one. Such an'
-    " expense stays out of the month's budget. The result unknown_fund lists the user's funds in that currency and"
-    " logs nothing: ask which one they meant, or whether to log it without a fund. The result ambiguous_fund lists the"
-    " matches with their ids: ask which one, then call again with its id."
+    ' from the trip fund"): its name without the word fund (quy), as expenses.goal_create takes it, or its id from'
+    " expenses.goals. Leave it out otherwise -- never guess one. Such an expense stays out of the month's budget. The"
+    " result unknown_fund lists the user's funds in that currency and logs nothing: ask which one they meant, or"
+    " whether to log it without a fund. The result ambiguous_fund lists the matches with their ids: ask which one,"
+    " then call again with its id."
 )
 _KEEPS_FUND = (
     " An expense paid from a fund keeps it; the result bad_fund means that fund is in another currency, so the"
@@ -842,13 +844,16 @@ _GOAL_CREATE = (
     " none. account links the fund to one of the user's asset accounts, by its name or its id, so the fund's"
     " progress is that account's balance; leave it out unless the user asked for it. With an account, the fund is in"
     " the account's currency. The result unknown_account lists the asset accounts; ambiguous_account lists the"
-    " matches with their ids: ask which one, then call again with its id."
+    " matches with their ids: ask which one, then call again with its id. goal_exists means the user already has a"
+    " fund with that name: offer to change it with expenses.goal_update instead of creating another. A second fund"
+    " with the same name is made on the Funds screen."
 )
 _GOAL_ADD = (
     "Put money into one of the user's funds or take some out. A positive amount puts money in"
     ' ("de danh 2tr cho quy Tet", "bo 500k vao quy khan cap", "put $100 in my laptop fund"); a negative one takes it'
     ' out ("rut 500k tu quy khan cap", "take $50 out of the trip fund"). It is not an expense, and it moves no'
-    " account's balance. goal is the fund's name or its id from expenses.goals. amount is a decimal string in the"
+    " account's balance. goal is the fund's name without the word fund (quy), as expenses.goal_create takes it, or its"
+    " id from expenses.goals. amount is a decimal string in the"
     ' fund\'s currency, such as "2000000" or "-500000". date is the user\'s local date, YYYY-MM-DD; never a future'
     " date; leave it out for today. note is anything else they said about it; leave it out when there is nothing."
     " The result unknown_goal lists the user's funds: ask which one they meant, or whether to create one with"
@@ -857,11 +862,24 @@ _GOAL_ADD = (
     " account's balance: use expenses.balance_set on that account instead. The result goal_overdrawn gives what the"
     " fund holds: tell the user, never take out more."
     " Spending money from a fund is not taking it out: log the expense with expenses.log and its fund."
+    " Renaming or deleting a fund happens on the Funds screen; no tool does it."
+)
+_GOAL_UPDATE = (
+    "Change one of the user's funds: its target amount, or the day they want it by (due, YYYY-MM-DD), or clear_due to"
+    ' remove the date ("dat han quy Mua nha 23/10/2030", "doi muc tieu quy Tet thanh 15tr"). It never renames or'
+    " deletes a fund: the user does that on the Funds screen, which the card's Open button opens. The result's pace is"
+    " how much to save a month; quote it as given, in the fund's currency, and never convert it to other units."
+    " goal is the fund's name without the word fund (quy), as expenses.goal_create takes it, or its id from"
+    ' expenses.goals. target is a decimal string such as "15000000", in the fund\'s currency; leave it out to keep'
+    " it. due may be any day, past or future; leave it out to keep it, and never pass it with clear_due. The result"
+    " unknown_goal lists the user's funds: ask which one they meant. The result ambiguous_goal lists the matches with"
+    " their ids: ask which one, then call again with its id."
 )
 _GOALS = (
     "The user's funds and savings goals: each fund's progress toward its target, its due date, how much to save each"
     " month to make it in time (pace), how many months it is overdue, whether it is reached, and the account it"
     ' follows. Use it for "tiet kiem duoc bao nhieu roi", "quy Tet duoc bao nhieu roi", "how much have I saved".'
+    " Renaming or deleting a fund happens on the Funds screen; no tool does it."
 )
 
 
@@ -916,6 +934,11 @@ async def expenses_goal_create(
     due: Day | None = None,
     account: AccountName | None = None,
 ) -> dict:
+    rows = await user_goals(ctx)
+    twin = next((r for r in rows if _plain(r.name) == _plain(name)), None)
+    if twin is not None:
+        # Names are unique to the chat only: the model offers goal_update, the Funds screen can still make a twin.
+        return {"error": "goal_exists", "goal": _goal_row(await _goal_now(ctx, twin))}
     linked = None
     if account is not None:
         # Asset accounts only (deviation 8): a debt is no fund.
@@ -959,22 +982,30 @@ async def expenses_goal_create(
     return answer
 
 
+async def _goal_of(ctx: AppContext, text: str):
+    """The one fund the model named, by name or id; else the tool answer listing the funds to choose from."""
+    rows = await user_goals(ctx)
+    found = find_goals(rows, text)
+    if len(found) == 1:
+        return found[0]
+    accounts = await user_accounts(ctx)
+    today = _net_today(ctx)
+    sums = await fund_sums(ctx)
+    listed = order_goals(found or rows, accounts, sums)
+    return {
+        "error": "ambiguous_goal" if found else "unknown_goal",
+        "goals": [_goal_row(to_goal_out(r, accounts, today, sums)) for r in listed],
+    }
+
+
 @tool("expenses.goal_add", _GOAL_ADD)
 async def expenses_goal_add(
     ctx: AppContext, goal: GoalName, amount: SignedAmount, date: Day | None = None, note: GoalNote | None = None
 ) -> dict:
-    rows = await user_goals(ctx)
+    row = await _goal_of(ctx, goal)
+    if isinstance(row, dict):
+        return row
     accounts = await user_accounts(ctx)
-    today = _net_today(ctx)
-    found = find_goals(rows, goal)
-    if len(found) != 1:
-        sums = await fund_sums(ctx)
-        listed = order_goals(found or rows, accounts, sums)
-        return {
-            "error": "ambiguous_goal" if found else "unknown_goal",
-            "goals": [_goal_row(to_goal_out(r, accounts, today, sums)) for r in listed],
-        }
-    row = found[0]
     account = resolve_account(row, accounts)
     if account is not None:
         return {"error": "linked_goal", "account": account.name, "use": "expenses.balance_set"}
@@ -988,6 +1019,42 @@ async def expenses_goal_add(
         return {"error": "goal_overdrawn", "progress": f"{held:f}", "currency": row.currency}
     try:
         row = await add_to_goal(ctx, row, amount, day, note)
+    except AppError as e:
+        return _error(e)
+    out = await _goal_now(ctx, row)
+    return _goal_row(out) | {"display": _goal_card(out, "goal_added")}
+
+
+@tool("expenses.goal_update", _GOAL_UPDATE)
+async def expenses_goal_update(
+    ctx: AppContext,
+    goal: GoalName,
+    target: Amount | None = None,
+    due: Day | None = None,
+    clear_due: bool = False,
+) -> dict:
+    if due is not None and clear_due:
+        return {"error": "due_conflict"}
+    if target is None and due is None and not clear_due:
+        return {"error": "nothing_to_update"}
+    row = await _goal_of(ctx, goal)
+    if isinstance(row, dict):
+        return row
+    # Through edit_goal, as the REST whole-goal edit: the currency stays and check_goal runs. A due date is any day
+    # (spec §1.1), so check_day never runs on it. ponytail: edit_goal is read-then-$set, and one reply's tool calls run
+    # concurrently (server/agent/registry.py never sets `sequential`), so two updates on one fund in one turn can
+    # lose one; the fix is the same as add_to_goal's.
+    body = GoalIn(
+        name=row.name,
+        emoji=row.emoji,
+        currency=row.currency,
+        target=row.target if target is None else target,
+        due=None if clear_due else row.due if due is None else due,
+        account_id=row.account_id,
+        contributions=row.contributions,
+    )
+    try:
+        row = await edit_goal(ctx, str(row.id), body)
     except AppError as e:
         return _error(e)
     out = await _goal_now(ctx, row)
@@ -1020,5 +1087,6 @@ TOOLS = [
     expenses_loans,
     expenses_goal_create,
     expenses_goal_add,
+    expenses_goal_update,
     expenses_goals,
 ]

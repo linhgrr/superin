@@ -3,7 +3,6 @@ money the user recorded into it. Progress, ratio, pace and reached are derived w
 whether the link still holds. Nothing here moves an account's balance or the net worth: a goal earmarks money the net
 worth already counts."""
 
-import re
 from datetime import UTC, date, datetime
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 
@@ -31,8 +30,6 @@ from .models import (
 
 # ratio's places on the wire (spec §3).
 _RATIO_PLACES = Decimal("0.0001")
-# What a fund's name may carry around it that is not its name, once plain(): "quỹ Tết" is the fund "Tết" (deviation 7).
-_FUND_WORDS = re.compile(r"^quy\s+|\s+fund$")
 
 
 def _not_found() -> AppError:
@@ -237,18 +234,15 @@ async def find_goal(ctx: AppContext, goal_id: str) -> ExpenseGoal:
     return row
 
 
-def _bare(name: str) -> str:
-    return _FUND_WORDS.sub("", plain(name))
-
-
 def find_goals(rows: list, text: str) -> list:
-    """A goal by its id, else every goal whose name matches ignoring case, accents, spacing, and a "quỹ" before it or a
-    "fund" after it (spec §5.1, deviation 7). Names are not unique, so this may be several."""
+    """A goal by its id, else every goal whose name matches ignoring case, accents and spacing (spec §5.1). The server
+    strips no word from what the model passes: the description tells it to drop "quỹ"/"fund", and a miss answers the
+    funds to choose from. Names are not unique, so this may be several."""
     by_id = [r for r in rows if str(r.id) == text]
     if by_id:
         return by_id
-    wanted = _bare(text)
-    return [r for r in rows if _bare(r.name) == wanted]
+    wanted = plain(text)
+    return [r for r in rows if plain(r.name) == wanted]
 
 
 async def create_goal(ctx: AppContext, body: GoalIn) -> ExpenseGoal:
