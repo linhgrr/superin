@@ -85,7 +85,7 @@ Expenses, Habits and Journal key data by a **local calendar date**, never a UTC 
 - Tools that edit or delete take an id from the app's list tool. A missing id returns
   `{"error": "not_found"}`, as `reminders.delete` does. It does not raise: a raise
   becomes `tool_failed`, which the model cannot act on.
-- **A tool never takes from memory or locale a fact the user did not type.** Where a required field can be guessed (Expenses' currency), the tool takes `<field>_evidence: str`: the exact characters of the user's message that name it. The server checks that the evidence is in `ctx.user_message` (the current chat message, set by the platform for chat turns; None on REST, triggers and the notification composer) and that it actually names the thing; otherwise it returns `{"error": "ask_<field>"}` and the description tells the model to ask. A description alone does not hold: Expenses said "never guess" and the model logged VND from memory on its first day.
+- **A tool never takes from memory or locale a fact the user did not type (owner's rule, 2026-10-23).** The model picks Expenses' currency: when the user named it anywhere in the conversation, or when the conversation or the amount leaves no doubt. Otherwise it leaves `currency` out and the tool answers `{"error": "ask_currency", "used": [...]}` with the currencies in recent use, and the model asks. The server never reads the user's text. (Superseded 2026-10-23: the `<field>_evidence` check against `ctx.user_message` looped on "xác nhận".) A description alone did not hold on day one (the model logged VND from memory), hence the `ask_currency` answer.
 - REST routes live under `/v1/apps/<id>` (mounted by the platform, gated on install and
   entitlement) and take `Depends(get_app_context)`. Errors are `AppError("<id>_…")`, each
   with a string resource of the same name in the plugin's `values/` and `values-vi/`, and
@@ -208,7 +208,7 @@ indexes: (user_id, spent_on -1, _id -1)
 
 | Tool | Behaviour | Card |
 |---|---|---|
-| `expenses.log(amount, currency, currency_evidence, title, category, spent_on?)` | Logs one expense. The description says (ASCII per §1.4): *currency is the ISO code of the currency the user named in this message; currency_evidence is the amount with its currency exactly as typed (or the user's answer to an ask); a currency is named only by its sign, code or name, a trailing k means thousand, not a currency, and what you know about the user is not something they typed; if the message names none, ask — never guess*. The server returns `ask_currency` when the evidence is not in the message or names no currency. | `logged` |
+| `expenses.log(amount, currency?, title, category, spent_on?)` | Logs one expense. The description says (ASCII per §1.4): *currency is the ISO code of the currency the user named anywhere in the conversation, or that the conversation or the amount leaves no doubt about; a trailing k means thousand, not a currency; leave it out when in doubt and the tool answers ask_currency with the currencies in use, then ask*. The server returns `ask_currency` when `currency` is left out; it never reads the user's text. | `logged` |
 | `expenses.list(month?, category?, limit=20)` | read-only, newest first, `month` = `YYYY-MM` (default: the current local month). | — |
 | `expenses.summary(month?)` | read-only: per currency, the month total, totals by category, and the previous month's total. | — |
 | `expenses.update(expense_id, amount?, currency?, title?, category?, spent_on?)` | Partial update. | `updated` |
@@ -606,7 +606,7 @@ Fable reviewed this spec in place of the owner, and its fixes are folded in abov
     deferred delete.
 - **Tool descriptions:** ASCII-only, because the plugin conformance test enforces it. The spec's first `$→USD … ₫/đ→VND` wording failed it during Expenses Task 2.
 - **Future dates:** tools refuse them (`future_date`). The final review of Expenses found a model could log a planned purchase into a month the screen cannot reach.
-- **Guessable fields:** evidence parameter checked against `ctx.user_message` (Anthropic Citations shape: the API validates cited text against the source); memory is never evidence; k is thousand. Prior art also: Rasa/Dialogflow required slots reprompt and never fill from the profile; Stripe requires `currency` with no account default.
+- **Guessable fields:** the model judges and the tool answers `ask_currency` when it leaves the field out (2026-10-23; an evidence check against `ctx.user_message` was tried and dropped); k is thousand. Prior art also: Rasa/Dialogflow required slots reprompt and never fill from the profile; Stripe requires `currency` with no account default.
 - **Undo body:** what DELETE returned (Postgres `DELETE … RETURNING`, MongoDB `findOneAndDelete`, Stripe's DELETE returns the object); card params are display.
 
 ## 8. Out of scope

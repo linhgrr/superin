@@ -1,14 +1,13 @@
-import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 import httpx
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic_ai.models import infer_model
 
 from server import account, debug, health, store
 from server.agent import api as agent_api
+from server.agent.model import build_model
 from server.agent.models import AGENT_DOCUMENTS
 from server.auth import routes as auth_routes
 from server.billing import GooglePlayVerifier, StubPlayVerifier
@@ -93,19 +92,8 @@ def create_app(settings: Settings | None = None, apps_dir: Path | None = None) -
     # are all independent of the LLM), so an unconfigured model must not take
     # the whole app down: log it and leave `app.state.model = None`. The chat
     # endpoint's `require_model` dependency turns that into a pre-stream 503.
-    # One `LLM_API_KEY` for whichever provider `llm_model` names, exported under
-    # the name that provider actually reads. Every pydantic-ai provider follows
-    # the same convention -- DeepSeekProvider reads DEEPSEEK_API_KEY,
-    # OpenAIProvider reads OPENAI_API_KEY -- so the model prefix is enough to
-    # derive it, and no provider-specific branch is needed here.
-    # `setdefault`, so a real environment variable set for that provider always
-    # wins over ours (same precedence as .env loading in server/config.py).
-    provider = app.state.settings.llm_model.partition(":")[0]
-    if app.state.settings.llm_api_key and provider:
-        os.environ.setdefault(f"{provider.upper()}_API_KEY", app.state.settings.llm_api_key)
-
     try:
-        app.state.model = infer_model(app.state.settings.llm_model)
+        app.state.model = build_model(app.state.settings)
     except Exception as exc:
         logger.error("llm_model_unavailable", model=app.state.settings.llm_model, error=str(exc))
         app.state.model = None

@@ -21,8 +21,8 @@ def ctx(user_id: str, timezone: str | None = ZONE, user_message: str | None = No
 
 async def test_log_writes_and_returns_a_card_with_the_month_category_total(expenses_client, expenses_user):
     t = tools()
-    await t.expenses_log(ctx(expenses_user), Decimal("12.50"), "Breakfast", "food", "USD", "USD", date(2026, 10, 1))
-    out = await t.expenses_log(ctx(expenses_user), Decimal("14"), "Lunch", "food", "USD", "USD", date(2026, 10, 5))
+    await t.expenses_log(ctx(expenses_user), Decimal("12.50"), "Breakfast", "food", "USD", date(2026, 10, 1))
+    out = await t.expenses_log(ctx(expenses_user), Decimal("14"), "Lunch", "food", "USD", date(2026, 10, 5))
     card = out.pop("display")
     assert out["amount"] == "14" and out["spent_on"] == "2026-10-05"
     assert card["app_id"] == "expenses" and card["title"] == "Lunch"
@@ -43,7 +43,7 @@ async def test_log_writes_and_returns_a_card_with_the_month_category_total(expen
 async def test_log_defaults_to_the_users_local_today(expenses_client, expenses_user, monkeypatch):
     t = tools()
     monkeypatch.setattr(t, "_today", lambda c: date(2026, 10, 31))
-    out = await t.expenses_log(ctx(expenses_user), Decimal("3"), "Trà đá", "food", "VND", "VND")
+    out = await t.expenses_log(ctx(expenses_user), Decimal("3"), "Trà đá", "food", "VND")
     assert out["spent_on"] == "2026-10-31"
 
 
@@ -63,8 +63,8 @@ async def test_today_is_the_zones_date_not_utcs(expenses_client, expenses_user, 
 async def test_log_without_a_zone_needs_an_explicit_day(expenses_client, expenses_user):
     t = tools()
     no_zone = ctx(expenses_user, timezone=None)
-    assert await t.expenses_log(no_zone, Decimal("3"), "Coffee", "food", "USD", "USD") == {"error": "timezone_unknown"}
-    out = await t.expenses_log(no_zone, Decimal("3"), "Coffee", "food", "USD", "USD", date(2026, 10, 2))
+    assert await t.expenses_log(no_zone, Decimal("3"), "Coffee", "food", "USD") == {"error": "timezone_unknown"}
+    out = await t.expenses_log(no_zone, Decimal("3"), "Coffee", "food", "USD", date(2026, 10, 2))
     assert out["spent_on"] == "2026-10-02"
 
 
@@ -72,9 +72,9 @@ async def test_list_is_scoped_to_a_month_and_a_category_and_capped(expenses_clie
     t = tools()
     c = ctx(expenses_user)
     for i in range(3):
-        await t.expenses_log(c, Decimal("1"), f"Bus {i}", "transport", "USD", "USD", date(2026, 10, 2 + i))
-    await t.expenses_log(c, Decimal("9"), "Dinner", "food", "USD", "USD", date(2026, 10, 1))
-    await t.expenses_log(c, Decimal("9"), "Old dinner", "food", "USD", "USD", date(2026, 9, 9))
+        await t.expenses_log(c, Decimal("1"), f"Bus {i}", "transport", "USD", date(2026, 10, 2 + i))
+    await t.expenses_log(c, Decimal("9"), "Dinner", "food", "USD", date(2026, 10, 1))
+    await t.expenses_log(c, Decimal("9"), "Old dinner", "food", "USD", date(2026, 9, 9))
     rows = await t.expenses_list(c, month="2026-10", category="transport", limit=2)
     assert [r["title"] for r in rows] == ["Bus 2", "Bus 1"]
     assert len(await t.expenses_list(c, month="2026-10", limit=500)) == 4
@@ -83,8 +83,8 @@ async def test_list_is_scoped_to_a_month_and_a_category_and_capped(expenses_clie
 async def test_summary_has_totals_and_the_previous_month(expenses_client, expenses_user):
     t = tools()
     c = ctx(expenses_user)
-    await t.expenses_log(c, Decimal("10"), "Taxi", "transport", "USD", "USD", date(2026, 9, 3))
-    await t.expenses_log(c, Decimal("4.25"), "Lunch", "food", "USD", "USD", date(2026, 10, 3))
+    await t.expenses_log(c, Decimal("10"), "Taxi", "transport", "USD", date(2026, 9, 3))
+    await t.expenses_log(c, Decimal("4.25"), "Lunch", "food", "USD", date(2026, 10, 3))
     summary = await t.expenses_summary(c, month="2026-10")
     assert summary["month"] == "2026-10" and summary["previous_month"] == "2026-09"
     assert summary["totals"][0]["total"] == "4.25"
@@ -94,7 +94,7 @@ async def test_summary_has_totals_and_the_previous_month(expenses_client, expens
 async def test_update_changes_fields_and_cards_updated(expenses_client, expenses_user):
     t = tools()
     c = ctx(expenses_user)
-    logged = await t.expenses_log(c, Decimal("14"), "Lunch", "food", "USD", "USD", date(2026, 10, 5))
+    logged = await t.expenses_log(c, Decimal("14"), "Lunch", "food", "USD", date(2026, 10, 5))
     out = await t.expenses_update(c, logged["id"], amount=Decimal("15.75"), category="entertainment")
     card = out.pop("display")
     assert out["amount"] == "15.75" and out["category"] == "entertainment" and out["title"] == "Lunch"
@@ -111,7 +111,7 @@ async def test_update_and_delete_unknown_ids_say_not_found(expenses_client, expe
 
 async def test_another_users_tools_cannot_touch_my_expense(expenses_client, expenses_user):
     t = tools()
-    logged = await t.expenses_log(ctx(expenses_user), Decimal("14"), "Lunch", "food", "USD", "USD", date(2026, 10, 5))
+    logged = await t.expenses_log(ctx(expenses_user), Decimal("14"), "Lunch", "food", "USD", date(2026, 10, 5))
     other = ctx("someone-else")
     assert await t.expenses_update(other, logged["id"], title="x") == {"error": "not_found"}
     assert await t.expenses_delete(other, logged["id"]) == {"error": "not_found"}
@@ -121,7 +121,7 @@ async def test_another_users_tools_cannot_touch_my_expense(expenses_client, expe
 async def test_delete_removes(expenses_client, expenses_user):
     t = tools()
     c = ctx(expenses_user)
-    logged = await t.expenses_log(c, Decimal("14"), "Lunch", "food", "USD", "USD", date(2026, 10, 5))
+    logged = await t.expenses_log(c, Decimal("14"), "Lunch", "food", "USD", date(2026, 10, 5))
     assert await t.expenses_delete(c, logged["id"]) == {"deleted": logged["id"]}
     assert await t.expenses_list(c, month="2026-10") == []
 
@@ -129,10 +129,10 @@ async def test_delete_removes(expenses_client, expenses_user):
 @pytest.mark.parametrize(
     "args",
     [
-        {"amount": "0", "currency": "USD", "currency_evidence": "USD", "title": "x", "category": "food"},
-        {"amount": "1.999", "currency": "USD", "currency_evidence": "USD", "title": "x", "category": "food"},
-        {"amount": "5", "currency": "dollars", "currency_evidence": "USD", "title": "x", "category": "food"},
-        {"amount": "5", "currency": "USD", "currency_evidence": "USD", "title": "x", "category": " "},
+        {"amount": "0", "currency": "USD", "title": "x", "category": "food"},
+        {"amount": "1.999", "currency": "USD", "title": "x", "category": "food"},
+        {"amount": "5", "currency": "dollars", "title": "x", "category": "food"},
+        {"amount": "5", "currency": "USD", "title": "x", "category": " "},
     ],
 )
 async def test_dispatch_rejects_what_rest_rejects(expenses_client, expenses_user, args):
@@ -148,119 +148,54 @@ async def test_the_model_sees_amount_as_a_string_and_category_as_free_text(expen
     assert "enum" not in schema["properties"]["category"]
 
 
-async def test_the_log_description_leaves_an_unnamed_currency_out_and_asks_openly(expenses_client):
+async def test_the_log_description_tells_the_model_to_judge_the_currency_and_ask_openly(expenses_client):
     tool = tools().expenses_log.__tool__
-    assert "never guess" in tool.description and "k means thousand" in tool.description
-    assert "never a yes/no question" in tool.description
+    assert "ask_currency" in tool.description and "never a yes/no question" in tool.description
+    assert "k means thousand" not in tool.description and "currency_assumed" not in tool.description
     required = tool.params_schema["required"]
-    assert "currency" not in required and "currency_evidence" not in required
+    assert "currency" not in required and "currency_evidence" not in tool.params_schema["properties"]
     assert tool.description.isascii()
 
 
-@pytest.mark.parametrize(
-    ("message", "evidence", "currency"),
-    [
-        ("lunch $14", "$14", "USD"),
-        ("lunch 14 usd", "14 usd", "USD"),
-        ("ăn trưa 50.000d", "50.000d", "VND"),
-        ("cà phê 30k đồng", "30k đồng", "VND"),
-        ("coffee 3 euros", "3 euros", "EUR"),
-        ("500 THB", "500 THB", "THB"),
-        ("vnd", "vnd", "VND"),
-        ("50.000 Đồng", "50.000 dong", "VND"),
-        ("ăn trưa 50kđ", "50kđ", "VND"),
-        ("ăn trưa 50k đ", "50k đ", "VND"),
-        ("cafe 30kd", "30kd", "VND"),
-        ("ăn 50kvnd", "50kvnd", "VND"),
-        ("ăn 50VND", "50VND", "VND"),
-        ("lunch 14USD", "14USD", "USD"),
-    ],
-)
-async def test_log_accepts_a_currency_the_user_typed(expenses_client, expenses_user, message, evidence, currency):
-    out = await tools().expenses_log(
-        ctx(expenses_user, user_message=message), Decimal("5"), "x", "food", currency, evidence, date(2026, 10, 5)
-    )
-    assert out["currency"] == currency
+async def _log(c, currency=None, day=date(2026, 10, 5)) -> dict:
+    return await tools().expenses_log(ctx(c), Decimal("12000"), "Tiền ăn", "food", currency, day)
 
 
-async def _asks(expenses_user, message, evidence, currency="VND"):
-    c = ctx(expenses_user, user_message=message)
-    out = await tools().expenses_log(c, Decimal("50"), "x", "food", currency, evidence, date(2026, 10, 5))
-    assert out == {"error": "ask_currency", "used": []}  # a first-time user: no usual currency yet
-    assert await tools().expenses_list(c, month="2026-10") == []
+async def test_log_uses_the_currency_the_model_passes(expenses_client, expenses_user):
+    out = await _log(expenses_user, "JPY")
+    assert out["currency"] == "JPY" and "currency_assumed" not in out
+    assert out["display"]["params"]["currency"] == "JPY"
 
 
-async def test_a_trailing_k_is_thousand_not_a_currency(expenses_client, expenses_user):
-    await _asks(expenses_user, "ăn trưa 50k", "50k")
+async def test_log_without_a_currency_asks_even_when_every_recent_expense_is_vnd(expenses_client, expenses_user):
+    await _log(expenses_user, "VND")
+    await _log(expenses_user, "VND")
+    out = await _log(expenses_user)
+    assert out == {"error": "ask_currency", "used": ["VND"]}  # the model decides what one currency in used means
+    assert len(await tools().expenses_list(ctx(expenses_user), month="2026-10")) == 2
 
 
-async def test_an_uppercase_word_is_not_a_currency_code_unless_it_is_the_currency(expenses_client, expenses_user):
-    await _asks(expenses_user, "ăn KFC 50k", "KFC 50k")
-    await _asks(expenses_user, "cafe 1tr", "1tr")
-    await _asks(expenses_user, "ăn 50VND", "50VND", currency="USD")  # a code, but not the one being logged
-    await _asks(expenses_user, "tax vndx 5", "vndx 5")  # a longer word, not the code
-    await _asks(expenses_user, "pay 500 THB", "500 THB", currency="VND")  # a code, but not the one being logged
-
-
-async def test_log_asks_when_the_evidence_is_not_in_the_message(expenses_client, expenses_user):
-    await _asks(expenses_user, "ăn trưa 50k", "50k đ")  # fabricated quote
-    await _asks(expenses_user, "coffee 50", "VND")  # remembered, not typed
-
-
-async def test_without_a_chat_message_the_evidence_must_still_name_a_currency(expenses_client, expenses_user):
-    c = ctx(expenses_user)
-    ok = await tools().expenses_log(c, Decimal("14"), "x", "food", "USD", "$14", date(2026, 10, 5))
-    assert ok["currency"] == "USD"
-    # USD is now this user's usual currency, so an unnamed one is logged in it rather than asked.
-    other = ctx("dev-expenses-no-history")
-    out = await tools().expenses_log(other, Decimal("14"), "x", "food", "USD", "14")
-    assert out == {"error": "ask_currency", "used": []}
-
-
-async def _log(c, message: str, currency=None, evidence=None, day=date(2026, 10, 5)) -> dict:
-    return await tools().expenses_log(
-        ctx(c, user_message=message), Decimal("12000"), "Tiền ăn", "food", currency, evidence, day
-    )
-
-
-async def test_an_unnamed_currency_is_the_one_every_recent_expense_is_in(expenses_client, expenses_user):
-    await _log(expenses_user, "cơm 40.000d", "VND", "40.000d")
-    await _log(expenses_user, "xe 20k đồng", "VND", "20k đồng")
-    out = await _log(expenses_user, "ôi tiêu 12k tiền ăn hôm nay")
-    assert out["currency"] == "VND" and out["currency_assumed"] is True
-    assert out["display"]["params"]["currency"] == "VND"
-
-
-async def test_a_currency_the_model_guessed_gives_way_to_the_usual_one(expenses_client, expenses_user):
-    await _log(expenses_user, "cơm 40.000d", "VND", "40.000d")
-    out = await _log(expenses_user, "cà phê 60k", "USD", "60k")  # not typed: a guess
-    assert out["currency"] == "VND" and out["currency_assumed"] is True
-
-
-async def test_a_named_currency_wins_over_the_usual_one(expenses_client, expenses_user):
-    await _log(expenses_user, "cơm 40.000d", "VND", "40.000d")
-    out = await _log(expenses_user, "lunch $14", "USD", "$14")
-    assert out["currency"] == "USD" and "currency_assumed" not in out
+async def test_a_first_time_user_without_a_currency_is_asked_with_no_options(expenses_client, expenses_user):
+    assert await _log(expenses_user) == {"error": "ask_currency", "used": []}
+    assert await tools().expenses_list(ctx(expenses_user), month="2026-10") == []
 
 
 async def test_recent_expenses_in_two_currencies_ask_and_name_the_options(expenses_client, expenses_user):
-    await _log(expenses_user, "cơm 40.000d", "VND", "40.000d")
-    await _log(expenses_user, "lunch $14", "USD", "$14")
-    await _log(expenses_user, "xe 20k đồng", "VND", "20k đồng")
-    out = await _log(expenses_user, "ôi tiêu 12k tiền ăn hôm nay")
-    assert out == {"error": "ask_currency", "used": ["VND", "USD"]}  # most used first
-    answer = await _log(expenses_user, "VND", "VND", "VND")  # the open question's answer passes
-    assert answer["currency"] == "VND"
+    await _log(expenses_user, "VND")
+    await _log(expenses_user, "USD")
+    await _log(expenses_user, "VND")
+    assert await _log(expenses_user) == {"error": "ask_currency", "used": ["VND", "USD"]}  # most used first
+    assert (await _log(expenses_user, "VND"))["currency"] == "VND"  # the open question's answer passes
 
 
-async def test_only_recent_expenses_decide_the_usual_currency(expenses_client, expenses_user):
-    await _log(expenses_user, "lunch $14", "USD", "$14")  # long ago, then 20 in VND
+async def test_only_recent_expenses_fill_used(expenses_client, expenses_user):
+    await _log(expenses_user, "USD")  # long ago, then 20 in VND
     for _ in range(20):
-        await _log(expenses_user, "cơm 40.000d", "VND", "40.000d")
-    assert (await _log(expenses_user, "ăn 12k"))["currency"] == "VND"
+        await _log(expenses_user, "VND")
+    assert await _log(expenses_user) == {"error": "ask_currency", "used": ["VND"]}
 
 
-async def test_twenty_one_tools_registered(expenses_client):
+async def test_every_expenses_tool_is_registered(expenses_client):
     names = {t["name"] for t in (await expenses_client.get("/v1/debug/tools")).json()}
     assert {
         "expenses.log",
@@ -283,6 +218,7 @@ async def test_twenty_one_tools_registered(expenses_client):
         "expenses.loans",
         "expenses.goal_create",
         "expenses.goal_add",
+        "expenses.goal_update",
         "expenses.goals",
     } <= names
 
@@ -292,8 +228,8 @@ async def test_tools_refuse_a_future_date_against_the_users_today(expenses_clien
     monkeypatch.setattr(t, "_today", lambda c: date(2026, 10, 5))
     c = ctx(expenses_user)
     tomorrow = date(2026, 10, 6)
-    assert await t.expenses_log(c, Decimal("3"), "Coffee", "food", "USD", "USD", tomorrow) == {"error": "future_date"}
-    ok = await t.expenses_log(c, Decimal("3"), "Coffee", "food", "USD", "USD", date(2026, 10, 5))
+    assert await t.expenses_log(c, Decimal("3"), "Coffee", "food", "USD", tomorrow) == {"error": "future_date"}
+    ok = await t.expenses_log(c, Decimal("3"), "Coffee", "food", "USD", date(2026, 10, 5))
     assert ok["spent_on"] == "2026-10-05"
     assert await t.expenses_update(c, ok["id"], spent_on=tomorrow) == {"error": "future_date"}
     assert (await t.expenses_update(c, ok["id"], spent_on=date(2026, 10, 4)))["spent_on"] == "2026-10-04"
@@ -309,10 +245,8 @@ async def test_without_a_zone_the_bound_is_utc_today_plus_one(expenses_client, e
 
     monkeypatch.setattr(t, "datetime", Frozen)
     c = ctx(expenses_user, timezone=None)
-    assert await t.expenses_log(c, Decimal("3"), "Coffee", "food", "USD", "USD", date(2026, 10, 7)) == {
-        "error": "future_date"
-    }
-    ok = await t.expenses_log(c, Decimal("3"), "Coffee", "food", "USD", "USD", date(2026, 10, 6))
+    assert await t.expenses_log(c, Decimal("3"), "Coffee", "food", "USD", date(2026, 10, 7)) == {"error": "future_date"}
+    ok = await t.expenses_log(c, Decimal("3"), "Coffee", "food", "USD", date(2026, 10, 6))
     assert ok["spent_on"] == "2026-10-06"
 
 
@@ -323,21 +257,17 @@ def categories_module():
 async def test_log_takes_a_category_by_name_and_the_card_carries_its_look(expenses_client, expenses_user):
     t = tools()
     await expenses_client.put("/v1/apps/expenses/categories/food", json={"name": "Ăn uống", "emoji": "🍜"})
-    out = await t.expenses_log(
-        ctx(expenses_user), Decimal("45000"), "Bún chả", "an uong", "VND", "VND", date(2026, 10, 5)
-    )
+    out = await t.expenses_log(ctx(expenses_user), Decimal("45000"), "Bún chả", "an uong", "VND", date(2026, 10, 5))
     assert out["category"] == "food"
     assert out["display"]["params"]["categoryName"] == "Ăn uống"
     assert out["display"]["params"]["categoryEmoji"] == "🍜"
-    by_label = await t.expenses_log(
-        ctx(expenses_user), Decimal("1"), "Bus", "Transport", "USD", "USD", date(2026, 10, 5)
-    )
+    by_label = await t.expenses_log(ctx(expenses_user), Decimal("1"), "Bus", "Transport", "USD", date(2026, 10, 5))
     assert by_label["category"] == "transport"
 
 
 async def test_an_unknown_category_lists_the_users_categories_and_writes_nothing(expenses_client, expenses_user):
     t = tools()
-    out = await t.expenses_log(ctx(expenses_user), Decimal("3"), "Latte", "coffee", "USD", "USD", date(2026, 10, 5))
+    out = await t.expenses_log(ctx(expenses_user), Decimal("3"), "Latte", "coffee", "USD", date(2026, 10, 5))
     assert out["error"] == "unknown_category"
     assert [c["key"] for c in out["categories"]][:2] == ["food", "transport"]
     assert out["categories"][0] == {"key": "food", "name": "Food", "emoji": None, "is_default": True}
@@ -352,7 +282,7 @@ async def test_category_tools_create_rename_and_delete(expenses_client, expenses
     assert made["name"] == "Coffee" and made["is_default"] is False
     renamed = await t.expenses_category_update(ctx(expenses_user), "coffee", name="Cà phê")
     assert renamed["name"] == "Cà phê" and renamed["emoji"] == "☕"
-    await t.expenses_log(ctx(expenses_user), Decimal("3"), "Latte", "ca phe", "USD", "USD", date(2026, 10, 5))
+    await t.expenses_log(ctx(expenses_user), Decimal("3"), "Latte", "ca phe", "USD", date(2026, 10, 5))
     assert await t.expenses_category_delete(ctx(expenses_user), "Cà phê") == {
         "deleted": made["key"],
         "moved_expenses": 1,
@@ -371,9 +301,9 @@ ALL = ["food", "transport", "shopping", "bills", "entertainment", "health", "oth
 async def test_an_expense_card_carries_the_categorys_limit_when_a_budget_is_active(expenses_client, expenses_user):
     t, c = tools(), ctx(expenses_user)
     await budgets_module().write_limits(c, "USD", "2026-10", {"food": Decimal("300")})
-    out = await t.expenses_log(c, Decimal("14"), "Lunch", "food", "USD", "USD", date(2026, 10, 5))
+    out = await t.expenses_log(c, Decimal("14"), "Lunch", "food", "USD", date(2026, 10, 5))
     assert out["display"]["params"]["monthLimit"] == "300"
-    other = await t.expenses_log(c, Decimal("2"), "Bus", "transport", "USD", "USD", date(2026, 10, 5))
+    other = await t.expenses_log(c, Decimal("2"), "Bus", "transport", "USD", date(2026, 10, 5))
     assert other["display"]["params"]["monthLimit"] == "0"
 
 
@@ -382,7 +312,7 @@ async def test_budget_set_with_a_missing_category_writes_nothing_and_suggests(
 ):
     t, c = tools(), ctx(expenses_user)
     monkeypatch.setattr(t, "_today", lambda _: date(2026, 10, 10))
-    await t.expenses_log(c, Decimal("2740000"), "Market", "food", "VND", "VND", date(2026, 9, 5))
+    await t.expenses_log(c, Decimal("2740000"), "Market", "food", "VND", date(2026, 9, 5))
     out = await t.expenses_budget_set(c, "VND", {"food": Decimal("3000000")}, "2026-10")
     assert out["error"] == "confirm_suggestions"
     assert out["suggested"] == {k: "0" for k in ALL if k != "food"}
@@ -392,7 +322,7 @@ async def test_budget_set_with_a_missing_category_writes_nothing_and_suggests(
 
 async def test_budget_set_suggests_last_months_spending_for_what_is_missing(expenses_client, expenses_user):
     t, c = tools(), ctx(expenses_user)
-    await t.expenses_log(c, Decimal("2740000"), "Market", "food", "VND", "VND", date(2026, 9, 5))
+    await t.expenses_log(c, Decimal("2740000"), "Market", "food", "VND", date(2026, 9, 5))
     out = await t.expenses_budget_set(c, "VND", {"transport": Decimal("0")}, "2026-10")
     assert out["suggested"]["food"] == "2800000"
 
@@ -435,7 +365,7 @@ async def test_budget_reads_one_currency_with_names(expenses_client, expenses_us
     t, c = tools(), ctx(expenses_user)
     monkeypatch.setattr(t, "_today", lambda _: date(2026, 10, 3))  # before day 7: no projection yet
     await budgets_module().write_limits(c, "VND", "2026-10", {"food": Decimal("10")})
-    await t.expenses_log(c, Decimal("3"), "x", "food", "USD", "USD", date(2026, 10, 5))
+    await t.expenses_log(c, Decimal("3"), "x", "food", "USD", date(2026, 10, 5))
     out = await t.expenses_budget(c, "VND", "2026-10")
     assert out["month"] == "2026-10" and [b["currency"] for b in out["budgets"]] == ["VND"]
     assert out["budgets"][0]["rows"][0] == {
@@ -488,8 +418,8 @@ async def test_account_create_adds_the_account_in_the_named_currency_and_cards_i
 ):
     t = tools()
     fixed_today(monkeypatch)
-    c = ctx(expenses_user, user_message="thêm tài khoản VCB 10tr đồng")
-    out = await t.expenses_account_create(c, "VCB", "asset", Decimal("10000000"), "bank", None, "VND", "10tr đồng")
+    c = ctx(expenses_user)
+    out = await t.expenses_account_create(c, "VCB", "asset", Decimal("10000000"), "bank", None, "VND")
     card = out.pop("display")
     assert out == {
         "id": out["id"],
@@ -520,26 +450,30 @@ async def test_account_create_without_a_type_is_other_and_a_wrong_type_lists_the
     t = tools()
     fixed_today(monkeypatch)
     c = ctx(expenses_user)
-    assert (await t.expenses_account_create(c, "Nha", "asset", Decimal("1"), None, None, "VND", "VND"))[
-        "type"
-    ] == "other"
-    assert await t.expenses_account_create(c, "Visa", "debt", Decimal("1"), "bank", None, "VND", "VND") == {
+    assert (await t.expenses_account_create(c, "Nha", "asset", Decimal("1"), None, None, "VND"))["type"] == "other"
+    assert await t.expenses_account_create(c, "Visa", "debt", Decimal("1"), "bank", None, "VND") == {
         "error": "bad_account_type",
         "types": ["credit_card", "loan", "other"],
     }
 
 
-async def test_account_create_follows_the_log_currency_rule(expenses_client, expenses_user, monkeypatch):
+async def test_account_create_takes_the_models_currency_or_asks(expenses_client, expenses_user, monkeypatch):
     t = tools()
     fixed_today(monkeypatch)
     c = ctx(expenses_user)
-    await t.expenses_log(c, Decimal("50000"), "Pho", "food", "VND", "VND", date(2026, 10, 20))
-    out = await t.expenses_account_create(c, "Cash", "asset", Decimal("200000"), "cash")
-    assert out["currency"] == "VND" and out["currency_assumed"] is True
-    await t.expenses_log(c, Decimal("5"), "Coffee", "food", "USD", "USD", date(2026, 10, 20))
+    jpy = await t.expenses_account_create(c, "Cash", "asset", Decimal("200000"), "cash", None, "JPY")
+    assert jpy["currency"] == "JPY" and "currency_assumed" not in jpy
+    await t.expenses_log(c, Decimal("50000"), "Pho", "food", "VND", date(2026, 10, 20))
+    await t.expenses_log(c, Decimal("50000"), "Pho", "food", "VND", date(2026, 10, 20))
+    # Every recent expense is VND, yet the server no longer defaults: the model judges `used`.
     assert await t.expenses_account_create(c, "Wallet", "asset", Decimal("1"), "cash") == {
         "error": "ask_currency",
-        "used": ["USD", "VND"],
+        "used": ["VND"],
+    }
+    await t.expenses_log(c, Decimal("5"), "Coffee", "food", "USD", date(2026, 10, 20))
+    assert await t.expenses_account_create(c, "Wallet", "asset", Decimal("1"), "cash") == {
+        "error": "ask_currency",
+        "used": ["VND", "USD"],
     }
 
 
@@ -547,12 +481,12 @@ async def test_account_create_needs_a_zone_or_a_day_and_refuses_the_future(expen
     t = tools()
     fixed_today(monkeypatch)
     no_zone = ctx(expenses_user, timezone=None)
-    assert await t.expenses_account_create(no_zone, "VCB", "asset", Decimal("1"), "bank", None, "VND", "VND") == {
+    assert await t.expenses_account_create(no_zone, "VCB", "asset", Decimal("1"), "bank", None, "VND") == {
         "error": "timezone_unknown"
     }
     tomorrow = date(2026, 10, 22)
     assert await t.expenses_account_create(
-        ctx(expenses_user), "VCB", "asset", Decimal("1"), "bank", tomorrow, "VND", "VND"
+        ctx(expenses_user), "VCB", "asset", Decimal("1"), "bank", tomorrow, "VND"
     ) == {"error": "future_date"}
 
 
@@ -561,8 +495,8 @@ async def test_account_create_stops_at_the_cap(expenses_client, expenses_user, m
     fixed_today(monkeypatch)
     monkeypatch.setattr(sys.modules["superin_apps.expenses.service.accounts"], "ACCOUNT_CAP", 1)
     c = ctx(expenses_user)
-    await t.expenses_account_create(c, "VCB", "asset", Decimal("1"), "bank", None, "VND", "VND")
-    assert await t.expenses_account_create(c, "Momo", "asset", Decimal("1"), "ewallet", None, "VND", "VND") == {
+    await t.expenses_account_create(c, "VCB", "asset", Decimal("1"), "bank", None, "VND")
+    assert await t.expenses_account_create(c, "Momo", "asset", Decimal("1"), "ewallet", None, "VND") == {
         "error": "account_limit"
     }
 
@@ -573,10 +507,8 @@ async def test_balance_set_writes_the_balance_and_its_card_shows_the_account_and
     t = tools()
     fixed_today(monkeypatch)
     c = ctx(expenses_user)
-    await t.expenses_account_create(c, "VCB", "asset", Decimal("9000000"), "bank", date(2026, 9, 15), "VND", "VND")
-    await t.expenses_account_create(
-        c, "Visa", "debt", Decimal("2000000"), "credit_card", date(2026, 10, 1), "VND", "VND"
-    )
+    await t.expenses_account_create(c, "VCB", "asset", Decimal("9000000"), "bank", date(2026, 9, 15), "VND")
+    await t.expenses_account_create(c, "Visa", "debt", Decimal("2000000"), "credit_card", date(2026, 10, 1), "VND")
     out = await t.expenses_balance_set(c, "vcb", Decimal("12000000"))
     card = out.pop("display")
     assert (out["name"], out["balance"], out["balance_date"]) == ("VCB", "12000000", "2026-10-21")
@@ -598,7 +530,7 @@ async def test_balance_set_says_history_full_for_a_new_day_past_the_cap(expenses
     fixed_today(monkeypatch)
     monkeypatch.setattr(sys.modules["superin_apps.expenses.service.accounts"], "SNAPSHOT_CAP", 1)
     c = ctx(expenses_user)
-    await t.expenses_account_create(c, "VCB", "asset", Decimal("1"), "bank", None, "VND", "VND")
+    await t.expenses_account_create(c, "VCB", "asset", Decimal("1"), "bank", None, "VND")
     assert await t.expenses_balance_set(c, "VCB", Decimal("2"), date(2026, 10, 20)) == {"error": "history_full"}
     assert (await t.expenses_balance_set(c, "VCB", Decimal("3")))["balance"] == "3"
 
@@ -609,7 +541,7 @@ async def test_balance_set_matches_a_name_ignoring_case_accents_and_spacing(
     t = tools()
     fixed_today(monkeypatch)
     c = ctx(expenses_user)
-    await t.expenses_account_create(c, "Ví  MoMo", "asset", Decimal("500000"), "ewallet", None, "VND", "VND")
+    await t.expenses_account_create(c, "Ví  MoMo", "asset", Decimal("500000"), "ewallet", None, "VND")
     assert (await t.expenses_balance_set(c, "vi momo", Decimal("750000")))["balance"] == "750000"
 
 
@@ -619,7 +551,7 @@ async def test_an_unknown_account_lists_the_users_accounts_and_writes_nothing(
     t = tools()
     fixed_today(monkeypatch)
     c = ctx(expenses_user)
-    await t.expenses_account_create(c, "VCB", "asset", Decimal("10000000"), "bank", None, "VND", "VND")
+    await t.expenses_account_create(c, "VCB", "asset", Decimal("10000000"), "bank", None, "VND")
     assert await t.expenses_balance_set(c, "Techcombank", Decimal("3000000")) == {
         "error": "unknown_account",
         "accounts": [{"name": "VCB", "kind": "asset", "currency": "VND"}],
@@ -632,8 +564,8 @@ async def test_two_accounts_with_one_name_ask_which_and_an_id_settles_it(expense
     t = tools()
     fixed_today(monkeypatch)
     c = ctx(expenses_user)
-    vnd = await t.expenses_account_create(c, "Cash", "asset", Decimal("200000"), "cash", None, "VND", "VND")
-    usd = await t.expenses_account_create(c, "Cash", "asset", Decimal("50"), "cash", None, "USD", "USD")
+    vnd = await t.expenses_account_create(c, "Cash", "asset", Decimal("200000"), "cash", None, "VND")
+    usd = await t.expenses_account_create(c, "Cash", "asset", Decimal("50"), "cash", None, "USD")
     assert await t.expenses_balance_set(c, "cash", Decimal("1")) == {
         "error": "ambiguous_account",
         "accounts": [
@@ -651,7 +583,7 @@ async def test_balance_set_back_fills_a_past_day_without_moving_the_balance(
     t = tools()
     fixed_today(monkeypatch)
     c = ctx(expenses_user)
-    await t.expenses_account_create(c, "VCB", "asset", Decimal("10000000"), "bank", None, "VND", "VND")
+    await t.expenses_account_create(c, "VCB", "asset", Decimal("10000000"), "bank", None, "VND")
     out = await t.expenses_balance_set(c, "VCB", Decimal("9000000"), date(2026, 10, 1))
     assert (out["balance"], out["balance_date"]) == ("10000000", "2026-10-21")
     assert out["display"]["params"]["accountBalance"] == "10000000"
@@ -661,7 +593,7 @@ async def test_balance_set_back_fills_a_past_day_without_moving_the_balance(
 async def test_balance_set_without_a_zone_needs_a_day(expenses_client, expenses_user, monkeypatch):
     t = tools()
     fixed_today(monkeypatch)
-    await t.expenses_account_create(ctx(expenses_user), "VCB", "asset", Decimal("1"), "bank", None, "VND", "VND")
+    await t.expenses_account_create(ctx(expenses_user), "VCB", "asset", Decimal("1"), "bank", None, "VND")
     no_zone = ctx(expenses_user, timezone=None)
     assert await t.expenses_balance_set(no_zone, "VCB", Decimal("2")) == {"error": "timezone_unknown"}
     assert (await t.expenses_balance_set(no_zone, "VCB", Decimal("2"), date(2026, 10, 20)))["balance"] == "1"
@@ -671,11 +603,9 @@ async def test_net_worth_reads_every_currency_and_cards_the_one_asked_for(expens
     t = tools()
     fixed_today(monkeypatch)
     c = ctx(expenses_user)
-    await t.expenses_account_create(c, "VCB", "asset", Decimal("10000000"), "bank", date(2026, 9, 15), "VND", "VND")
-    await t.expenses_account_create(
-        c, "Visa", "debt", Decimal("2000000"), "credit_card", date(2026, 10, 1), "VND", "VND"
-    )
-    await t.expenses_account_create(c, "Chase", "asset", Decimal("300"), "bank", date(2026, 10, 20), "USD", "USD")
+    await t.expenses_account_create(c, "VCB", "asset", Decimal("10000000"), "bank", date(2026, 9, 15), "VND")
+    await t.expenses_account_create(c, "Visa", "debt", Decimal("2000000"), "credit_card", date(2026, 10, 1), "VND")
+    await t.expenses_account_create(c, "Chase", "asset", Decimal("300"), "bank", date(2026, 10, 20), "USD")
     out = await t.expenses_net_worth(c)
     card = out.pop("display")
     assert out == {
@@ -743,7 +673,7 @@ async def test_net_worth_without_a_zone_reads_as_of_the_utc_date(expenses_client
     t = tools()
     fixed_today(monkeypatch)
     c = ctx(expenses_user)
-    await t.expenses_account_create(c, "VCB", "asset", Decimal("100"), "bank", date(2026, 9, 15), "VND", "VND")
+    await t.expenses_account_create(c, "VCB", "asset", Decimal("100"), "bank", date(2026, 9, 15), "VND")
     await t.expenses_balance_set(c, "VCB", Decimal("150"), date(2026, 10, 1))
 
     class Frozen(datetime):
@@ -764,9 +694,7 @@ async def test_account_create_without_a_zone_takes_an_explicit_past_day(expenses
     t = tools()
     fixed_today(monkeypatch)
     no_zone = ctx(expenses_user, timezone=None)
-    out = await t.expenses_account_create(
-        no_zone, "VCB", "asset", Decimal("1"), "bank", date(2026, 10, 1), "VND", "VND"
-    )
+    out = await t.expenses_account_create(no_zone, "VCB", "asset", Decimal("1"), "bank", date(2026, 10, 1), "VND")
     assert (out["balance_date"], out["display"]["params"]["accountName"]) == ("2026-10-01", "VCB")
 
 
@@ -776,9 +704,9 @@ async def test_net_worth_for_a_currency_the_user_does_not_hold_shows_the_first(
     t = tools()
     fixed_today(monkeypatch)
     c = ctx(expenses_user)
-    await t.expenses_account_create(c, "Chase", "asset", Decimal("2"), "bank", None, "USD", "USD")
-    await t.expenses_account_create(c, "VCB", "asset", Decimal("1"), "bank", None, "VND", "VND")
-    await t.expenses_account_create(c, "Momo", "asset", Decimal("1"), "ewallet", None, "VND", "VND")
+    await t.expenses_account_create(c, "Chase", "asset", Decimal("2"), "bank", None, "USD")
+    await t.expenses_account_create(c, "VCB", "asset", Decimal("1"), "bank", None, "VND")
+    await t.expenses_account_create(c, "Momo", "asset", Decimal("1"), "ewallet", None, "VND")
     # First is the currency with the most accounts, as the screen orders them.
     assert (await t.expenses_net_worth(c, "EUR"))["display"]["params"]["currency"] == "VND"
 
@@ -789,7 +717,7 @@ async def test_a_write_whose_account_vanishes_before_its_card_says_account_not_f
     t = tools()
     fixed_today(monkeypatch)
     c = ctx(expenses_user)
-    await t.expenses_account_create(c, "VCB", "asset", Decimal("1"), "bank", None, "VND", "VND")
+    await t.expenses_account_create(c, "VCB", "asset", Decimal("1"), "bank", None, "VND")
     real = t.set_balance
     accounts = sys.modules["superin_apps.expenses.service.accounts"]
 
@@ -820,9 +748,7 @@ async def test_the_balance_tools_own_the_balance_sentences_and_never_create_unas
 
 
 async def _lend(c, person: str, direction: str = "lent", amount: str = "500000", **kw) -> dict:
-    out = await tools().expenses_lend(
-        c, person, direction, Decimal(amount), currency="VND", currency_evidence="VND", **kw
-    )
+    out = await tools().expenses_lend(c, person, direction, Decimal(amount), currency="VND", **kw)
     assert "error" not in out, out
     return out
 
@@ -830,14 +756,13 @@ async def _lend(c, person: str, direction: str = "lent", amount: str = "500000",
 async def test_lend_records_a_loan_in_the_named_currency_and_cards_it(expenses_client, expenses_user, monkeypatch):
     t = tools()
     fixed_today(monkeypatch)
-    c = ctx(expenses_user, user_message="cho Nam mượn 500k đồng, cuối tháng trả")
+    c = ctx(expenses_user)
     out = await t.expenses_lend(
         c,
         "Nam",
         "lent",
         Decimal("500000"),
         currency="VND",
-        currency_evidence="500k đồng",
         due=date(2026, 10, 31),
         note="tiền nhà",
     )
@@ -871,21 +796,23 @@ async def test_lend_records_a_loan_in_the_named_currency_and_cards_it(expenses_c
     }
 
 
-async def test_lend_follows_the_log_currency_rule_and_the_date_rules(expenses_client, expenses_user, monkeypatch):
+async def test_lend_takes_the_models_currency_or_asks_and_keeps_the_date_rules(
+    expenses_client, expenses_user, monkeypatch
+):
     t = tools()
     fixed_today(monkeypatch)
-    c = ctx(expenses_user, user_message="Nam nợ tôi 500k")
+    c = ctx(expenses_user)
     assert await t.expenses_lend(c, "Nam", "lent", Decimal("500000")) == {"error": "ask_currency", "used": []}
-    await t.expenses_log(ctx(expenses_user), Decimal("40000"), "Phở", "food", "VND", "VND", date(2026, 10, 20))
-    out = await t.expenses_lend(c, "Nam", "lent", Decimal("500000"))
-    assert (out["currency"], out["currency_assumed"]) == ("VND", True)
-    # "$2" is not in the message: a currency the model guessed gives way to the usual one.
-    out = await t.expenses_lend(c, "Lan", "borrowed", Decimal("2"), currency="USD", currency_evidence="$2")
-    assert (out["currency"], out["currency_assumed"]) == ("VND", True)
-    assert await t.expenses_lend(c, "Nam", "lent", Decimal("1"), date=date(2026, 10, 22)) == {"error": "future_date"}
-    assert await t.expenses_lend(c, "Nam", "lent", Decimal("1"), date=date(1999, 12, 31)) == {"error": "date_too_old"}
+    await t.expenses_log(c, Decimal("40000"), "Phở", "food", "VND", date(2026, 10, 20))
+    assert await t.expenses_lend(c, "Nam", "lent", Decimal("500000")) == {"error": "ask_currency", "used": ["VND"]}
+    out = await t.expenses_lend(c, "Nam", "lent", Decimal("500000"), currency="JPY")
+    assert out["currency"] == "JPY" and "currency_assumed" not in out
+    out = await t.expenses_lend(c, "Lan", "borrowed", Decimal("2"), currency="USD")
+    assert out["currency"] == "USD"
+    assert await t.expenses_lend(c, "Nam", "lent", Decimal("1"), "VND", date(2026, 10, 22)) == {"error": "future_date"}
+    assert await t.expenses_lend(c, "Nam", "lent", Decimal("1"), "VND", date(1999, 12, 31)) == {"error": "date_too_old"}
     no_zone = ctx(expenses_user, timezone=None)
-    assert await t.expenses_lend(no_zone, "Nam", "lent", Decimal("1")) == {"error": "timezone_unknown"}
+    assert await t.expenses_lend(no_zone, "Nam", "lent", Decimal("1"), "VND") == {"error": "timezone_unknown"}
     assert len((await t.expenses_loans(c))["loans"]) == 2
 
 
@@ -1023,7 +950,7 @@ async def test_net_worth_counts_and_lists_the_open_loans(expenses_client, expens
     t = tools()
     fixed_today(monkeypatch)
     c = ctx(expenses_user)
-    await t.expenses_account_create(c, "VCB", "asset", Decimal("10000000"), "bank", date(2026, 9, 15), "VND", "VND")
+    await t.expenses_account_create(c, "VCB", "asset", Decimal("10000000"), "bank", date(2026, 9, 15), "VND")
     nam = await _lend(c, "Nam", due=date(2026, 10, 31))
     lan = await _lend(c, "Lan", "borrowed", "2000000")
     await _lend(c, "Hùng", amount="100000")
@@ -1106,7 +1033,7 @@ async def test_the_loan_tools_own_the_lending_sentences(expenses_client):
 
 
 async def _fund(c, name: str, target: str = "10000000", **kw) -> dict:
-    out = await tools().expenses_goal_create(c, name, Decimal(target), currency="VND", currency_evidence="VND", **kw)
+    out = await tools().expenses_goal_create(c, name, Decimal(target), currency="VND", **kw)
     assert "error" not in out, out
     return out
 
@@ -1116,10 +1043,8 @@ async def test_goal_create_records_a_fund_in_the_named_currency_and_cards_it(
 ):
     t = tools()
     fixed_today(monkeypatch)
-    c = ctx(expenses_user, user_message="tạo quỹ mua laptop 20tr đồng trước Tết")
-    out = await t.expenses_goal_create(
-        c, "Laptop", Decimal("20000000"), currency="VND", currency_evidence="20tr đồng", due=date(2027, 2, 6)
-    )
+    c = ctx(expenses_user)
+    out = await t.expenses_goal_create(c, "Laptop", Decimal("20000000"), currency="VND", due=date(2027, 2, 6))
     card = out.pop("display")
     # October to February, this month counted: five months of 4,000,000.
     assert out == {
@@ -1150,18 +1075,19 @@ async def test_goal_create_records_a_fund_in_the_named_currency_and_cards_it(
     }
 
 
-async def test_goal_create_follows_the_log_currency_rule_and_stops_at_the_cap(
+async def test_goal_create_takes_the_models_currency_or_asks_and_stops_at_the_cap(
     expenses_client, expenses_user, monkeypatch
 ):
     t = tools()
     fixed_today(monkeypatch)
-    c = ctx(expenses_user, user_message="tạo quỹ mua laptop 20tr")
+    c = ctx(expenses_user)
     assert await t.expenses_goal_create(c, "Laptop", Decimal("20000000")) == {"error": "ask_currency", "used": []}
-    await t.expenses_log(ctx(expenses_user), Decimal("40000"), "Phở", "food", "VND", "VND", date(2026, 10, 20))
-    out = await t.expenses_goal_create(c, "Laptop", Decimal("20000000"))
-    assert (out["currency"], out["currency_assumed"]) == ("VND", True)
+    await t.expenses_log(c, Decimal("40000"), "Phở", "food", "VND", date(2026, 10, 20))
+    assert await t.expenses_goal_create(c, "Laptop", Decimal("20000000")) == {"error": "ask_currency", "used": ["VND"]}
+    out = await t.expenses_goal_create(c, "Laptop", Decimal("20000000"), currency="JPY")
+    assert out["currency"] == "JPY"
     monkeypatch.setattr(sys.modules["superin_apps.expenses.service.goals"], "GOAL_CAP", 1)
-    assert await t.expenses_goal_create(c, "Xe", Decimal("1"), "VND", "VND") == {"error": "goal_limit"}
+    assert await t.expenses_goal_create(c, "Xe", Decimal("1"), "VND") == {"error": "goal_limit"}
 
 
 async def test_goal_create_links_an_asset_account_by_name_and_takes_its_currency(
@@ -1170,15 +1096,10 @@ async def test_goal_create_links_an_asset_account_by_name_and_takes_its_currency
     t = tools()
     fixed_today(monkeypatch)
     c = ctx(expenses_user)
-    await t.expenses_account_create(c, "VCB Tiết kiệm", "asset", Decimal("3000000"), "savings", None, "VND", "VND")
-    await t.expenses_account_create(c, "Visa", "debt", Decimal("100"), "credit_card", None, "USD", "USD")
+    await t.expenses_account_create(c, "VCB Tiết kiệm", "asset", Decimal("3000000"), "savings", None, "VND")
+    await t.expenses_account_create(c, "Visa", "debt", Decimal("100"), "credit_card", None, "USD")
     out = await t.expenses_goal_create(c, "Nhà", Decimal("5000000"), account="vcb tiet kiem")
-    assert (out["currency"], out["account"], out["progress"], "currency_assumed" in out) == (
-        "VND",
-        "VCB Tiết kiệm",
-        "3000000",
-        False,
-    )
+    assert (out["currency"], out["account"], out["progress"]) == ("VND", "VCB Tiết kiệm", "3000000")
     assert out["display"]["params"]["progress"] == "3000000"
     # Debts are no link: only asset accounts are matched or listed.
     assert await t.expenses_goal_create(c, "Xe", Decimal("1"), account="Visa") == {
@@ -1186,11 +1107,9 @@ async def test_goal_create_links_an_asset_account_by_name_and_takes_its_currency
         "accounts": [{"name": "VCB Tiết kiệm", "currency": "VND"}],
     }
     # A currency the user named that is not the account's is refused, never converted.
-    named = await t.expenses_goal_create(
-        c, "Xe", Decimal("1"), currency="USD", currency_evidence="USD", account="VCB Tiết kiệm"
-    )
+    named = await t.expenses_goal_create(c, "Xe", Decimal("1"), currency="USD", account="VCB Tiết kiệm")
     assert named == {"error": "goal_account"}
-    await t.expenses_account_create(c, "VCB Tiết kiệm", "asset", Decimal("1"), "savings", None, "VND", "VND")
+    await t.expenses_account_create(c, "VCB Tiết kiệm", "asset", Decimal("1"), "savings", None, "VND")
     two = await t.expenses_goal_create(c, "Xe", Decimal("1"), account="VCB Tiết kiệm")
     assert two["error"] == "ambiguous_account" and len(two["accounts"]) == 2
     by_id = await t.expenses_goal_create(c, "Xe", Decimal("1"), account=two["accounts"][1]["id"])
@@ -1200,10 +1119,9 @@ async def test_goal_create_links_an_asset_account_by_name_and_takes_its_currency
 async def test_goal_add_puts_money_in_and_takes_it_out_and_never_overdraws(expenses_client, expenses_user, monkeypatch):
     t = tools()
     fixed_today(monkeypatch)
-    # No chat message: _fund's currency evidence "VND" is then judged on its own.
     c = ctx(expenses_user)
     await _fund(c, "Tết")
-    out = await t.expenses_goal_add(c, "quỹ tết", Decimal("2000000"), note="lương")
+    out = await t.expenses_goal_add(c, "tết", Decimal("2000000"), note="lương")
     card = out.pop("display")
     assert (out["progress"], out["reached"], out["pace"]) == ("2000000", False, None)
     assert card["params"]["event"] == "goal_added" and card["params"]["progress"] == "2000000"
@@ -1221,6 +1139,114 @@ async def test_goal_add_puts_money_in_and_takes_it_out_and_never_overdraws(expen
     assert (await t.expenses_goals(c))["goals"][0]["progress"] == "1500000"
 
 
+async def _twin(c, name: str) -> str:
+    """A second fund of the same name, as the Funds screen makes one (REST create: names are not unique)."""
+    g = sys.modules["superin_apps.expenses.service.goals"]
+    body = sys.modules["superin_apps.expenses.service.models"].GoalIn(
+        name=name, emoji=None, currency="VND", target=Decimal("5000000"), due=None, account_id=None, contributions=[]
+    )
+    return str((await g.create_goal(c, body)).id)
+
+
+async def test_a_fund_word_is_not_stripped_so_the_model_gets_the_funds_to_choose_from(
+    expenses_client, expenses_user, monkeypatch
+):
+    t = tools()
+    fixed_today(monkeypatch)
+    c = ctx(expenses_user)
+    tet = await _fund(c, "Tết")
+    out = await t.expenses_goal_add(c, "quỹ Tết", Decimal("1"))
+    assert out["error"] == "unknown_goal" and [g["id"] for g in out["goals"]] == [tet["id"]]
+    out = await t.expenses_log(c, Decimal("1"), "Kẹo", "shopping", "VND", date(2026, 10, 5), fund="quy Tet")
+    assert out["error"] == "unknown_fund" and [f["id"] for f in out["funds"]] == [tet["id"]]
+
+
+async def test_goal_create_refuses_a_second_fund_with_the_same_name_and_creates_nothing(
+    expenses_client, expenses_user, monkeypatch
+):
+    t = tools()
+    fixed_today(monkeypatch)
+    c = ctx(expenses_user)
+    tet = await _fund(c, "Tết")
+    out = await t.expenses_goal_create(c, "tet", Decimal("1"), currency="VND")
+    assert out["error"] == "goal_exists" and out["goal"]["id"] == tet["id"] and out["goal"]["target"] == "10000000"
+    assert len((await t.expenses_goals(c))["goals"]) == 1
+    # goal_exists comes before ask_currency, and ignores the currency the model passes.
+    assert (await t.expenses_goal_create(c, "tet", Decimal("1")))["error"] == "goal_exists"
+    other = await t.expenses_goal_create(c, "tet", Decimal("1"), currency="USD")
+    assert other["error"] == "goal_exists" and other["goal"]["currency"] == "VND"
+    assert len((await t.expenses_goals(c))["goals"]) == 1
+
+
+async def test_goal_update_keeps_the_funds_emoji(expenses_client, expenses_user, monkeypatch):
+    t = tools()
+    fixed_today(monkeypatch)
+    c = ctx(expenses_user)
+    fund = await _fund(c, "Tết")
+    goals = sys.modules["superin_apps.expenses.service.goals"]
+    # No tool sets an emoji: the Funds screen does.
+    await (await goals.find_goal(c, fund["id"])).set({"emoji": "🧧"})
+    await t.expenses_goal_update(c, "Tết", due=date(2027, 2, 6))
+    assert (await goals.find_goal(c, fund["id"])).emoji == "🧧"
+
+
+async def test_goal_update_sets_the_due_date_and_answers_the_pace_on_the_goal_card(
+    expenses_client, expenses_user, monkeypatch
+):
+    t = tools()
+    fixed_today(monkeypatch)
+    c = ctx(expenses_user)
+    await _fund(c, "Mua nhà", target="20000000")
+    out = await t.expenses_goal_update(c, "mua nha", due=date(2027, 2, 6))
+    card = out.pop("display")
+    assert out["due"] == "2027-02-06" and out["pace"] == {"per_month": "4000000", "months_left": 5}
+    assert card["params"]["event"] == "goal_added" and card["params"]["due"] == "2027-02-06"
+    assert len(card["params"]) == 8
+    # A past date is allowed (spec 1.1): the fund is then overdue.
+    out = await t.expenses_goal_update(c, "Mua nhà", due=date(2026, 1, 6))
+    assert out["due"] == "2026-01-06" and out["overdue_months"] is not None
+
+
+async def test_goal_update_changes_the_target_clears_the_due_and_keeps_the_rest(
+    expenses_client, expenses_user, monkeypatch
+):
+    t = tools()
+    fixed_today(monkeypatch)
+    c = ctx(expenses_user)
+    fund = await _fund(c, "Tết", due=date(2027, 2, 6))
+    await t.expenses_goal_add(c, "Tết", Decimal("1000000"))
+    out = await t.expenses_goal_update(c, fund["id"], target=Decimal("15000000"))
+    assert (out["target"], out["due"], out["progress"], out["name"]) == ("15000000", "2027-02-06", "1000000", "Tết")
+    out = await t.expenses_goal_update(c, "Tết", clear_due=True)
+    assert (out["due"], out["pace"], out["target"], out["progress"]) == (None, None, "15000000", "1000000")
+
+
+async def test_goal_update_edits_a_linked_funds_target(expenses_client, expenses_user, monkeypatch):
+    t = tools()
+    fixed_today(monkeypatch)
+    c = ctx(expenses_user)
+    await t.expenses_account_create(c, "VCB", "asset", Decimal("3000000"), currency="VND")
+    await t.expenses_goal_create(c, "Nhà", Decimal("5000000"), account="VCB")
+    out = await t.expenses_goal_update(c, "Nhà", target=Decimal("9000000"))
+    assert (out["target"], out["account"], out["progress"]) == ("9000000", "VCB", "3000000")
+
+
+async def test_goal_update_answers_dicts_for_a_bad_call(expenses_client, expenses_user, monkeypatch):
+    t = tools()
+    fixed_today(monkeypatch)
+    c = ctx(expenses_user)
+    first = await _fund(c, "Tết")
+    assert await t.expenses_goal_update(c, "Tết") == {"error": "nothing_to_update"}
+    both = await t.expenses_goal_update(c, "Tết", due=date(2027, 2, 6), clear_due=True)
+    assert both == {"error": "due_conflict"}
+    unknown = await t.expenses_goal_update(c, "Laptop", target=Decimal("1"))
+    assert unknown["error"] == "unknown_goal" and [g["id"] for g in unknown["goals"]] == [first["id"]]
+    second = {"id": await _twin(c, "Tết")}
+    two = await t.expenses_goal_update(c, "Tết", target=Decimal("1"))
+    assert two["error"] == "ambiguous_goal" and [g["id"] for g in two["goals"]] == [first["id"], second["id"]]
+    assert (await t.expenses_goal_update(c, second["id"], target=Decimal("1")))["target"] == "1"
+
+
 async def test_an_unknown_fund_lists_the_funds_two_ask_which_and_an_id_settles_it(
     expenses_client, expenses_user, monkeypatch
 ):
@@ -1228,7 +1254,7 @@ async def test_an_unknown_fund_lists_the_funds_two_ask_which_and_an_id_settles_i
     fixed_today(monkeypatch)
     c = ctx(expenses_user)
     first = await _fund(c, "Tết")
-    second = await _fund(c, "Tết", target="5000000")
+    second = {"id": await _twin(c, "Tết")}
     unknown = await t.expenses_goal_add(c, "Laptop", Decimal("1"))
     assert unknown["error"] == "unknown_goal" and [g["id"] for g in unknown["goals"]] == [first["id"], second["id"]]
     two = await t.expenses_goal_add(c, "Tết", Decimal("1"))
@@ -1241,7 +1267,7 @@ async def test_goal_add_to_a_linked_fund_names_its_account_and_balance_set(expen
     t = tools()
     fixed_today(monkeypatch)
     c = ctx(expenses_user)
-    await t.expenses_account_create(c, "VCB", "asset", Decimal("3000000"), "bank", None, "VND", "VND")
+    await t.expenses_account_create(c, "VCB", "asset", Decimal("3000000"), "bank", None, "VND")
     await t.expenses_goal_create(c, "Nhà", Decimal("5000000"), account="VCB")
     assert await t.expenses_goal_add(c, "Nhà", Decimal("1")) == {
         "error": "linked_goal",
@@ -1301,6 +1327,18 @@ async def test_the_fund_tools_own_the_saving_sentences(expenses_client):
     for phrase in ('"de danh 2tr cho quy Tet"', '"rut 500k tu quy khan cap"', "linked_goal", "expenses.balance_set"):
         assert phrase in add
     assert "not an expense" in add and "goal_overdrawn" in add
+    upd = t.expenses_goal_update.__tool__.description
+    assert '"dat han quy Mua nha 23/10/2030"' in upd and "never renames or deletes a fund" in upd and upd.isascii()
+    assert "goal_exists means the user already has a fund" in create
+    # Every tool that returns a pace says how to quote it.
+    unconverted = "quote it as given, in the fund's currency, and never convert it to other units"
+    for text in (create, upd, t.expenses_goals.__tool__.description):
+        assert unconverted in text
+    assert "goal_account means the fund's linked account is gone or changed" in upd
+    for text in (add, t.expenses_goals.__tool__.description):
+        assert "Renaming or deleting a fund happens on the Funds screen; no tool does it." in text
+    for text in (add, upd, t.expenses_log.__tool__.description):
+        assert "the fund's name without the word fund (quy)" in text or "its name without the word fund (quy)" in text
     goals = t.expenses_goals.__tool__.description
     assert '"tiet kiem duoc bao nhieu roi"' in goals
     log = t.expenses_log.__tool__.description
@@ -1332,17 +1370,17 @@ async def test_log_pays_from_a_fund_by_name_and_its_card_reads_the_category_with
         params = out["display"]["params"]
         return params["monthTotal"], params["monthLimit"]
 
-    out = await t.expenses_log(c, Decimal("1500000"), "Đồ Tết", "shopping", "VND", "VND", day, fund="quỹ tết")
+    out = await t.expenses_log(c, Decimal("1500000"), "Đồ Tết", "shopping", "VND", day, fund="tết")
     assert (out["fund"], out["fund_name"]) == (tet["id"], "Tết")
     # Outside the budget: no limit line, and the category's whole month (ruling 7).
     assert shown(out) == ("1500000", "")
     # No budget yet: the category's whole month, the fund's included, as the list shows it, and no limit line.
-    plain = await t.expenses_log(c, Decimal("200000"), "Áo", "shopping", "VND", "VND", day)
+    plain = await t.expenses_log(c, Decimal("200000"), "Áo", "shopping", "VND", day)
     assert shown(plain) == ("1700000", "")
     assert (plain["fund"], plain["fund_name"]) == (None, None)
     # With a limit to read it against, the budget's figure, the fund's left out.
     await budgets_module().write_limits(c, "VND", "2026-10", {"shopping": Decimal("1000000")})
-    other = await t.expenses_log(c, Decimal("100000"), "Tất", "shopping", "VND", "VND", day)
+    other = await t.expenses_log(c, Decimal("100000"), "Tất", "shopping", "VND", day)
     assert shown(other) == ("300000", "1000000")
     # The fund paid for it: nothing was put in, so its progress is below 0 (spec §2).
     assert (await t.expenses_goals(c))["goals"][0]["progress"] == "-1500000"
@@ -1355,19 +1393,19 @@ async def test_log_with_an_unknown_or_ambiguous_fund_logs_nothing_and_lists_the_
     fixed_today(monkeypatch)
     c = ctx(expenses_user)
     first = await _fund(c, "Tết")
-    second = await _fund(c, "Tết", target="5000000")
-    trip = await t.expenses_goal_create(c, "Trip", Decimal("500"), currency="USD", currency_evidence="USD")
+    second = {"id": await _twin(c, "Tết")}
+    trip = await t.expenses_goal_create(c, "Trip", Decimal("500"), currency="USD")
     day = date(2026, 10, 5)
-    unknown = await t.expenses_log(c, Decimal("1"), "x", "shopping", "VND", "VND", day, fund="Laptop")
+    unknown = await t.expenses_log(c, Decimal("1"), "x", "shopping", "VND", day, fund="Laptop")
     # Only the funds in the expense's currency are offered: Trip is USD.
     assert unknown["error"] == "unknown_fund"
     assert [f["id"] for f in unknown["funds"]] == [first["id"], second["id"]]
-    two = await t.expenses_log(c, Decimal("1"), "x", "shopping", "VND", "VND", day, fund="Tết")
+    two = await t.expenses_log(c, Decimal("1"), "x", "shopping", "VND", day, fund="Tết")
     assert two["error"] == "ambiguous_fund" and {f["id"] for f in two["funds"]} == {first["id"], second["id"]}
-    usd = await t.expenses_log(c, Decimal("1"), "x", "shopping", "VND", "VND", day, fund=trip["id"])
+    usd = await t.expenses_log(c, Decimal("1"), "x", "shopping", "VND", day, fund=trip["id"])
     assert usd["error"] == "unknown_fund"
     assert await t.expenses_list(c, month="2026-10") == []
-    by_id = await t.expenses_log(c, Decimal("1"), "x", "shopping", "VND", "VND", day, fund=second["id"])
+    by_id = await t.expenses_log(c, Decimal("1"), "x", "shopping", "VND", day, fund=second["id"])
     assert by_id["fund"] == second["id"]
 
 
@@ -1376,7 +1414,7 @@ async def test_update_refuses_a_currency_the_expenses_fund_is_not_in(expenses_cl
     fixed_today(monkeypatch)
     c = ctx(expenses_user)
     await _fund(c, "Tết")
-    out = await t.expenses_log(c, Decimal("1500000"), "Đồ Tết", "shopping", "VND", "VND", date(2026, 10, 5), fund="Tết")
+    out = await t.expenses_log(c, Decimal("1500000"), "Đồ Tết", "shopping", "VND", date(2026, 10, 5), fund="Tết")
     assert await t.expenses_update(c, out["id"], currency="USD") == {"error": "bad_fund"}
     # The rest of an edit leaves the fund alone.
     edited = await t.expenses_update(c, out["id"], title="Bánh chưng")

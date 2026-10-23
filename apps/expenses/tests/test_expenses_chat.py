@@ -25,7 +25,6 @@ EXPENSES = "/v1/apps/expenses/expenses"
 ARGS = {
     "amount": "14.00",
     "currency": "USD",
-    "currency_evidence": "14 usd",
     "title": "Lunch",
     "category": "food",
     "spent_on": "2026-10-05",
@@ -49,9 +48,9 @@ async def chat_client(clean_db):
         # Absent tool (lapsed test): just answer rather than asking for a tool nobody offered.
         if answered or wire_name("expenses.log") not in names:
             return ModelResponse(parts=[TextPart("Logged.")])
-        # A model that guesses: it logs "50k" as dong, evidence and all.
-        guess = ARGS | {"amount": "50", "currency": "VND", "currency_evidence": "50k"}
-        args = guess if "50k" in str(messages) else ARGS
+        # A model that names no currency for "50k": the server answers ask_currency and writes nothing.
+        unnamed = {k: v for k, v in ARGS.items() if k != "currency"} | {"amount": "50"}
+        args = unnamed if "50k" in str(messages) else ARGS
         return ModelResponse(parts=[ToolCallPart(wire_name("expenses.log"), args)])
 
     app = create_app(settings=make_settings())
@@ -99,7 +98,7 @@ async def test_a_lapsed_subscription_takes_the_expenses_tools_away(chat_client):
     assert all(not any(name.startswith("expenses__") for name in names) for names in offered)
 
 
-async def test_a_guess_never_reaches_the_ledger(chat_client):
+async def test_a_call_without_a_currency_never_reaches_the_ledger(chat_client):
     client, _ = chat_client
     resp = await client.post("/v1/chat", json={"message": "ăn trưa 50k"})
     events = sse_events(resp.text)

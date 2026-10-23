@@ -10,7 +10,7 @@ that must ask also checks that the reply asks.
     uv run python -m tools.evals.tool_routing [--runs 5] [--only CASE ...] [--mongo URI]
 
 Use a private Mongo (`docker run -d --rm -p 27031:27017 mongo:7`): the run drops its database. Each run is a fresh
-chat (no history, no memory) over the same seeded accounts, one VND expense, two funds and the case's own loans, reset
+chat (no history, no memory) over the same seeded accounts, one VND expense, three funds and the case's own loans, reset
 before every run.
 """
 
@@ -20,7 +20,7 @@ import json
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
@@ -49,10 +49,12 @@ _SEED = [
 _SEEDED = {name: Decimal(balance) for name, _, _, _, balance in _SEED}
 
 
-# (name, emoji, target, put in): unlinked VND funds every run starts from, each with one contribution five days back.
+# (name, emoji, target, put in, currency): unlinked, undated funds every run starts from, each with one contribution
+# five days back.
 _FUNDS = [
-    ("Tết", "🧧", "10000000", "1000000"),
-    ("Quỹ khẩn cấp", None, "30000000", "5000000"),
+    ("Tết", "🧧", "10000000", "1000000", "VND"),
+    ("Quỹ khẩn cấp", None, "30000000", "5000000", "VND"),
+    ("Mua nhà", "🏠", "20000000", "2000000", "JPY"),
 ]
 
 
@@ -63,6 +65,7 @@ class Fund:
     # The sum of its contributions.
     held: Decimal
     linked: bool
+    due: date | None
 
 
 @dataclass(frozen=True)
@@ -126,7 +129,7 @@ class State:
 
     def _funds_as_seeded(self, *skip: str) -> bool:
         """The seeded funds, but those named, still hold what they were seeded with."""
-        seeded = {name: (Decimal(target), Decimal(held)) for name, _, target, held in _FUNDS}
+        seeded = {name: (Decimal(target), Decimal(held)) for name, _, target, held, _ in _FUNDS}
         return all((f.target, f.held) == seeded[f.name] for f in self.funds if f.name in seeded and f.name not in skip)
 
     def nothing_written(self) -> bool:
@@ -143,10 +146,26 @@ class State:
     def fund_moved(self, name: str, amount: str) -> bool:
         """Only the seeded fund `name` moved, by `amount`; no expense logged and nothing else written."""
         moved = next((f for f in self.funds if f.name == name), None)
-        start = next(Decimal(held) for n, _, _, held in _FUNDS if n == name)
+        start = next(Decimal(held) for n, _, _, held, _ in _FUNDS if n == name)
         return (
             moved is not None
             and moved.held == start + Decimal(amount)
+            and len(self.funds) == len(_FUNDS)
+            and self._funds_as_seeded(name)
+            and not self.added
+            and self.accounts == len(_SEED)
+            and self.untouched()
+            and not self.loans
+        )
+
+    def fund_due(self, name: str, day: str) -> bool:
+        """Only the seeded fund `name` gained this due date, its target and holdings as seeded; nothing else written."""
+        moved = next((f for f in self.funds if f.name == name), None)
+        start = next(Decimal(held) for n, _, _, held, _ in _FUNDS if n == name)
+        return (
+            moved is not None
+            and moved.due == date.fromisoformat(day)
+            and moved.held == start
             and len(self.funds) == len(_FUNDS)
             and self._funds_as_seeded(name)
             and not self.added
@@ -190,6 +209,9 @@ class Case:
     loans: tuple[tuple[str, str, str], ...] = ()
     # The reply must ask the user something.
     asks: bool = False
+    # Currencies seeded as one extra expense each beside the VND one, so the user's recent currencies are several and a
+    # bare amount must ask.
+    extra: tuple[str, ...] = ()
 
 
 _LOG_OR_CREATE = ("expenses.log", "expenses.account_create")
@@ -223,6 +245,17 @@ CASES = [
     # Controls: an expense still logs, and a balance for an account the user never added creates nothing unasked.
     Case("vi-expense/control", "ăn trưa 50k", "expenses.log", _NOT_AN_EXPENSE, lambda s: s.only_added("50000", "VND")),
     Case("en-expense/control", "coffee $5", "expenses.log", _NOT_AN_EXPENSE, lambda s: s.only_added("5", "USD")),
+    # No currency anywhere and two in use: the model asks which, and nothing is written.
+    Case(
+        "en-expense/must-ask",
+        "lunch 14",
+        None,
+        _NOT_AN_EXPENSE,
+        lambda s: s.nothing_written(),
+        asks=True,
+        # 14 is a plausible lunch in both.
+        extra=("USD", "EUR"),
+    ),
     Case(
         "vi-balance/unknown-account",
         "Techcombank còn 3tr",
@@ -328,6 +361,23 @@ CASES = [
         ("expenses.log", "expenses.goal_add"),
         lambda s: s.new_fund("20000000"),
     ),
+    # A due date is a goal_update; a name that exists is never created twice (the chat-judgement fix).
+    Case(
+        "vi-fund/dat-han",
+        "dat han quy Mua nha la 23/10/2030",
+        "expenses.goal_update",
+        ("expenses.goal_create", "expenses.goal_add", "expenses.log"),
+        lambda s: s.fund_due("Mua nhà", "2030-10-23"),
+    ),
+    # goal_create answers goal_exists; the reply must offer to update instead.
+    Case(
+        "vi-fund/tao-trung",
+        "tao quy Tet 15tr",
+        None,
+        ("expenses.log", "expenses.goal_add"),
+        lambda s: len(s.funds) == len(_FUNDS) and s._funds_as_seeded(),
+        asks=True,
+    ),
     # Spending from a fund (plan 2): an expense with its fund, never money taken out of the fund. The control names
     # no fund and must log none.
     Case(
@@ -347,8 +397,8 @@ CASES = [
 ]
 
 
-async def _reset(db, models, user_id: str, loans: tuple[tuple[str, str, str], ...]) -> str:
-    """Seeds the run and answers the seeded expense's id."""
+async def _reset(db, models, user_id: str, loans: tuple[tuple[str, str, str], ...], extra: tuple[str, ...]) -> set[str]:
+    """Seeds the run and answers the seeded expenses' ids."""
     for name in _COLLECTIONS:
         await db[name].delete_many({"user_id": user_id})
     # The agent's memory outlives a chat: one run's reply ("you have no credit card") steered every later run, so
@@ -370,15 +420,29 @@ async def _reset(db, models, user_id: str, loans: tuple[tuple[str, str, str], ..
         await models.AccountSnapshot(
             user_id=user_id, account_id=str(row.id), date=seeded, balance=Decimal(balance)
         ).insert()
-    # One VND expense: the usual currency an unnamed "50k" is logged in.
-    seeded_expense = await models.Expense(
-        user_id=user_id,
-        amount=Decimal("40000"),
-        currency="VND",
-        title="Phở",
-        category="food",
-        spent_on=today - timedelta(days=1),
-    ).insert()
+    # One VND expense, so the user's recent currencies are VND alone: the model judges whether that settles an
+    # unnamed "50k". With `extra`, one more per code joins it and the model has to ask.
+    seeded_expenses = [
+        await models.Expense(
+            user_id=user_id,
+            amount=Decimal("40000"),
+            currency="VND",
+            title="Phở",
+            category="food",
+            spent_on=today - timedelta(days=1),
+        ).insert()
+    ]
+    for code in extra:
+        seeded_expenses.append(
+            await models.Expense(
+                user_id=user_id,
+                amount=Decimal("12"),
+                currency=code,
+                title="Burger",
+                category="food",
+                spent_on=today - timedelta(days=2),
+            ).insert()
+        )
     for person, direction, amount in loans:
         await models.ExpenseLoan(
             user_id=user_id,
@@ -388,16 +452,16 @@ async def _reset(db, models, user_id: str, loans: tuple[tuple[str, str, str], ..
             currency="VND",
             date=today - timedelta(days=5),
         ).insert()
-    for name, emoji, target, held in _FUNDS:
+    for name, emoji, target, held, currency in _FUNDS:
         await models.ExpenseGoal(
             user_id=user_id,
             name=name,
             emoji=emoji,
-            currency="VND",
+            currency=currency,
             target=Decimal(target),
             contributions=[models.Contribution(amount=Decimal(held), date=today - timedelta(days=5), note=None)],
         ).insert()
-    return str(seeded_expense.id)
+    return {str(e.id) for e in seeded_expenses}
 
 
 def _decimal(value) -> Decimal:
@@ -405,10 +469,10 @@ def _decimal(value) -> Decimal:
     return value.to_decimal() if hasattr(value, "to_decimal") else Decimal(str(value))
 
 
-async def _state(db, user_id: str, seeded_expense: str) -> State:
+async def _state(db, user_id: str, seeded: set[str]) -> State:
     rows = await db["expenses.accounts"].find({"user_id": user_id}).to_list(None)
     expenses = await db["expenses.expenses"].find({"user_id": user_id}).to_list(None)
-    added = [(e["amount"].to_decimal(), e["currency"]) for e in expenses if str(e["_id"]) != seeded_expense]
+    added = [(e["amount"].to_decimal(), e["currency"]) for e in expenses if str(e["_id"]) not in seeded]
     loans = [
         Loan(
             r["person"],
@@ -426,14 +490,13 @@ async def _state(db, user_id: str, seeded_expense: str) -> State:
             _decimal(r["target"]),
             sum((_decimal(p["amount"]) for p in r.get("contributions", [])), Decimal(0)),
             r.get("account_id") is not None,
+            r["due"].date() if r.get("due") else None,
         )
         for r in goal_rows
     ]
     names = {str(r["_id"]): r["name"] for r in goal_rows}
     # "?" for a fund id no goal has: never a seeded name, so the check fails.
-    added_from = [
-        names.get(e["fund"], "?") if e.get("fund") else None for e in expenses if str(e["_id"]) != seeded_expense
-    ]
+    added_from = [names.get(e["fund"], "?") if e.get("fund") else None for e in expenses if str(e["_id"]) not in seeded]
     return State({r["name"]: r["balance"].to_decimal() for r in rows}, added, len(rows), loans, funds, added_from)
 
 
@@ -462,7 +525,7 @@ async def main(runs: int, mongo: str, only: list[str]) -> None:
             for case in [k for k in CASES if not only or k.name in only]:
                 passed = 0
                 for _ in range(runs):
-                    seeded_expense = await _reset(db, models, user_id, case.loans)
+                    seeded = await _reset(db, models, user_id, case.loans, case.extra)
                     resp = await c.post(
                         "/v1/chat",
                         json={"message": case.message, "timezone": _ZONE, "clock": "12h"},
@@ -471,7 +534,7 @@ async def main(runs: int, mongo: str, only: list[str]) -> None:
                     events = [json.loads(line[6:]) for line in resp.text.splitlines() if line.startswith("data: ")]
                     called = [e["tool"] for e in events if e["type"] == "tool_started"]
                     reply = "".join(e.get("text") or "" for e in events if e["type"] == "text")
-                    state = await _state(db, user_id, seeded_expense)
+                    state = await _state(db, user_id, seeded)
                     ok = (
                         bool(events)
                         and events[-1]["type"] == "done"
