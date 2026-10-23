@@ -1249,7 +1249,7 @@ private fun LazyListScope.spendingItems(
     }
     // Empty only with nothing to show at all: a month with a budget, or last month's spending to
     // suggest one from, keeps its summary even before its first expense.
-    val empty = content.items.isEmpty() && content.budgets.isEmpty()
+    val empty = content.items.isEmpty() && content.budgets.isEmpty() && content.incomes.isEmpty()
     item(key = "month") {
         // There on an empty month too: one the user can step back from.
         MonthSwitcher(

@@ -29,7 +29,8 @@ const ICON = { kind: "glyph", name: "expenses_ic_app" } as const;
 /**
  * Expenses' chat card (ExpensesAppEntry.kt ChatCard): its own for a well-formed log or update, the budget card for a
  * well-formed budget_set, the net-worth card for a well-formed account read or write, the loan card for a well-formed
- * lend or repay, the goal card for a well-formed goal_create or goal_add, the income card for a well-formed income, else the default one.
+ * lend or repay, the goal card for a well-formed goal_create or goal_add, the income card for a well-formed income, else
+ * the default one.
  */
 export function ExpensesChatCard({ card, platform, onOpen }: ChatCardProps) {
   const { t } = useT();

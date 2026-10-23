@@ -1174,9 +1174,9 @@ function spendingItems({
     ];
   }
   const content = state.value;
-  // Empty only with nothing to show at all: a month with a budget, or last month's spending to suggest one from, keeps
+  // Empty only with nothing to show at all: a month with a budget or an income, or last month's spending to suggest a budget from, keeps
   // its summary even before its first expense.
-  const empty = content.items.length === 0 && content.budgets.length === 0;
+  const empty = content.items.length === 0 && content.budgets.length === 0 && (content.incomes ?? []).length === 0;
   const card = monthCardOf(content);
   return [
     // There on an empty month too: one the user can step back from.

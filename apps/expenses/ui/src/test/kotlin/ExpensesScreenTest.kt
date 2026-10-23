@@ -2196,6 +2196,24 @@ class ExpensesScreenTest {
     }
 
     @Test
+    fun `a month with only an income shows its card and row, not the empty state`() {
+        val state = ScreenState.Data(
+            content(
+                items = emptyList(),
+                totals = emptyList(),
+                budgets = emptyList(),
+                incomes = listOf(SALARY),
+                figures = listOf(FIGURES),
+            ),
+        )
+        compose.setContent { ExpensesScreenUnderTest(state) }
+
+        compose.onNodeWithText(string(R.string.expenses_empty_title)).assertDoesNotExist()
+        compose.onNodeWithText(string(R.string.expenses_figure_income)).assertIsDisplayed()
+        compose.onNodeWithText("Salary").assertIsDisplayed()
+    }
+
+    @Test
     fun `the add line opens a new income whose Save creates it, and an older server shows no card`() {
         var created: IncomeIn? = null
         var state by mutableStateOf<ScreenState<ExpensesContent>>(ScreenState.Data(content()))
