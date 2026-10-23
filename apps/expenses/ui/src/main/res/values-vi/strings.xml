@@ -281,7 +281,7 @@
     <string name="expenses_figure_left">Còn lại</string>
     <string name="expenses_figure_over">Vượt %1$s</string>
     <string name="expenses_income_add">＋ Thu nhập</string>
-    <string name="expenses_income_prompt">＋ Thêm thu nhập để biết tháng này còn bao nhiêu</string>
+    <string name="expenses_income_prompt">＋ Thêm thu nhập để xem còn lại</string>
     <!-- The income sheet (spec §4.4) -->
     <string name="expenses_income_new">Khoản thu mới</string>
     <string name="expenses_income_edit">Sửa khoản thu</string>

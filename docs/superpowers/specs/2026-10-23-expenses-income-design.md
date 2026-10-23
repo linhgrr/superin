@@ -101,7 +101,7 @@ The order is: hero ring, **month card**, "By category", then the day groups. The
   - "Vào quỹ" / "Into funds". It may be negative.
   - "Còn lại" / "Left", emphasised. A negative value reads "Vượt ₫X" / "Over by ₫X" in the error colour.
   - Then a quiet "＋ Thu nhập" / "＋ Income" action opens the income sheet.
-- **With no income in the month**, the card is one quiet line: "＋ Thêm thu nhập để biết tháng này còn bao nhiêu" / "＋ Add income to see what's left this month". It opens the income sheet.
+- **With no income in the month**, the card is one quiet line: "＋ Thêm thu nhập để xem còn lại" / "＋ Add income to see what's left", short enough to stay on one line at 390 px in both languages (owner, after the walkthrough). It opens the income sheet.
 - **Motion:** a change of figure animates its number (`animate*AsState` / motion). The two card states cross-fade. Each figure cross-fades on change, as the hero's total does (plan).
 - **Colours:** the design system has no green text colour, so the positive colour is the tint; the error colour is the theme's (`MaterialTheme.colorScheme.error` / `text-red`) (plan).
 - **An empty month has no card:** a month with no expense, no budget, no last-month spending and no income has no currency for the card to serve (plan). A month with an income but no expense and no budget is not empty: it keeps its card and its income rows (plan).

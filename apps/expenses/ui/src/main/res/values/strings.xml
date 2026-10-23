@@ -286,7 +286,7 @@
     <string name="expenses_figure_left">Left</string>
     <string name="expenses_figure_over">Over by %1$s</string>
     <string name="expenses_income_add">＋ Income</string>
-    <string name="expenses_income_prompt">＋ Add income to see what\'s left this month</string>
+    <string name="expenses_income_prompt">＋ Add income to see what\'s left</string>
     <!-- The income sheet (spec §4.4) -->
     <string name="expenses_income_new">New income</string>
     <string name="expenses_income_edit">Edit income</string>

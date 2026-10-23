@@ -482,7 +482,7 @@
   "expenses_figure_left": "Left",
   "expenses_figure_over": "Over by %1$s",
   "expenses_income_add": "＋ Income",
-  "expenses_income_prompt": "＋ Add income to see what's left this month",
+  "expenses_income_prompt": "＋ Add income to see what's left",
   "expenses_income_new": "New income",
   "expenses_income_edit": "Edit income",
   "expenses_income_field_title": "Source",
