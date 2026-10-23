@@ -25,6 +25,10 @@ class CannedModel:
         return ModelResponse(parts=[ToolCallPart(tool_name=tool.name, args={"response": self.output})])
 
 
+def merged(texts: list[str]) -> list[dict]:
+    return [{"text": text, "about_language": False} for text in texts]
+
+
 class RecordingLogger:
     def __init__(self) -> None:
         self.warnings: list[tuple[str, dict]] = []
@@ -63,31 +67,13 @@ async def test_recall_returns_only_the_users_capped_facts(core_db):
     assert await memory.recall(AppContext(user_id="missing"), "ignored") == []
 
 
-async def test_recall_skips_facts_about_the_users_language(core_db):
-    # The merge no longer writes these, but one stored before it, or one a merge lets slip,
-    # still answers that user's English messages in Vietnamese (tools/evals/language_drift.py).
-    kept = [
-        "User spent $14 on lunch today.",
-        "User is planning a trip to Vietnam.",
-        "User pays in Vietnamese dong.",
-        "User has English class on Mondays at 18:00.",
-        "Người dùng có mục tiêu uống đủ 8 ly nước mỗi ngày",
-    ]
-    language = [
-        "User communicates in Vietnamese.",
-        "User prefers replies in English",
-        "User writes to the assistant in Vietnamese",
-        "User's preferred language is Vietnamese.",
-        "User prefers Vietnamese.",
-        "User is learning English.",
-        "Người dùng dùng tiếng Việt",
-        "Người dùng giao tiếp bằng tiếng Anh",
-        "Ngôn ngữ ưa thích: tiếng Việt",
-    ]
-    await UserMemory(user_id="u1", facts=[*language[:4], *kept, *language[4:]]).insert()
+async def test_recall_returns_stored_facts_as_they_are(core_db):
+    # The merge flags language facts and the backfill purges old ones; recall judges nothing.
+    facts = ["User communicates in Vietnamese.", "User spent $14 on lunch today.", "User is learning English."]
+    await UserMemory(user_id="u1", facts=facts).insert()
     memory = FactMemory(CannedModel([]).model, make_settings(memory_enabled=True, memory_max_facts=50))
 
-    assert await memory.recall(AppContext(user_id="u1"), "Spent $14 on lunch") == kept
+    assert await memory.recall(AppContext(user_id="u1"), "Spent $14 on lunch") == facts
 
 
 async def test_merge_normalizes_caps_and_upserts(core_db):
@@ -99,7 +85,7 @@ async def test_merge_normalizes_caps_and_upserts(core_db):
         "x" * 250,
         *[f"fact {i}" for i in range(60)],
     ]
-    fake = CannedModel(raw)
+    fake = CannedModel(merged(raw))
     memory = FactMemory(fake.model, make_settings(memory_enabled=True, memory_max_facts=50))
 
     await memory.merge(AppContext(user_id="u1"), "u" * 700, "r" * 700)
@@ -121,20 +107,57 @@ async def test_merge_normalizes_caps_and_upserts(core_db):
     assert "r" * 501 not in prompt
 
 
-def test_merge_never_keeps_a_fact_about_the_users_language():
+async def test_merge_stores_only_the_facts_the_model_did_not_flag_as_language(core_db):
     # A recalled "User communicates in Vietnamese." outvoted the reply-language rule for
-    # every English message that user sent (tools/evals/language_drift.py). The merge is
-    # where such a fact is born and the only place an existing one is dropped.
-    prompt = memory_module._merge_prompt(["User communicates in Vietnamese."], "Spent $14 on lunch", "Logged.")
+    # every English message that user sent (tools/evals/language_drift.py). The merge model
+    # flags such a fact; the server stores the rest.
+    await UserMemory(user_id="u1", facts=["User likes cats", "User likes tea"]).insert()
+    fake = CannedModel(
+        [
+            {"text": "User likes cats", "about_language": False},
+            {"text": "User likes tea", "about_language": False},
+            {"text": "User speaks Japanese", "about_language": True},
+        ]
+    )
+    memory = FactMemory(fake.model, make_settings(memory_enabled=True, memory_max_facts=50))
+
+    await memory.merge(AppContext(user_id="u1"), "I speak Japanese", "Noted.")
+
+    stored = await UserMemory.find_one(UserMemory.user_id == "u1")
+    assert stored is not None
+    assert stored.facts == ["User likes cats", "User likes tea"]
+    prompt = next(
+        part.content
+        for message in fake.calls[0]
+        for part in message.parts
+        if isinstance(part, UserPromptPart) and isinstance(part.content, str)
+    )
     assert "Never record which language the user writes in" in prompt
-    assert "drop any such fact" in prompt
+    assert "mark any such fact about_language: true instead of rewording it" in prompt
+
+
+async def test_a_language_fact_never_takes_a_slot_from_a_real_one(core_db):
+    fake = CannedModel(
+        [
+            {"text": "User speaks Japanese", "about_language": True},
+            {"text": "one", "about_language": False},
+            {"text": "two", "about_language": False},
+        ]
+    )
+    memory = FactMemory(fake.model, make_settings(memory_enabled=True, memory_max_facts=2))
+
+    await memory.merge(AppContext(user_id="u1"), "hi", "hello")
+
+    stored = await UserMemory.find_one(UserMemory.user_id == "u1")
+    assert stored is not None
+    assert stored.facts == ["one", "two"]
 
 
 @pytest.mark.parametrize("proposed", [[], ["new one", "new two", "new three", "new four"]])
 async def test_anti_wipe_keeps_established_profile_and_warns(core_db, monkeypatch, proposed):
     original = ["one", "two", "three", "four"]
     await UserMemory(user_id="u1", facts=original).insert()
-    fake = CannedModel(proposed)
+    fake = CannedModel(merged(proposed))
     logger = RecordingLogger()
     monkeypatch.setattr(memory_module, "logger", logger)
 
@@ -147,7 +170,7 @@ async def test_anti_wipe_keeps_established_profile_and_warns(core_db, monkeypatc
 
 
 async def test_empty_reply_skips_model_and_write(core_db):
-    fake = CannedModel(["new fact"])
+    fake = CannedModel(merged(["new fact"]))
     memory = FactMemory(fake.model, make_settings(memory_enabled=True))
 
     await memory.remember(AppContext(user_id="u1"), "failed turn", "")
@@ -171,7 +194,7 @@ async def test_malformed_model_output_is_a_no_op_after_one_retry(core_db, monkey
 
 async def test_merge_and_recall_are_isolated_per_user(core_db):
     await UserMemory(user_id="u2", facts=["B stays"]).insert()
-    memory = FactMemory(CannedModel(["new A"]).model, make_settings(memory_enabled=True))
+    memory = FactMemory(CannedModel(merged(["new A"])).model, make_settings(memory_enabled=True))
 
     await memory.merge(AppContext(user_id="u1"), "changed", "noted")
 

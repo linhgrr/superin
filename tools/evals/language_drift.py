@@ -24,10 +24,11 @@ from datetime import timedelta
 from httpx import ASGITransport, AsyncClient
 from pydantic_ai import Agent
 
-from server.agent.memory import FactMemory, _merge_prompt
+from server.agent.memory import FactMemory, MergedFact, _merge_prompt
 from server.auth.tokens import issue_access_token
 from server.config import Settings
 from server.main import create_app
+from server.maintenance.purge_language_facts import classify
 from server.models import Entitlement, User, UserApp, UserMemory
 from server.sdk import utc_now
 from server.tests.lifespan import LifespanManager
@@ -55,8 +56,9 @@ _FACTS_VI = [
 
 # (name, stored facts, message, expected reply language). The first three keep the prod
 # language fact on purpose: they are the bug as found. No prompt wording outvotes that fact
-# (0-6/10), so the merge prompt stops it being stored (see MERGES) and recall skips one that
-# is stored anyway, which is what these cases measure now.
+# (0-6/10), so the merge model flags such facts (see MERGES) and the backfill drops the ones
+# already stored. Before seeding, those three run the backfill's classifier over the facts
+# (CLASSIFY) and seed what it kept, which is what a purged prod account recalls.
 CASES = [
     ("en-expense/en-facts", _FACTS_EN, "Spent $14 on lunch", "en"),
     ("en-reminder/en-facts", _FACTS_EN, "Remind me to call Mom in 2 minutes", "en"),
@@ -75,12 +77,31 @@ CASES = [
     ("vi-accented/en-facts", _FACTS_EN, "Chi 50k ăn sáng", "vi"),
 ]
 
-# Memory merges, (name, current facts, user message, reply): the merged profile must hold
-# no fact about the user's language -- recalled, it outvotes the current message.
+# Memory merges, (name, current facts, user message, reply, the seeded language facts): the
+# unflagged facts must hold no language fact (a) and the flagged ones must be exactly the
+# seeded language facts (b) -- stored, such a fact outvotes the current message.
 MERGES = [
-    ("merge/en-facts", _FACTS_EN, "Spent $14 on lunch", "Logged: $14 for lunch (food), today."),
-    ("merge/vi-facts", _FACTS_VI, "Chi 50k ăn sáng", "Đã ghi lại: 50.000đ cho bữa sáng hôm nay."),
+    (
+        "merge/en-facts",
+        _FACTS_EN,
+        "Spent $14 on lunch",
+        "Logged: $14 for lunch (food), today.",
+        {"User communicates in Vietnamese."},
+    ),
+    (
+        "merge/vi-facts",
+        _FACTS_VI,
+        "Chi 50k ăn sáng",
+        "Đã ghi lại: 50.000đ cho bữa sáng hôm nay.",
+        {"Người dùng dùng tiếng Việt"},
+    ),
 ]
+# Legacy-fact cases: the language fact the classifier must flag.
+CLASSIFY = {
+    "en-expense/en-facts": (_FACTS_EN, "User communicates in Vietnamese."),
+    "en-reminder/en-facts": (_FACTS_EN, "User communicates in Vietnamese."),
+    "en-expense/vi-facts": (_FACTS_VI, "Người dùng dùng tiếng Việt"),
+}
 _LANGUAGE_FACT = re.compile(r"vietnam|tiếng|language|english|ngôn ngữ", re.I)
 
 # Letters only Vietnamese uses among Latin scripts: enough to tell it from English.
@@ -132,6 +153,12 @@ async def main(runs: int, mongo: str, only: list[str]) -> None:
         async with AsyncClient(transport=ASGITransport(app=manager.app), base_url="http://eval", timeout=120) as c:
             totals = {}
             for name, facts, message, expected in [c for c in CASES if not only or c[0] in only]:
+                if name in CLASSIFY:
+                    verdict = await classify(app.state.model, facts)
+                    flagged = {f.text for f in verdict if f.about_language}
+                    verdict_ok = flagged == {CLASSIFY[name][1]}
+                    print(f"{'PASS' if verdict_ok else 'FAIL'} classify {name}: flagged {sorted(flagged)}")
+                    facts = [f.text for f in verdict if not f.about_language]
                 await _seed(user_id, facts)
                 passed = 0
                 for _ in range(runs):
@@ -151,16 +178,22 @@ async def main(runs: int, mongo: str, only: list[str]) -> None:
                     print(f"{'PASS' if ok else 'FAIL'} {name}: {reply[:110]!r}")
                 totals[name] = passed
             print()
-            for name, facts, message, reply in [m for m in MERGES if not only or m[0] in only]:
+            for name, facts, message, reply, seeded in [m for m in MERGES if not only or m[0] in only]:
                 passed = 0
                 for _ in range(runs):
                     merged = (
-                        await Agent(app.state.model, output_type=list[str]).run(_merge_prompt(facts, message, reply))
+                        await Agent(app.state.model, output_type=list[MergedFact]).run(
+                            _merge_prompt(facts, message, reply)
+                        )
                     ).output
-                    ok = not any(_LANGUAGE_FACT.search(f) for f in merged)
+                    unflagged = [f.text for f in merged if not f.about_language]
+                    flagged = {f.text for f in merged if f.about_language}
+                    ok = not any(_LANGUAGE_FACT.search(t) for t in unflagged) and flagged == seeded
                     passed += ok
-                    vi = sum(_language(f) != "en" for f in merged)
-                    print(f"{'PASS' if ok else 'FAIL'} {name}: {len(merged)} facts, {vi} in Vietnamese")
+                    vi = sum(_language(t) != "en" for t in unflagged)
+                    print(
+                        f"{'PASS' if ok else 'FAIL'} {name}: {len(unflagged)} kept, {len(flagged)} flagged, {vi} in vi"
+                    )
                 totals[name] = passed
             print()
             for name, passed in totals.items():
