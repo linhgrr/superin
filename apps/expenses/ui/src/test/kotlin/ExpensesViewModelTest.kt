@@ -816,6 +816,15 @@ class ExpensesViewModelTest {
     }
 
     @Test
+    fun `an income-only month selects its income's currency over a fund's`() = runTest(dispatcher) {
+        val budgets = "[${budget("USD")},${budget("VND")}]"
+        val vm = vmOver(Server(mapOf("2026-10" to month(emptyList(), budgets = budgets, tail = INCOME_TAIL))))
+        vm.refresh()
+        idle()
+        assertEquals("VND", content(vm).selectedCurrency)
+    }
+
+    @Test
     fun `creating an income POSTs it, then the month reloads`() = runTest(dispatcher) {
         val server = Server()
         val vm = vmOver(server, writeAnswer = income("i1", "20000000"))

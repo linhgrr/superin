@@ -709,6 +709,13 @@ test("an income-only month selects its currency", async () => {
   expect(currencies(content(c))).toEqual(["VND"]);
 });
 
+test("an income-only month selects its income's currency over a fund's", async () => {
+  const { c } = await server({ "2026-10": { ...incomeMonth(), budgets: [budget("USD"), budget("VND")] } });
+  c.refresh();
+  await flush();
+  expect(content(c).selectedCurrency).toBe("VND");
+});
+
 test("creating an income POSTs it, then the month reloads", async () => {
   const { c, log, gets } = await server({}, incomeJson("i1", "20000000"));
   c.refresh();

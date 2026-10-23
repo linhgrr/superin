@@ -283,9 +283,14 @@ export class ExpensesController extends PluginController<ExpensesContent> {
     const budgets = page.budgets ?? [];
     const codes = budgets.map((b) => b.currency);
     const chosen = this.chosenCurrency;
+    // Nothing chosen: the busiest expense currency, else the newest income's (newest first) when it has a chip, else
+    // the active budget's, else the first chip.
+    const incomeCurrency = page.incomes?.[0]?.currency;
     const selectedCurrency = chosen !== null && codes.includes(chosen)
       ? chosen
-      : mostFrequent(page.items) ?? budgets.find((b) => b.active)?.currency ?? codes[0] ?? null;
+      : mostFrequent(page.items)
+        ?? (incomeCurrency !== undefined && codes.includes(incomeCurrency) ? incomeCurrency : undefined)
+        ?? budgets.find((b) => b.active)?.currency ?? codes[0] ?? null;
     const value: ExpensesContent = {
       month: target, currentMonth: monthOf(this.today()), items: page.items, totals: page.totals,
       previousTotals: page.previous_totals, selectedCurrency,

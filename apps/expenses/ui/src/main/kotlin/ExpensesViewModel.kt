@@ -215,6 +215,8 @@ class ExpensesViewModel(private val api: ExpensesApi, private val today: () -> L
         val currencies = page.budgets.map { it.currency }
         val selected = chosenCurrency?.takeIf { it in currencies }
             ?: page.items.groupingBy { it.currency }.eachCount().maxByOrNull { it.value }?.key
+            // The newest income's (the server sends them newest first), when it has a chip.
+            ?: page.incomes?.firstOrNull()?.currency?.takeIf { it in currencies }
             ?: page.budgets.firstOrNull { it.active }?.currency
             ?: currencies.firstOrNull()
         val content = ExpensesContent(
