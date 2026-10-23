@@ -56,7 +56,7 @@
   1. **A category argument is typed `CategoryKey`** (§2.1 names the type). A string outside `^[a-z0-9_]{1,32}$` ("Ăn uống", "Food") is therefore refused by dispatch as `tool_invalid_arguments` naming the field, before the tool runs; a well-formed key that is no category ("coffee", "xe") answers `not_found("category", …)`. Ids (`account_id`, `fund_id`, `goal_id`, `loan_id`, `habit_id`, and the existing `expense_id`, `task_id`, `entry_id`, `note_id`, `item_ids`, `reminder_id`) stay plain `str`, so a malformed id reaches `ScopedRepo` and answers the same `not_found` as a missing one (§1.1).
   2. **"(or the context list)" is left out of every description in plan 1.** Plan 1 ships alone (spec §0: "each plan merges and deploys on its own"); the context list does not exist until plan 2, which adds the words with the list.
   3. **`goal_create`'s account miss overrides the hint** (`ASSETS_ONLY_HINT`), as §2.2 requires ("the hint says so"), although §1.1 reserves overrides for search misses. It is the only non-search override.
-  4. **A large entity's miss lists fewer than 20 rows where 20 worst-case rows would pass dispatch's 8,000-character result cap** and cut the JSON mid-string, the reason `apps/notes/service/tools.py`'s `SEARCH_LIMIT` comment gives. Measured with every field at its cap: an expense row is 428 characters → 15 rows; a task 679 (a title may be 500) → 10; a reminder about 600 → 10; a note about 1,460 → 5 (`SEARCH_LIMIT`). Journal entries (374, `LIST_CAP`'s measure) and shopping items (200) keep 20. Each adds `total` as usual.
+  4. **A large entity's miss lists fewer than 20 rows where 20 worst-case rows would pass dispatch's 8,000-character result cap** and cut the JSON mid-string, the reason `apps/notes/service/tools.py`'s `SEARCH_LIMIT` comment gives. Measured with every field at its cap: an expense row is 428 characters → 15 rows; a task 679 (a title may be 500) → 10; a reminder about 600 → 10; a note about 1,460 → 5 (`SEARCH_LIMIT`). Journal entries (375, `LIST_CAP`'s measure) and shopping items (200) keep 20. Each adds `total` as usual.
   5. **"Newest" per large entity:** expenses by `spent_on` then `_id` (as `expenses.list`); tasks by `created_at` then `_id`, done or not, since `todo.update` can reopen one; journal entries by `day`, `created_at`, `_id` (as `journal.list`); notes by `updated_at`, `_id` (as `notes.list`); shopping items still to buy, newest added first; reminders in `reminders.list`'s order (next to fire first), since a schedule carries no creation time a tool can read.
   6. **§3.4 moves into Task 1** with the `user_message` removal: `_verbatim` and `_typed` are the field's only readers, so the field cannot go without them.
   7. **`exists`' default hint** is "The user already has one with that name. Offer to use or change that one; never create a second one unasked." `goal_create` passes the compact goal row (`_goal_row`), so `exists` carries `id`, `name`, `currency`, `progress`, `target`, … as `goal_exists`' `goal` did.
@@ -498,7 +498,7 @@ __all__ = [
 
 - [ ] **Step 4: Dispatch reports a returned error as a failure**
 
-In `server/agent/dispatch.py`, in the module docstring, after item 3 ("**Bound the result.** …"), add:
+In `server/agent/dispatch.py`, in the module docstring, change "Three jobs the agent loop must not have to think about:" to "Four jobs the agent loop must not have to think about:". Then, after item 3 ("**Bound the result.** …"), add:
 
 ```
 4. **Report a returned error as a failure** (tool contract v2 §1.2). A tool
@@ -2793,6 +2793,8 @@ In the stream's `ChatEvent.Type.tool_started` branch, replace `updateReply(reply
 
 - [ ] **Step 4: Web — the same four functions**
 
+(Style note: `ChatController.ts`'s import from `chatLogic` is already 117 columns. When you add names to it, wrap the list one name per line.)
+
 In `web/src/shell/chat/chatLogic.ts`, replace everything from the `ToolStep` type's comment through `failUnresolvedSteps` with:
 
 ```ts
@@ -3165,7 +3167,9 @@ In `docs/superpowers/specs/2026-10-23-tool-contract-v2-ids-design.md`, insert be
 Plan `docs/superpowers/plans/2026-10-23-tool-contract-v2-ids-plan1.md` settled these where this spec left room.
 ```
 
-followed by the plan's Global Constraints list "Rulings settled while writing this plan", items 1–11, copied verbatim, each item's text prefixed with `**(plan)** `. Leave every other line of the spec unchanged.
+followed by the plan's Global Constraints list "Rulings settled while writing this plan", items 1–11, copied verbatim, each item's text prefixed with `**(plan)** `. Also, in §1.1 and §3.2, after each "20 newest rows", add " (plan: expenses 15, tasks 10, reminders 10, notes 5)".
+
+Spec §4's "update the existing cases that pass names" needs no code edit: those cases assert on database effects, so they still pass through a list call or the candidates. Task 9 only reruns them. Leave every other line of the spec unchanged.
 
 - [ ] **Step 6: Commit**
 
