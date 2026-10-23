@@ -2,7 +2,8 @@ import { describe, expect, test } from "vitest";
 import type { components } from "@/generated/api";
 import { deviceTimeZone, ymdIn } from "@/platform/dates";
 import { makeTranslator, type Locale } from "@/platform/strings";
-import type { AccountOut, CategoryOut, CurrencyBudget, GoalOut, LoanOut } from "./expensesApi";
+import type { AccountOut, CategoryOut, CurrencyBudget, Expense, GoalOut, IncomeOut, LoanOut, MonthFigures } from "./expensesApi";
+import { dayRowsOf, monthCardOf, type ExpensesContent } from "./ExpensesController";
 import {
   accountBalanceChanged, accountDetailsChanged, accountDraftNew, accountDraftOf, accountDraftToBalance, accountDraftToEdit,
   accountDraftToInput, accountDraftValid, accountDraftWithDetailsOf, accountDraftWithKind, accountGlyph, ASSET_TYPES, assetAccounts,
@@ -19,6 +20,8 @@ import {
   contributionSigned, fillOf, fundsTargetOf, goalCardFill, goalCardOf, goalDraftNew, goalDraftOf, goalDraftOverdrawn, goalDraftToInput,
   goalDraftValid, goalDraftWithCurrency, goalDraftWithLinked, goalDraftWithTet, goalLine, linkableAccounts, nextTet, openGoals, paceShowsYear,
   percentOf, reachedGoals, TET_DAYS, TET_GLYPH, withContribution, withContributionAdded, withoutContribution, type GoalDraft,
+  INCOME_GLYPH, incomeAmountText, incomeCardOf, incomeDraftNew, incomeDraftOf, incomeDraftToInput, incomeDraftValid, incomeKey,
+  incomeTargetOf, incomeToInput, type IncomeDraft,
 } from "./expensesLogic";
 
 const sp = (s: string) => s.replace(/\s/g, " ");
@@ -371,6 +374,24 @@ test("a goal card parses its params, and another Expenses card is not one", () =
 });
 
 // ExpensesScreen.kt comparisonText: BigDecimal subtraction, never a float.
+test("an income card parses its seven params, and another Expenses card is not one", () => {
+  const params: Record<string, string> = {
+    incomeId: "i1", title: "Lương", amount: "20000000", currency: "VND", day: "2026-10-21", left: "-250000", event: "income_logged",
+  };
+  const card: components["schemas"]["ChatCard"] = { app_id: "expenses", title: "Lương", params, id: "c1" };
+  expect(incomeCardOf(card)).toEqual({
+    incomeId: "i1", title: "Lương", amount: "20000000", currency: "VND", day: "2026-10-21", left: "-250000", cardId: "c1",
+  });
+  for (const key of Object.keys(params)) expect(incomeCardOf({ ...card, params: without(params, key) }), key).toBeNull();
+  expect(incomeCardOf({ ...card, params: { ...params, day: "21/10" } })).toBeNull();
+  expect(incomeCardOf({ ...card, params: { ...params, left: "lots" } })).toBeNull();
+  expect(incomeCardOf({ ...card, params: { ...params, event: "goal_added" } })).toBeNull();
+  expect(incomeCardOf({ ...card, params: undefined })).toBeNull();
+  // No other Expenses card reads it as its own.
+  expect([expenseCardOf(card), budgetCardOf(card), netWorthCardOf(card), loanCardOf(card), goalCardOf(card)])
+    .toEqual([null, null, null, null, null]);
+});
+
 test("the comparison is the exact difference with the previous month, and an unchanged month has none", () => {
   expect(comparisonOf("616.50", "520.30")).toEqual({ down: false, amount: "96.20" });
   expect(comparisonOf("616.50", "700.00")).toEqual({ down: true, amount: "83.50" });
@@ -803,6 +824,19 @@ test("view=funds, a goal link or a goal card opens the Funds view on that goal",
   expect(assetsTargetOf(card)).toBeNull();
   expect(fundsTargetOf({ view: "assets", loan: "l1" })).toBeNull();
   expect(fundsTargetOf({})).toBeNull();
+});
+
+test("an income card opens Spending on its month with its sheet", () => {
+  const card = {
+    incomeId: "i1", title: "Lương", amount: "20000000", currency: "VND", day: "2026-09-30", left: "17000000", event: "income_logged",
+  };
+  expect(incomeTargetOf(card)).toEqual({ income: "i1", month: "2026-09" });
+  expect(incomeTargetOf(without(card, "event"))).toBeNull();
+  expect(incomeTargetOf(without(card, "day"))).toBeNull();
+  expect(incomeTargetOf({ ...card, event: "logged" })).toBeNull();
+  // It opens neither Assets nor Funds.
+  expect(assetsTargetOf(card)).toBeNull();
+  expect(fundsTargetOf(card)).toBeNull();
 });
 
 // AssetsLogicTest.kt
@@ -1251,4 +1285,113 @@ test("the spent line shows only what a fund has paid for", () => {
   expect(spentShown(undefined)).toBeNull();
   // A server from before plan 2 sends no `spent` at all.
   expect(spentShown({ ...tetGoal(), spent: undefined } as unknown as GoalOut)).toBeNull();
+});
+
+// IncomeLogicTest.kt
+const INCOME_TODAY = "2026-10-21";
+const incomeRow = (id: string, day = "2026-10-05", currency = "VND"): IncomeOut =>
+  ({ id, amount: "20000000", currency, title: "Salary", received_on: day });
+const spentRow = (id: string, day = "2026-10-05", currency = "VND"): Expense =>
+  ({ id, amount: "50000", currency, title: "Pho", category: "food", spent_on: day, created_at: `${day}T09:00:00Z` });
+const inactiveBudget = (currency: string): CurrencyBudget =>
+  ({ currency, active: false, total_limit: "0", total_spent: "0", remaining: "0", rows: [] });
+const figuresRow = ({
+  currency = "VND", income = "20000000", spent = "3000000", into = "2000000", left = "15000000", fundSpent = "0",
+} = {}): MonthFigures => ({ currency, income, spent, into_funds: into, left, fund_spent: fundSpent });
+const incomeContent = ({
+  items = [] as Expense[], incomes = [] as IncomeOut[], figures = [figuresRow()] as MonthFigures[] | null,
+  budgets = [inactiveBudget("VND")], selected = "VND" as string | null,
+} = {}): ExpensesContent => ({
+  month: "2026-10", currentMonth: "2026-10", items, totals: [], previousTotals: [], selectedCurrency: selected,
+  categories: [], customCategories: false, budgets, funds: [], incomes, figures,
+});
+
+test("a new income starts in the selected currency, and on a past month on its last day", () => {
+  expect(incomeDraftNew("VND", [], "2026-10", INCOME_TODAY, "en"))
+    .toEqual({ amount: "", currency: "VND", title: "", day: INCOME_TODAY });
+  expect(incomeDraftNew("VND", [], "2026-09", INCOME_TODAY, "en").day).toBe("2026-09-30");
+  // No chip: the newest expense's currency.
+  expect(incomeDraftNew(null, ["JPY"], "2026-10", INCOME_TODAY, "en").currency).toBe("JPY");
+});
+
+test("an income draft is valid only with a positive amount, a title and a currency", () => {
+  const good: IncomeDraft = { amount: "20000000", currency: "VND", title: "Salary", day: INCOME_TODAY };
+  expect(incomeDraftValid(good)).toBe(true);
+  expect(incomeDraftValid({ ...good, amount: "14,5" })).toBe(true);
+  for (const bad of ["", "0", "1.234", "12345678901", "abc"]) expect(incomeDraftValid({ ...good, amount: bad }), bad).toBe(false);
+  expect(incomeDraftValid({ ...good, title: "   " })).toBe(false);
+  expect(incomeDraftValid({ ...good, title: "x".repeat(121) })).toBe(false);
+  expect(incomeDraftValid({ ...good, currency: "vnd" })).toBe(false);
+});
+
+test("an income opens as its draft, and the draft sends the trimmed title and the plain amount", () => {
+  expect(incomeDraftOf(incomeRow("i1"))).toEqual({ amount: "20000000", currency: "VND", title: "Salary", day: "2026-10-05" });
+  expect(incomeDraftToInput({ amount: "14,50", currency: "USD", title: "  Bonus ", day: INCOME_TODAY }))
+    .toEqual({ amount: "14.50", currency: "USD", title: "Bonus", received_on: INCOME_TODAY });
+  // Undo sends back exactly what DELETE answered.
+  expect(incomeToInput(incomeRow("i1"))).toEqual({ amount: "20000000", currency: "VND", title: "Salary", received_on: "2026-10-05" });
+});
+
+test("an older server's month shows no income card", () => {
+  const older = incomeContent({ items: [spentRow("e1")], figures: null });
+  expect(monthCardOf(older)).toBeNull();
+  expect(dayRowsOf(older).map(([, rows]) => rows.map((r) => r.key))).toEqual([["e1"]]);
+});
+
+test("a month without income shows the add line", () => {
+  const spentOnly = figuresRow({ income: "0", into: "0", left: "-3000000" });
+  expect(monthCardOf(incomeContent({ figures: [spentOnly] }))).toEqual({ kind: "prompt" });
+  // A currency with no figures this month (only last month's spending) reads as no income.
+  expect(monthCardOf(incomeContent({ figures: [] }))).toEqual({ kind: "prompt" });
+  // No currency at all: nothing to show the card for.
+  expect(monthCardOf(incomeContent({ figures: [], budgets: [], selected: null }))).toBeNull();
+});
+
+test("a month with income shows the four figures for the selected currency", () => {
+  const usd = figuresRow({ currency: "USD", income: "100", spent: "40", into: "0", left: "60" });
+  const both = incomeContent({ figures: [usd, figuresRow()], budgets: [inactiveBudget("USD"), inactiveBudget("VND")] });
+  expect(monthCardOf(both)).toEqual({
+    kind: "figures", income: "20000000", spent: "3000000", fundSpent: null, intoFunds: "2000000", left: "15000000", over: false,
+  });
+  expect(monthCardOf({ ...both, selectedCurrency: "USD" })).toEqual({
+    kind: "figures", income: "100", spent: "40", fundSpent: null, intoFunds: "0", left: "60", over: false,
+  });
+});
+
+test("the fund line shows only when something was paid from funds", () => {
+  const paid = monthCardOf(incomeContent({ figures: [figuresRow({ fundSpent: "1500000" })] }));
+  expect(paid?.kind === "figures" && paid.fundSpent).toBe("1500000");
+  const none = monthCardOf(incomeContent({ figures: [figuresRow({ fundSpent: "0" })] }));
+  expect(none?.kind === "figures" && none.fundSpent).toBeNull();
+});
+
+test("a negative Left reads as over", () => {
+  const over = monthCardOf(incomeContent({ figures: [figuresRow({ left: "-250000.50" })] }));
+  expect(over?.kind === "figures" && [over.left, over.over]).toEqual(["250000.50", true]);
+  const even = monthCardOf(incomeContent({ figures: [figuresRow({ left: "0" })] }));
+  expect(even?.kind === "figures" && [even.left, even.over]).toEqual(["0", false]);
+});
+
+test("within a day, incomes come before expenses", () => {
+  const days = dayRowsOf(incomeContent({
+    items: [spentRow("e2", "2026-10-09"), spentRow("e1")],
+    incomes: [incomeRow("i2", "2026-10-07"), incomeRow("i1")],
+  }));
+  expect(days.map(([day]) => day)).toEqual(["2026-10-09", "2026-10-07", "2026-10-05"]);
+  expect(days[2][1].map((r) => r.key)).toEqual(["income-i1", "e1"]);
+});
+
+test("two currencies show the selected one's incomes only", () => {
+  const days = dayRowsOf(incomeContent({
+    items: [spentRow("e1", "2026-10-05", "USD")],
+    incomes: [incomeRow("i1", "2026-10-05", "USD"), incomeRow("i2")],
+    budgets: [inactiveBudget("USD"), inactiveBudget("VND")],
+  }));
+  expect(days.flatMap(([, rows]) => rows.map((r) => r.key))).toEqual(["income-i2"]);
+});
+
+test("an income row's key is income- and its amount carries a plus", () => {
+  expect(incomeKey("i1")).toBe("income-i1");
+  expect(INCOME_GLYPH).toBe("💵");
+  expect(incomeAmountText("20000000", "VND", "en")).toBe(`+${formatMoney("20000000", "VND", "en")}`);
 });

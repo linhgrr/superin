@@ -683,6 +683,35 @@ internal fun goalCardOf(card: ChatCard): GoalCard? {
 internal fun goalCardFill(card: GoalCard): Float =
     BigDecimal(card.progress).divide(BigDecimal(card.target), MathContext.DECIMAL32).toFloat().coerceIn(0f, 1f)
 
+/** What expenses.income puts in its card (apps/expenses/service/tools.py `_income_card`, spec §5.2). */
+internal data class IncomeCard(
+    val incomeId: String,
+    val title: String,
+    val amount: String,
+    val currency: String,
+    val day: LocalDate,
+    // The month's Left in [currency] after this income; below 0 is over.
+    val left: String,
+    val cardId: String?,
+)
+
+/** An income card with every one of its seven params readable, else null (the AppEntry then draws the default). */
+internal fun incomeCardOf(card: ChatCard): IncomeCard? {
+    val p = card.params.orEmpty()
+    if (p["event"] != INCOME_EVENT) return null
+    fun text(key: String) = p[key]?.ifEmpty { null }
+    fun decimal(key: String) = text(key)?.takeIf { it.toBigDecimalOrNull() != null }
+    return IncomeCard(
+        incomeId = text("incomeId") ?: return null,
+        title = text("title") ?: return null,
+        amount = decimal("amount") ?: return null,
+        currency = text("currency") ?: return null,
+        day = text("day")?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return null,
+        left = decimal("left") ?: return null,
+        cardId = card.id,
+    )
+}
+
 /**
  * A fund after a chat write (spec §5.2): its emoji and name, "X / Y" and a bar. Open lands on the Funds view with the
  * fund's sheet open. Nothing on it writes, so it has no ViewModel.

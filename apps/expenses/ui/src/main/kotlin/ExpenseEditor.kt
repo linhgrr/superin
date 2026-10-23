@@ -81,11 +81,11 @@ internal data class ExpenseDraft(
     // The goal that pays for it (spec §1.2), or null.
     val fund: String? = null,
 ) : Serializable {
-    private val parsed: BigDecimal? get() = amount.trim().replace(',', '.').toBigDecimalOrNull()
+    private val parsed: BigDecimal? get() = typedAmount(amount)
 
-    // The server's bounds (apps/expenses/service/models.py): > 0, 2 decimals, 12 digits; a 1..120 title.
+    // The server's bounds (apps/expenses/service/models.py): an Amount (IncomeLogic.kt isAmount); a 1..120 title.
     val isValid: Boolean
-        get() = parsed?.let { it.signum() > 0 && it.scale() <= 2 && it.precision() - it.scale() <= 10 } == true &&
+        get() = parsed?.isAmount() == true &&
             title.trim().length in 1..120 &&
             CURRENCY.matches(currency)
 

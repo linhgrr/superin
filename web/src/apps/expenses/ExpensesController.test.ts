@@ -4,7 +4,7 @@ import { OFFLINE_WRITE } from "@/platform/online";
 import type { ScreenState } from "@/platform/screenState";
 import {
   createExpensesApi, type BudgetIn, type CategoryDeleted, type CategoryOut, type CurrencyBudget, type CurrencyTotal,
-  type Expense, type FundOption,
+  type Expense, type FundOption, type IncomeOut,
 } from "./expensesApi";
 import {
   canGoNext, currencies, ExpensesController, selectedBudget, selectedTotal, type ExpensesContent,
@@ -674,4 +674,74 @@ test("a fund that cannot pay for the expense carries its own message", async () 
   c.update("1", { fund: "g1" });
   await flush();
   expect(data(c).error).toEqual({ key: "expenses_bad_fund" });
+});
+
+const incomeJson = (id: string, amount: string): IncomeOut =>
+  ({ id, amount, currency: "VND", title: "Salary", received_on: "2026-10-05" });
+const INCOME_IN = { amount: "20000000", currency: "VND", title: "Salary", received_on: "2026-10-05" };
+/** An income-only VND month as this server answers it. */
+const incomeMonth = () => ({
+  ...page([], [], [], [budget("VND")]),
+  incomes: [incomeJson("i1", "20000000")],
+  figures: [{ currency: "VND", income: "20000000", spent: "0", into_funds: "0", left: "20000000", fund_spent: "0" }],
+});
+const bodyOf = (line: string) => JSON.parse(line.slice(line.indexOf("{")));
+
+test("the month carries incomes and figures, none from an older server", async () => {
+  const { c } = await server({ "2026-10": incomeMonth() });
+  c.refresh();
+  await flush();
+  expect(content(c).incomes.map((i) => i.id)).toEqual(["i1"]);
+  expect(content(c).figures?.[0].left).toBe("20000000");
+  // A server from before Phase 4 sends neither: no incomes, and figures stay null (no month card).
+  const older = await server({ "2026-10": page([], [], [], [budget("VND")]) });
+  older.c.refresh();
+  await flush();
+  expect(content(older.c).incomes).toEqual([]);
+  expect(content(older.c).figures).toBeNull();
+});
+
+test("an income-only month selects its currency", async () => {
+  const { c } = await server({ "2026-10": incomeMonth() });
+  c.refresh();
+  await flush();
+  expect(content(c).selectedCurrency).toBe("VND");
+  expect(currencies(content(c))).toEqual(["VND"]);
+});
+
+test("creating an income POSTs it, then the month reloads", async () => {
+  const { c, log, gets } = await server({}, incomeJson("i1", "20000000"));
+  c.refresh();
+  await flush();
+  let done = false;
+  c.createIncome(INCOME_IN, () => (done = true));
+  await flush();
+  expect(done).toBe(true);
+  expect(bodyOf(log.find((l) => l.startsWith("POST /v1/apps/expenses/incomes "))!)).toEqual(INCOME_IN);
+  expect(gets()).toHaveLength(2);
+});
+
+test("saving an income PUTs the whole income, then the month reloads", async () => {
+  const { c, log, gets } = await server({}, incomeJson("i1", "20000000"));
+  c.refresh();
+  await flush();
+  c.saveIncome("i1", INCOME_IN);
+  await flush();
+  expect(bodyOf(log.find((l) => l.startsWith("PUT /v1/apps/expenses/incomes/i1 "))!)).toEqual(INCOME_IN);
+  expect(gets()).toHaveLength(2);
+});
+
+test("deleting an income hands back what DELETE returned, and restoring sends exactly that", async () => {
+  const { c, log, gets } = await server({}, incomeJson("i1", "20000000"));
+  c.refresh();
+  await flush();
+  let got: IncomeOut | null = null;
+  c.deleteIncome("i1", (row) => (got = row));
+  await flush();
+  expect(got!.id).toBe("i1");
+  c.restoreIncome(got!);
+  await flush();
+  expect(log.some((l) => l.startsWith("DELETE /v1/apps/expenses/incomes/i1"))).toBe(true);
+  expect(bodyOf(log.find((l) => l.startsWith("POST /v1/apps/expenses/incomes/i1/restore"))!)).toEqual(INCOME_IN);
+  expect(gets()).toHaveLength(3);
 });

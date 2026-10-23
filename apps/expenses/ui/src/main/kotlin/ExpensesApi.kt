@@ -19,6 +19,8 @@ import com.superin.apps.expenses.generated.GoalDeleted
 import com.superin.apps.expenses.generated.GoalIn
 import com.superin.apps.expenses.generated.GoalOut
 import com.superin.apps.expenses.generated.GoalsOut
+import com.superin.apps.expenses.generated.IncomeIn
+import com.superin.apps.expenses.generated.IncomeOut
 import com.superin.apps.expenses.generated.LoanDeleted
 import com.superin.apps.expenses.generated.LoanIn
 import com.superin.apps.expenses.generated.LoanOut
@@ -43,6 +45,7 @@ private const val ASSETS_PATH = "/v1/apps/expenses/assets"
 private const val ACCOUNTS_PATH = "/v1/apps/expenses/accounts"
 private const val LOANS_PATH = "/v1/apps/expenses/loans"
 private const val GOALS_PATH = "/v1/apps/expenses/goals"
+private const val INCOMES_PATH = "/v1/apps/expenses/incomes"
 
 // Expenses' own error codes (apps/expenses/service/api.py). The SDK maps only the platform's.
 internal val EXPENSES_MESSAGES = mapOf(
@@ -178,4 +181,16 @@ class ExpensesApi(http: PlatformHttp) {
 
     suspend fun restoreGoal(deleted: GoalDeleted): GoalOut =
         client.post("$GOALS_PATH/${deleted.id}/restore") { setBody(deleted) }.body()
+
+    suspend fun createIncome(input: IncomeIn): IncomeOut = client.post(INCOMES_PATH) { setBody(input) }.body()
+
+    /** The whole income (spec §3): the server replaces it. */
+    suspend fun saveIncome(id: String, input: IncomeIn): IncomeOut =
+        client.put("$INCOMES_PATH/$id") { setBody(input) }.body()
+
+    /** The income as it was: what [restoreIncome] sends back. */
+    suspend fun deleteIncome(id: String): IncomeOut = client.delete("$INCOMES_PATH/$id").body()
+
+    suspend fun restoreIncome(id: String, input: IncomeIn): IncomeOut =
+        client.post("$INCOMES_PATH/$id/restore") { setBody(input) }.body()
 }

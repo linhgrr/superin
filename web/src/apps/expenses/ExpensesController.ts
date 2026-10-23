@@ -3,9 +3,9 @@ import { PluginController } from "@/platform/PluginController";
 import { refreshing } from "@/platform/screenState";
 import type {
   BudgetIn, CategoryDeleted, CategoryIn, CategoryOut, CurrencyBudget, CurrencyTotal, Expense, ExpenseIn, ExpenseMonth,
-  ExpensesApi, ExpenseUpdate, FundOption,
+  ExpensesApi, ExpenseUpdate, FundOption, IncomeIn, IncomeOut, MonthFigures,
 } from "./expensesApi";
-import { EXPENSES_MESSAGES, expenseToInput } from "./expensesLogic";
+import { EXPENSES_MESSAGES, expenseToInput, incomeKey, incomeToInput, isPositive, ringFigureOf } from "./expensesLogic";
 
 /**
  * One month ("YYYY-MM") of expenses as the server sums it. Totals are never recomputed here: a mutation reloads the
@@ -20,6 +20,10 @@ export type ExpensesContent = {
   budgets: CurrencyBudget[];
   // Every goal of the user's, for the editor's fund chips (spec §4.5); none from a server older than plan 2.
   funds: FundOption[];
+  // The month's incomes, newest first (Phase 4 spec §3); none from a server older than Phase 4.
+  incomes: IncomeOut[];
+  // Each currency's four figures; null only from an older server, which has no /incomes: no month card at all.
+  figures: MonthFigures[] | null;
 };
 
 // A chip per currency the server budgets for: spent this month or last, or with an active budget.
@@ -32,6 +36,51 @@ export const selectedTotal = (c: ExpensesContent): CurrencyTotal | null =>
 export const previousTotal = (c: ExpensesContent): CurrencyTotal | null =>
   c.previousTotals.find((t) => t.currency === c.selectedCurrency) ?? null;
 export const canGoNext = (c: ExpensesContent): boolean => c.month < c.currentMonth;
+
+/** IncomeLogic.kt MonthCardState: what the month card shows for the ring's currency (spec §4.2). */
+export type MonthCardState =
+  | { kind: "prompt" }
+  | { kind: "figures"; income: string; spent: string; fundSpent: string | null; intoFunds: string; left: string; over: boolean };
+
+/**
+ * IncomeLogic.kt monthCardOf: null for no card at all (an older server, or a month with no currency, ruling 4); a
+ * currency with no figures row reads as no income (ruling 7). `left` is Left's absolute value, `over` its sign.
+ */
+export function monthCardOf(c: ExpensesContent): MonthCardState | null {
+  if (c.figures === null || c.selectedCurrency === null) return null;
+  const row = c.figures.find((f) => f.currency === c.selectedCurrency);
+  if (!row || !isPositive(row.income)) return { kind: "prompt" };
+  const left = ringFigureOf(row.left);
+  return {
+    kind: "figures", income: row.income, spent: row.spent, fundSpent: isPositive(row.fund_spent) ? row.fund_spent : null,
+    intoFunds: row.into_funds, left: left.amount, over: left.over,
+  };
+}
+
+/** IncomeLogic.kt DayRow: one row of a day group, an income or an expense, with its list key. */
+export type DayRow =
+  | { kind: "income"; key: string; income: IncomeOut }
+  | { kind: "expense"; key: string; expense: Expense };
+
+/**
+ * IncomeLogic.kt dayRowsOf: the month's rows by day, newest day first; within a day the incomes first, then the
+ * expenses, each in the server's order (spec §4.3). Of the selected currency when there are two chips (ruling 12).
+ */
+export function dayRowsOf(c: ExpensesContent): [string, DayRow[]][] {
+  const two = currencies(c).length >= 2;
+  const shown = (currency: string) => !two || currency === c.selectedCurrency;
+  const days = new Map<string, { incomes: DayRow[]; expenses: DayRow[] }>();
+  const at = (day: string) => {
+    const found = days.get(day);
+    if (found) return found;
+    const made = { incomes: [] as DayRow[], expenses: [] as DayRow[] };
+    days.set(day, made);
+    return made;
+  };
+  for (const i of c.incomes) if (shown(i.currency)) at(i.received_on).incomes.push({ kind: "income", key: incomeKey(i.id), income: i });
+  for (const e of c.items) if (shown(e.currency)) at(e.spent_on).expenses.push({ kind: "expense", key: e.id, expense: e });
+  return [...days.keys()].sort().reverse().map((day) => [day, [...days.get(day)!.incomes, ...days.get(day)!.expenses]]);
+}
 
 /** The currency most of `items` are in; the first to reach that count on a tie, as Kotlin's eachCount().maxBy. */
 function mostFrequent(items: readonly Expense[]): string | null {
@@ -168,6 +217,27 @@ export class ExpensesController extends PluginController<ExpensesContent> {
     });
   }
 
+  createIncome(input: IncomeIn, onSuccess?: () => void): void {
+    this.mutate(async () => void (await this.api.createIncome(input)), onSuccess);
+  }
+
+  /** The whole income (spec §3). */
+  saveIncome(id: string, input: IncomeIn, onSuccess?: () => void): void {
+    this.mutate(async () => void (await this.api.saveIncome(id, input)), onSuccess);
+  }
+
+  /** `onDeleted` gets what DELETE returned; Undo restores that. */
+  deleteIncome(id: string, onDeleted?: (row: IncomeOut) => void): void {
+    this.mutate(async (signal) => {
+      const row = await this.api.deleteIncome(id);
+      if (!signal.aborted) onDeleted?.(row);
+    });
+  }
+
+  restoreIncome(row: IncomeOut): void {
+    this.mutate(async () => void (await this.api.restoreIncome(row.id, incomeToInput(row))));
+  }
+
   /** The one GET: `launchLoad` supersedes any older one, so a slower, older GET can never land last. */
   private load(reload: boolean): void {
     const target = this.month;
@@ -222,6 +292,8 @@ export class ExpensesController extends PluginController<ExpensesContent> {
       // Read defensively: a server from before categories were the user's sends neither, and lookOf must not crash.
       categories: page.categories ?? [], customCategories: page.custom_categories === true, budgets,
       funds: page.funds ?? [],
+      incomes: page.incomes ?? [],
+      figures: page.figures ?? null,
     };
     // Keep an error a mutation raised while this load was in flight.
     this.updateState((s) => ({ kind: "data", value, error: s.kind === "data" ? s.error : undefined }));

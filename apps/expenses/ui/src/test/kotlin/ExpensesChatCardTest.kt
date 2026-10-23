@@ -606,6 +606,35 @@ class ExpensesChatCardTest {
     }
 
     @Test
+    fun `an income card parses its seven params, and another Expenses card is not one`() {
+        val params = mapOf(
+            "incomeId" to "i1",
+            "title" to "Lương",
+            "amount" to "20000000",
+            "currency" to "VND",
+            "day" to "2026-10-21",
+            "left" to "-250000",
+            "event" to "income_logged",
+        )
+        val card = ChatCard(appId = "expenses", title = "Lương", params = params, id = "c1")
+        assertEquals(
+            IncomeCard("i1", "Lương", "20000000", "VND", LocalDate.of(2026, 10, 21), "-250000", "c1"),
+            incomeCardOf(card),
+        )
+        for (key in params.keys) assertNull(key, incomeCardOf(card.copy(params = params - key)))
+        assertNull(incomeCardOf(card.copy(params = params + ("day" to "21/10"))))
+        assertNull(incomeCardOf(card.copy(params = params + ("left" to "lots"))))
+        assertNull(incomeCardOf(card.copy(params = params + ("event" to "goal_added"))))
+        assertNull(incomeCardOf(card.copy(params = null)))
+        // No other Expenses card reads it as its own.
+        assertNull(expenseCardOf(card))
+        assertNull(budgetCardOf(card))
+        assertNull(netWorthCardOf(card))
+        assertNull(loanCardOf(card))
+        assertNull(goalCardOf(card))
+    }
+
+    @Test
     fun `the goal card shows the fund, what is saved of what, and Open opens it`() {
         val created = GoalCard("g1", "Laptop", null, "0", "2000", "USD", null, GoalEvent.Created, "c1")
         val added = GoalCard("g2", "Trip", "🏖️", "300", "1200", "USD", null, GoalEvent.Added, "c2")
