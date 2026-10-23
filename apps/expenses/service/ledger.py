@@ -1,4 +1,5 @@
 import calendar
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
@@ -6,8 +7,10 @@ from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 from server.sdk import AppContext
 
 from .accounts import account_history, to_account_out, user_accounts
-from .budgets import active_currencies, resolve, versions
+from .budgets import active_currencies, plain_amount, resolve, versions
 from .categories import user_categories
+from .goals import user_goals
+from .incomes import income_totals
 from .loans import LENT, order_loans, people_of, remaining, to_loan_out, user_loans
 from .models import (
     AssetsOut,
@@ -17,6 +20,7 @@ from .models import (
     CurrencyBudget,
     CurrencyTotal,
     Expense,
+    MonthFigures,
     MonthNet,
 )
 
@@ -133,14 +137,16 @@ def currency_budgets(
     previous: list[CurrencyTotal],
     budget_versions: list,
     today: date | None,
+    also: Iterable[str] = (),
 ) -> list[CurrencyBudget]:
-    """Every currency the month has spending in, last month had spending in, or with an active budget:
+    """Every currency the month has spending in, last month had spending in, with an active budget, or in `also`:
     the month against its budget, or last month's spending as the suggestion (spec §2.4, plan 2 deviation 1).
     `keys` are the user's categories in their order; `today` is the user's local date, None off the
-    current month or when unknown."""
+    current month or when unknown. The month read passes its figures' currencies in `also` (Phase 4 spec §2, ruling
+    5), so an income-only month has its chip."""
     spent = {t.currency: t for t in current}
     before = {t.currency: t for t in previous}
-    codes = set(spent) | set(before)
+    codes = set(spent) | set(before) | set(also)
     codes |= active_currencies(budget_versions, month)
     return [
         _currency_budget(
@@ -208,9 +214,11 @@ def _currency_budget(month, keys, currency, total, previous, version, today) -> 
     )
 
 
-async def month_budgets(ctx: AppContext, month: str, today: date | None) -> list[CurrencyBudget]:
+async def month_budgets(
+    ctx: AppContext, month: str, today: date | None, also: Iterable[str] = ()
+) -> list[CurrencyBudget]:
     """currency_budgets over the user's data, fund expenses left out (spec §4.5, ruling 6): the ring, the bars, the
-    pace and last month's suggestion are all the budget's figures."""
+    pace and last month's suggestion are all the budget's figures. `also` as currency_budgets'."""
     keys = [r.key for r in await user_categories(ctx)]
     return currency_budgets(
         month,
@@ -219,6 +227,65 @@ async def month_budgets(ctx: AppContext, month: str, today: date | None) -> list
         await totals(ctx, previous_month(month), budgeted=True),
         await versions(ctx),
         today,
+        also,
+    )
+
+
+# Income-lite (Phase 4 spec §2): the month's four figures per currency.
+
+
+def into_funds(goals: list, month: str) -> dict[str, Decimal]:
+    """Σ the month's contributions, each signed, per goal currency: every goal, linked or not, each contribution by its
+    own date. Only live goals are read, so a deleted goal's contributions leave with it and come back with its Undo.
+    A currency with a contribution is listed even when they cancel out."""
+    start, end = month_range(month)
+    out: dict[str, Decimal] = {}
+    for g in goals:
+        for c in g.contributions:
+            if start <= c.date < end:
+                out[g.currency] = out.get(g.currency, Decimal(0)) + c.amount
+    return out
+
+
+def month_figures(
+    income: dict[str, Decimal],
+    every: list[CurrencyTotal],
+    budgeted: list[CurrencyTotal],
+    funds_in: dict[str, Decimal],
+) -> list[MonthFigures]:
+    """Per currency with an income, an expense or a contribution this month, by code: spent is the budget's figure
+    (`budgeted`, a fund expense at 0), fund_spent the rest of `every`'s total (ruling 6), left = income - spent -
+    into_funds. Every figure plain, so the wire never carries an exponent."""
+    all_spent = {t.currency: t.total for t in every}
+    spent = {t.currency: t.total for t in budgeted}
+    zero = Decimal(0)
+    out = []
+    for code in sorted(set(income) | set(all_spent) | set(funds_in)):
+        i, s, f = income.get(code, zero), spent.get(code, zero), funds_in.get(code, zero)
+        out.append(
+            MonthFigures(
+                currency=code,
+                income=plain_amount(i),
+                spent=plain_amount(s),
+                into_funds=plain_amount(f),
+                left=plain_amount(i - s - f),
+                fund_spent=plain_amount(all_spent.get(code, zero) - s),
+            )
+        )
+    return out
+
+
+async def figures_of(
+    ctx: AppContext, month: str, *, every: list[CurrencyTotal] | None = None, goals: list | None = None
+) -> list[MonthFigures]:
+    """month_figures over the user's data: the month read's and expenses.summary's. A caller that already holds the
+    month's totals or the user's goals passes them, so the hottest read does not query them twice (plan review 2)."""
+    start, end = month_range(month)
+    return month_figures(
+        await income_totals(ctx, start, end),
+        every if every is not None else await totals(ctx, month),
+        await totals(ctx, month, budgeted=True),
+        into_funds(goals if goals is not None else await user_goals(ctx), month),
     )
 
 

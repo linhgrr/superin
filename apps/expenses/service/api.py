@@ -43,7 +43,8 @@ from .goals import (
     restore_goal,
     user_goals,
 )
-from .ledger import assets_out, month_budgets, month_range, previous_month, totals
+from .incomes import create_income, delete_income, edit_income, month_incomes, restore_income, to_income_out
+from .ledger import assets_out, figures_of, month_budgets, month_range, previous_month, totals
 from .loans import create_loan, delete_loan, edit_loan, find_loan, repay, restore_loan, to_loan_out
 from .models import (
     MONTH_PATTERN,
@@ -68,6 +69,8 @@ from .models import (
     GoalIn,
     GoalOut,
     GoalsOut,
+    IncomeIn,
+    IncomeOut,
     LoanDeleted,
     LoanIn,
     LoanOut,
@@ -87,6 +90,7 @@ CurrencyPath = Annotated[str, Path(pattern=r"^[A-Z]{3}$")]
 AccountId = Annotated[str, Path(pattern=r"^[0-9a-f]{24}$")]
 LoanId = Annotated[str, Path(pattern=r"^[0-9a-f]{24}$")]
 GoalId = Annotated[str, Path(pattern=r"^[0-9a-f]{24}$")]
+IncomeId = Annotated[str, Path(pattern=r"^[0-9a-f]{24}$")]
 CurrencyQuery = Annotated[str | None, Query(pattern=r"^[A-Z]{3}$")]
 
 
@@ -138,14 +142,18 @@ async def read_month(month: MonthQuery, ctx: AppContext = Ctx, today: date | Non
     current, previous = await totals(ctx, month), await totals(ctx, previous_month(month))
     goals = await user_goals(ctx)
     names = names_of(goals)
+    figures = await figures_of(ctx, month, every=current, goals=goals)
     return ExpenseMonth(
         items=[to_out(r, names) for r in rows],
         totals=current,
         previous_totals=previous,
         categories=[to_category_out(r) for r in await user_categories(ctx)],
         custom_categories=custom_categories_on(),
-        budgets=await month_budgets(ctx, month, today),
+        # Every currency with a figure has a chip, an income-only one included (Phase 4 spec §2, ruling 5).
+        budgets=await month_budgets(ctx, month, today, also=[f.currency for f in figures]),
         funds=[fund_option(g) for g in goals],
+        incomes=[to_income_out(r) for r in await month_incomes(ctx, start, end, MONTH_CAP)],
+        figures=figures,
     )
 
 
@@ -318,3 +326,25 @@ async def remove_goal(goal_id: GoalId, ctx: AppContext = Ctx) -> GoalDeleted:
 @router.post("/goals/{goal_id}/restore", response_model=GoalOut)
 async def undo_remove_goal(goal_id: GoalId, body: GoalDeleted, ctx: AppContext = Ctx) -> GoalOut:
     return await goal_out(ctx, await restore_goal(ctx, goal_id, body))
+
+
+@router.post("/incomes", response_model=IncomeOut, status_code=201)
+async def add_income(body: IncomeIn, ctx: AppContext = Ctx) -> IncomeOut:
+    return to_income_out(await create_income(ctx, body))
+
+
+@router.put("/incomes/{income_id}", response_model=IncomeOut)
+async def put_income(income_id: IncomeId, body: IncomeIn, ctx: AppContext = Ctx) -> IncomeOut:
+    # The whole income: the sheet's Save (Phase 4 spec §3).
+    return to_income_out(await edit_income(ctx, income_id, body))
+
+
+@router.delete("/incomes/{income_id}", response_model=IncomeOut)
+async def remove_income(income_id: IncomeId, ctx: AppContext = Ctx) -> IncomeOut:
+    # The income as it was: what /restore takes back.
+    return await delete_income(ctx, income_id)
+
+
+@router.post("/incomes/{income_id}/restore", response_model=IncomeOut)
+async def undo_remove_income(income_id: IncomeId, body: IncomeIn, ctx: AppContext = Ctx) -> IncomeOut:
+    return to_income_out(await restore_income(ctx, income_id, body))
