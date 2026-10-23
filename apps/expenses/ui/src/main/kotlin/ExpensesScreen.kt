@@ -555,7 +555,11 @@ fun ExpensesScreen(
         goalDraft = start ?: seedNow
     }
 
+    // The incomes as they are now: a row fading out after a delete keeps the tap it was composed with.
+    val liveIncomes = rememberUpdatedState(loaded?.incomes)
+
     fun openIncomeSheet(income: IncomeOut?) {
+        if (income != null && liveIncomes.value?.none { it.id == income.id } != false) return
         val month = loaded ?: return
         // Sheets never stack: the income sheet replaces whichever one is open.
         if (target != null) closeEditor()

@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntSize
 import com.superin.platform.sdk.ui.RaisedCard
@@ -131,7 +132,8 @@ private fun FigureLine(
     emphasised: Boolean = false,
 ) {
     val style = if (emphasised) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge
-    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    // Merged: one stop for "Income, $3,000", not two.
+    Row(modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f), style = style)
         Crossfade(value to over, animationSpec = Motion.fast(), label = "figure") { (shown, shownOver) ->
             Text(

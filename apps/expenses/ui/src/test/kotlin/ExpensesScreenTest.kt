@@ -2273,6 +2273,24 @@ class ExpensesScreenTest {
     }
 
     @Test
+    fun `arriving on Funds closes the income sheet, so sheets never stack`() {
+        var funds by mutableStateOf<FundsTarget?>(null)
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                ScreenState.Data(content(incomes = listOf(SALARY), figures = listOf(FIGURES))),
+                openFunds = funds,
+            )
+        }
+        compose.onNodeWithText("Salary").performClick()
+        compose.onNodeWithText(string(R.string.expenses_income_edit)).assertIsDisplayed()
+
+        funds = FundsTarget(null)
+        compose.waitForIdle()
+
+        compose.onNodeWithText(string(R.string.expenses_income_edit)).assertDoesNotExist()
+    }
+
+    @Test
     fun `within a day the income row sits above the expenses`() {
         compose.setContent {
             ExpensesScreenUnderTest(ScreenState.Data(content(incomes = listOf(SALARY), figures = listOf(FIGURES))))
