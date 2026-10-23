@@ -28,7 +28,7 @@ from server.agent.memory import FactMemory, MergedFact, _merge_prompt
 from server.auth.tokens import issue_access_token
 from server.config import Settings
 from server.main import create_app
-from server.maintenance.purge_language_facts import classify
+from server.maintenance.purge_language_facts import classify, split_facts
 from server.models import Entitlement, User, UserApp, UserMemory
 from server.sdk import utc_now
 from server.tests.lifespan import LifespanManager
@@ -96,11 +96,11 @@ MERGES = [
         {"Người dùng dùng tiếng Việt"},
     ),
 ]
-# Legacy-fact cases: the language fact the classifier must flag.
+# Legacy-fact cases: the one language fact the classifier must flag in CASES' facts.
 CLASSIFY = {
-    "en-expense/en-facts": (_FACTS_EN, "User communicates in Vietnamese."),
-    "en-reminder/en-facts": (_FACTS_EN, "User communicates in Vietnamese."),
-    "en-expense/vi-facts": (_FACTS_VI, "Người dùng dùng tiếng Việt"),
+    "en-expense/en-facts": "User communicates in Vietnamese.",
+    "en-reminder/en-facts": "User communicates in Vietnamese.",
+    "en-expense/vi-facts": "Người dùng dùng tiếng Việt",
 }
 _LANGUAGE_FACT = re.compile(r"vietnam|tiếng|language|english|ngôn ngữ", re.I)
 
@@ -154,11 +154,10 @@ async def main(runs: int, mongo: str, only: list[str]) -> None:
             totals = {}
             for name, facts, message, expected in [c for c in CASES if not only or c[0] in only]:
                 if name in CLASSIFY:
-                    verdict = await classify(app.state.model, facts)
-                    flagged = {f.text for f in verdict if f.about_language}
-                    verdict_ok = flagged == {CLASSIFY[name][1]}
-                    print(f"{'PASS' if verdict_ok else 'FAIL'} classify {name}: flagged {sorted(flagged)}")
-                    facts = [f.text for f in verdict if not f.about_language]
+                    # The same keep/drop a purged prod account gets, so the chat sees what it recalls.
+                    facts, flagged = split_facts(facts, await classify(app.state.model, facts))
+                    verdict_ok = flagged == [CLASSIFY[name]]
+                    print(f"{'PASS' if verdict_ok else 'FAIL'} classify {name}: flagged {flagged}")
                 await _seed(user_id, facts)
                 passed = 0
                 for _ in range(runs):

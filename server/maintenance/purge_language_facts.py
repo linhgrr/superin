@@ -13,15 +13,16 @@ The model and key come from the container's Settings, as the server builds them.
 import argparse
 import asyncio
 import json
-import os
 import sys
+from collections.abc import Callable
 
 from beanie import init_beanie
 from motor.motor_asyncio import AsyncIOMotorClient
-from pydantic_ai import Agent
-from pydantic_ai.models import Model, infer_model
+from pydantic_ai import Agent, ModelRetry
+from pydantic_ai.models import Model
 
 from server.agent.memory import MergedFact
+from server.agent.model import build_model
 from server.config import Settings
 from server.models import UserMemory
 from server.sdk import utc_now
@@ -37,49 +38,71 @@ def _classify_prompt(facts: list[str]) -> str:
     )
 
 
+def _squash(text: str) -> str:
+    return " ".join(text.split())
+
+
 async def classify(model: Model, facts: list[str]) -> list[MergedFact]:
-    """The model's verdict on each fact; the eval imports this to measure it."""
-    return (await Agent(model, output_type=list[MergedFact]).run(_classify_prompt(facts))).output
+    """The model's verdict on each fact, in order; the eval imports this to measure it."""
+    agent = Agent(model, output_type=list[MergedFact], retries={"output": 1})
+
+    @agent.output_validator
+    def echoes_every_fact_in_order(output: list[MergedFact]) -> list[MergedFact]:
+        # `split_facts` pairs by position, so an echo that drifted must fail, never guess.
+        if len(output) != len(facts) or any(_squash(o.text) != _squash(f) for o, f in zip(output, facts, strict=True)):
+            raise ModelRetry(f"Return exactly the {len(facts)} given facts, unchanged and in the same order.")
+        return output
+
+    return (await agent.run(_classify_prompt(facts))).output
 
 
-def build_model(settings: Settings) -> Model:
-    """The server's own model resolution (server/main.py): one LLM_API_KEY for any provider."""
-    provider = settings.llm_model.partition(":")[0]
-    if settings.llm_api_key and provider:
-        os.environ.setdefault(f"{provider.upper()}_API_KEY", settings.llm_api_key)
-    return infer_model(settings.llm_model)
+def split_facts(facts: list[str], verdict: list[MergedFact]) -> tuple[list[str], list[str]]:
+    """(kept, dropped) stored facts, paired with the verdict by position."""
+    kept: list[str] = []
+    dropped: list[str] = []
+    for fact, judged in zip(facts, verdict, strict=True):
+        (dropped if judged.about_language else kept).append(fact)
+    return kept, dropped
 
 
-async def purge(model: Model, apply: bool) -> dict[str, list[str]]:
-    """Flagged facts per user; stored only when `apply`. Beanie must be initialised."""
+async def purge(
+    model: Model, apply: bool, echo: Callable[[str], None] = print
+) -> tuple[dict[str, list[str]], dict[str, str]]:
+    """(dropped facts, skip reasons) per user; stored only when `apply`. Beanie must be initialised.
+
+    One failed model call (the prod VPS drops outbound network now and then) skips that user
+    and the run goes on.
+    """
     dropped: dict[str, list[str]] = {}
+    skipped: dict[str, str] = {}
     async for memory in UserMemory.find_all():
         if not memory.facts:
             continue
-        verdict = await classify(model, memory.facts)
-        # Judge a stored fact by the model's flag on its exact text; anything it did not return stays.
-        flagged = {f.text for f in verdict if f.about_language}
-        gone = [fact for fact in memory.facts if fact in flagged]
-        if not gone:
+        try:
+            kept, gone = split_facts(memory.facts, await classify(model, memory.facts))
+            if gone and apply:
+                await UserMemory.find_one(UserMemory.id == memory.id).update(
+                    {"$set": {"facts": kept, "updated_at": utc_now()}}
+                )
+        except Exception as exc:
+            skipped[memory.user_id] = f"{type(exc).__name__}: {exc}"
+            echo(f"{memory.user_id} skipped ({skipped[memory.user_id]})")
             continue
-        dropped[memory.user_id] = gone
-        if apply:
-            kept = [fact for fact in memory.facts if fact not in flagged]
-            await UserMemory.find_one(UserMemory.id == memory.id).update(
-                {"$set": {"facts": kept, "updated_at": utc_now()}}
-            )
-    return dropped
+        if gone:
+            dropped[memory.user_id] = gone
+        echo(f"{memory.user_id} {json.dumps(gone, ensure_ascii=False) if gone else 'nothing'}")
+    return dropped, skipped
 
 
 async def main(mongo: str, db: str, apply: bool) -> None:
     client = AsyncIOMotorClient(mongo)
-    await init_beanie(database=client[db], document_models=[UserMemory])
-    dropped = await purge(build_model(Settings()), apply)
-    for user_id, facts in dropped.items():
-        print(user_id, json.dumps(facts, ensure_ascii=False))
-    verb = "dropped" if apply else "would drop"
-    print(f"{verb} {sum(map(len, dropped.values()))} fact(s) for {len(dropped)} user(s)")
-    client.close()
+    try:
+        await init_beanie(database=client[db], document_models=[UserMemory])
+        dropped, skipped = await purge(build_model(Settings()), apply)
+        verb = "dropped" if apply else "would drop"
+        print(f"{verb} {sum(map(len, dropped.values()))} fact(s) for {len(dropped)} user(s); {len(skipped)} skipped")
+    finally:
+        client.close()
 
 
 if __name__ == "__main__":

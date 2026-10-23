@@ -134,6 +134,30 @@ async def test_merge_stores_only_the_facts_the_model_did_not_flag_as_language(co
     )
     assert "Never record which language the user writes in" in prompt
     assert "mark any such fact about_language: true instead of rewording it" in prompt
+    assert "keeps its current text, even when it is not English" in prompt
+
+
+async def test_the_wipe_check_runs_on_what_the_model_returned_not_on_what_is_kept(core_db, monkeypatch):
+    # Flagging two of three facts drops them from storage; that is not a wipe.
+    current = ["User speaks Japanese", "User writes in Vietnamese", "User likes tea"]
+    await UserMemory(user_id="u1", facts=current).insert()
+    fake = CannedModel(
+        [
+            {"text": "User speaks Japanese", "about_language": True},
+            {"text": "User writes in Vietnamese", "about_language": True},
+            {"text": "User likes tea", "about_language": False},
+        ]
+    )
+    logger = RecordingLogger()
+    monkeypatch.setattr(memory_module, "logger", logger)
+    memory = FactMemory(fake.model, make_settings(memory_enabled=True, memory_max_facts=50))
+
+    await memory.merge(AppContext(user_id="u1"), "hi", "hello")
+
+    stored = await UserMemory.find_one(UserMemory.user_id == "u1")
+    assert stored is not None
+    assert stored.facts == ["User likes tea"]
+    assert logger.warnings == []
 
 
 async def test_a_language_fact_never_takes_a_slot_from_a_real_one(core_db):
