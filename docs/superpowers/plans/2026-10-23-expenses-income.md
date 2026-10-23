@@ -37,7 +37,7 @@
   - **Tools answer dicts and never raise.** A future date answers `{"error": "future_date"}` through `_is_future`; the REST `check_day` inside the create is caught and answered through `_error` (`date_too_old`).
   - **Tool descriptions are ASCII**, with the Vietnamese phrases unaccented. Every test that reads a description asserts `isascii()`.
   - `LIVE_PUSH_TYPES` stays empty. `CUSTOM_CATEGORIES` stays `False`.
-  - Never commit `app-marketing-context.md`. Never bare `git stash` (use a WIP commit). Stage explicit paths only (`git add <paths>`) and check `git diff --cached --stat` before each commit. Conventional commits ending with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
+  - Never commit `app-marketing-context.md`. Never bare `git stash` (use a WIP commit). Stage explicit paths only (`git add <paths>`) and check `git diff --cached --stat` before each commit. Conventional commits ending with the committing model's `Co-Authored-By: Claude … <noreply@anthropic.com>` line, as the harness states it (the commit blocks below show one model's).
 - **Repo rules in `AGENTS.md` are binding.**
   - `apps/expenses/service` imports only stdlib, third-party packages and `server.sdk`. Data access goes through `ctx.repo(Model)` only (`tools/lint/check_isolation.py`).
   - `apps/expenses/ui` declares no `project(":` dependency.
@@ -744,14 +744,17 @@ def month_figures(
     return out
 
 
-async def figures_of(ctx: AppContext, month: str) -> list[MonthFigures]:
-    """month_figures over the user's data: the month read's and expenses.summary's."""
+async def figures_of(
+    ctx: AppContext, month: str, *, every: list[CurrencyTotal] | None = None, goals: list | None = None
+) -> list[MonthFigures]:
+    """month_figures over the user's data: the month read's and expenses.summary's. A caller that already holds the
+    month's totals or the user's goals passes them, so the hottest read does not query them twice (plan review 2)."""
     start, end = month_range(month)
     return month_figures(
         await income_totals(ctx, start, end),
-        await totals(ctx, month),
+        every if every is not None else await totals(ctx, month),
         await totals(ctx, month, budgeted=True),
-        into_funds(await user_goals(ctx), month),
+        into_funds(goals if goals is not None else await user_goals(ctx), month),
     )
 ```
 
@@ -768,7 +771,7 @@ Replace `read_month`'s body from `goals = await user_goals(ctx)` to the end with
 ```python
     goals = await user_goals(ctx)
     names = names_of(goals)
-    figures = await figures_of(ctx, month)
+    figures = await figures_of(ctx, month, every=current, goals=goals)
     return ExpenseMonth(
         items=[to_out(r, names) for r in rows],
         totals=current,
@@ -1867,7 +1870,7 @@ Expected: PASS, the existing editor tests included (the draft's bounds are uncha
 
 - [ ] **Step 6: Write the failing web tests**
 
-In `web/src/apps/expenses/expensesLogic.test.ts`, add to the `./expensesLogic` import: `INCOME_GLYPH, incomeAmountText, incomeCardOf, incomeDraftNew, incomeDraftOf, incomeDraftToInput, incomeDraftValid, incomeKey, incomeTargetOf, incomeToInput, type IncomeDraft`; add `Expense`, `IncomeOut` and `MonthFigures` to the `./expensesApi` type import (it already has `CurrencyBudget`); add `import { dayRowsOf, monthCardOf, type ExpensesContent } from "./ExpensesController";`. Append:
+In `web/src/apps/expenses/expensesLogic.test.ts`, add to the `./expensesLogic` import (`formatMoney` too, unless the file already imports it): `INCOME_GLYPH, formatMoney, incomeAmountText, incomeCardOf, incomeDraftNew, incomeDraftOf, incomeDraftToInput, incomeDraftValid, incomeKey, incomeTargetOf, incomeToInput, type IncomeDraft`; add `Expense`, `IncomeOut` and `MonthFigures` to the `./expensesApi` type import (it already has `CurrencyBudget`); add `import { dayRowsOf, monthCardOf, type ExpensesContent } from "./ExpensesController";`. Append:
 
 ```ts
 // IncomeLogicTest.kt
@@ -4052,7 +4055,7 @@ This task is the controller's, not an implementer's. Each fix it forces goes in 
   - `git diff master -- apps/expenses/service | grep -n CUSTOM_CATEGORIES` prints nothing.
   - `git diff master --stat -- apps/expenses/ui/src/main/kotlin/generated web/src/generated` lists only codegen output (Tasks 2, 4 and 6); nothing under `generated/` was edited by hand.
   - `git diff master --stat | grep -n app-marketing-context` prints nothing.
-  - `git log master..feat/expenses-income --format=%B | grep -c "Co-Authored-By: Claude Opus 5.5"` equals the branch's commit count.
+  - `git log master..feat/expenses-income --format=%B | grep -c "Co-Authored-By: Claude "` equals the branch's commit count (the harness names the committing model; the blocks above show one).
 
 - [ ] **Step 6: Merge, deploy the server, then push** (memory `finish-branch-default-merge-push.md`: a reviewed, gate-green branch is merged and pushed, announced rather than asked).
   1. In the main checkout `C:/dev/superin`: `git -C /c/dev/superin branch --show-current` prints `master`, and `git -C /c/dev/superin status --short` shows nothing staged.
