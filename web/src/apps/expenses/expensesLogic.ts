@@ -604,6 +604,7 @@ export function expensesToolLabel(tool: string): string | null {
     case "expenses.goal_add": return "expenses_tool_goal_add";
     case "expenses.goal_update": return "expenses_tool_goal_update";
     case "expenses.goals": return "expenses_tool_goals";
+    case "expenses.income": return "expenses_tool_income";
     default: return null;
   }
 }

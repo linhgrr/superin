@@ -281,6 +281,7 @@
   "expenses_tool_goal_add": "Đã cập nhật quỹ",
   "expenses_tool_goal_update": "Đã sửa quỹ",
   "expenses_tool_goals": "Đã xem các quỹ",
+  "expenses_tool_income": "Đã ghi thu nhập",
   "expenses_empty_title": "Tháng này chưa có khoản chi nào",
   "expenses_empty_body": "Cứ nhắn cho Superin bạn đã chi gì, hoặc chạm Thêm khoản chi.",
   "expenses_vs_previous_up": "↑ %1$s so với %2$s",

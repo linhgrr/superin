@@ -287,6 +287,7 @@
   "expenses_tool_goal_add": "Updated a fund",
   "expenses_tool_goal_update": "Edited a fund",
   "expenses_tool_goals": "Checked your funds",
+  "expenses_tool_income": "Logged an income",
   "expenses_empty_title": "No expenses this month",
   "expenses_empty_body": "Tell Superin what you spent, or tap Add expense.",
   "expenses_vs_previous_up": "↑ %1$s vs %2$s",
