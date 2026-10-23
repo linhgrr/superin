@@ -220,6 +220,7 @@ async def test_every_expenses_tool_is_registered(expenses_client):
         "expenses.goal_add",
         "expenses.goal_update",
         "expenses.goals",
+        "expenses.income",
     } <= names
 
 
@@ -1419,3 +1420,122 @@ async def test_update_refuses_a_currency_the_expenses_fund_is_not_in(expenses_cl
     # The rest of an edit leaves the fund alone.
     edited = await t.expenses_update(c, out["id"], title="Bánh chưng")
     assert (edited["title"], edited["currency"], edited["fund"]) == ("Bánh chưng", "VND", out["fund"])
+
+
+async def test_income_logs_in_the_currency_the_model_passes_and_cards_what_is_left(
+    expenses_client, expenses_user, monkeypatch
+):
+    t = tools()
+    fixed_today(monkeypatch)
+    c = ctx(expenses_user)
+    await t.expenses_log(c, Decimal("3000000"), "Chợ", "food", "VND", date(2026, 10, 5))
+    out = await t.expenses_income(c, Decimal("20000000"), "Lương", "VND")
+    card = out.pop("display")
+    assert out == {
+        "id": out["id"],
+        "amount": "20000000",
+        "currency": "VND",
+        "title": "Lương",
+        "received_on": "2026-10-21",
+        "left": "17000000",
+    }
+    assert (card["app_id"], card["title"]) == ("expenses", "Lương")
+    # Spec §5.2: exactly seven params, `event` among them.
+    assert card["params"] == {
+        "incomeId": out["id"],
+        "title": "Lương",
+        "amount": "20000000",
+        "currency": "VND",
+        "day": "2026-10-21",
+        "left": "17000000",
+        "event": "income_logged",
+    }
+
+
+async def test_income_without_a_currency_asks_and_writes_nothing(expenses_client, expenses_user, monkeypatch):
+    t = tools()
+    fixed_today(monkeypatch)
+    c = ctx(expenses_user)
+    assert await t.expenses_income(c, Decimal("20000000"), "Lương") == {"error": "ask_currency", "used": []}
+    await t.expenses_log(c, Decimal("50000"), "Phở", "food", "VND", date(2026, 10, 5))
+    # One currency in used is the model's to judge, never the server's.
+    assert await t.expenses_income(c, Decimal("20000000"), "Lương") == {"error": "ask_currency", "used": ["VND"]}
+    month = (await expenses_client.get("/v1/apps/expenses/expenses", params={"month": "2026-10"})).json()
+    assert month["incomes"] == []
+
+
+async def test_income_answers_its_date_errors_as_dicts(expenses_client, expenses_user, monkeypatch):
+    t = tools()
+    fixed_today(monkeypatch)
+    c = ctx(expenses_user)
+    assert await t.expenses_income(c, Decimal("1"), "Lương", "VND", date(2026, 10, 22)) == {"error": "future_date"}
+    # The REST check_day runs inside the create; its AppError comes back as a dict, never a raise.
+    assert await t.expenses_income(c, Decimal("1"), "Lương", "VND", date(1999, 12, 31)) == {"error": "date_too_old"}
+    no_zone = ctx(expenses_user, timezone=None)
+    assert await t.expenses_income(no_zone, Decimal("1"), "Lương", "VND") == {"error": "timezone_unknown"}
+
+
+async def test_summary_carries_the_figures_and_its_totals_keep_fund_expenses(
+    expenses_client, expenses_user, monkeypatch
+):
+    t = tools()
+    fixed_today(monkeypatch)
+    c = ctx(expenses_user)
+    await _fund(c, "Tết")
+    await t.expenses_log(c, Decimal("1500000"), "Đồ Tết", "shopping", "VND", date(2026, 10, 5), fund="Tết")
+    await t.expenses_log(c, Decimal("500000"), "Chợ", "food", "VND", date(2026, 10, 5))
+    await t.expenses_goal_add(c, "Tết", Decimal("2000000"), date(2026, 10, 6))
+    await t.expenses_income(c, Decimal("20000000"), "Lương", "VND", date(2026, 10, 5))
+    summary = await t.expenses_summary(c, month="2026-10")
+    assert summary["totals"][0]["total"] == "2000000"
+    assert summary["figures"] == [
+        {
+            "currency": "VND",
+            "income": "20000000",
+            "spent": "500000",
+            "into_funds": "2000000",
+            "left": "17500000",
+            "fund_spent": "1500000",
+        }
+    ]
+
+
+async def test_the_income_tool_owns_its_nots_and_log_and_summary_point_to_it(expenses_client):
+    t = tools()
+    income = t.expenses_income.__tool__
+    for phrase in (
+        '"nhan luong 20tr"',
+        '"Nam tra to 500k"',
+        "use expenses.repay",
+        '"VCB con 30tr"',
+        "use expenses.balance_set",
+        "Money taken out of a fund is not an income; use expenses.goal_add.",
+        "ask_currency",
+    ):
+        assert phrase in income.description, phrase
+    assert income.description.isascii()
+    assert set(income.params_schema["required"]) == {"amount", "title"}
+    assert income.params_schema["properties"]["amount"]["type"] == "string"
+    assert not income.read_only
+    log = t.expenses_log.__tool__.description
+    assert "Money the user received (a salary, a bonus) is not an expense; use expenses.income." in log
+    assert log.isascii()
+    summary = t.expenses_summary.__tool__.description
+    assert (
+        "figures.spent leaves out what was paid from funds (fund_spent); totals keep it. For 'how much is left this"
+        " month' ('thang nay con lai bao nhieu') answer figures.left."
+    ) in summary
+    assert summary.isascii()
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        {"amount": "0", "title": "Luong"},
+        {"amount": "1", "title": "   "},
+        {"amount": "1", "title": "Luong", "currency": "vnd"},
+    ],
+)
+async def test_dispatch_refuses_a_bad_income(expenses_client, expenses_user, args):
+    result = await dispatch(tools().expenses_income.__tool__, ctx(expenses_user), args)
+    assert result.ok is False and result.error_code == "tool_invalid_arguments"

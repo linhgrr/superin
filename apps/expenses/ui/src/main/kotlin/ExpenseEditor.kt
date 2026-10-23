@@ -81,11 +81,11 @@ internal data class ExpenseDraft(
     // The goal that pays for it (spec §1.2), or null.
     val fund: String? = null,
 ) : Serializable {
-    private val parsed: BigDecimal? get() = amount.trim().replace(',', '.').toBigDecimalOrNull()
+    private val parsed: BigDecimal? get() = typedAmount(amount)
 
-    // The server's bounds (apps/expenses/service/models.py): > 0, 2 decimals, 12 digits; a 1..120 title.
+    // The server's bounds (apps/expenses/service/models.py): an Amount (IncomeLogic.kt isAmount); a 1..120 title.
     val isValid: Boolean
-        get() = parsed?.let { it.signum() > 0 && it.scale() <= 2 && it.precision() - it.scale() <= 10 } == true &&
+        get() = parsed?.isAmount() == true &&
             title.trim().length in 1..120 &&
             CURRENCY.matches(currency)
 
@@ -338,26 +338,7 @@ internal fun ExpenseEditorSheet(
                 AnimatedRow(offered.takeIf { it.isNotEmpty() || draft.fund != null }) { shown ->
                     FundChips(shown, draft.fund, onPick = { onDraft(draft.copy(fund = it)) })
                 }
-                InsetGroup {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            // Role.Button: not one by shape, but it opens a picker like one.
-                            .clickable(role = Role.Button) { picking = true }
-                            // Inside the clickable, so the whole 48dp it reserves is the touch target.
-                            .minimumInteractiveComponentSize()
-                            .padding(horizontal = Spacing.base, vertical = Spacing.sm),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(stringResource(R.string.expenses_field_date), style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            draft.day.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                }
+                DateFieldRow(draft.day) { picking = true }
                 AnimatedRow(error, topGap = Spacing.md) { SuperinInlineError(it, ScreenEdge) }
             }
 
@@ -386,6 +367,32 @@ internal fun ExpenseEditorSheet(
                 picking = false
             },
         )
+    }
+}
+
+/** A sheet's date row (the expense editor's and the income sheet's): the label, then the date in the tint; a tap picks. */
+@Composable
+internal fun DateFieldRow(day: LocalDate, onClick: () -> Unit) {
+    val locale = LocalConfiguration.current.locales[0]
+    InsetGroup {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                // Role.Button: not one by shape, but it opens a picker like one.
+                .clickable(role = Role.Button, onClick = onClick)
+                // Inside the clickable, so the whole 48dp it reserves is the touch target.
+                .minimumInteractiveComponentSize()
+                .padding(horizontal = Spacing.base, vertical = Spacing.sm),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(stringResource(R.string.expenses_field_date), style = MaterialTheme.typography.bodyLarge)
+            Text(
+                day.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
     }
 }
 

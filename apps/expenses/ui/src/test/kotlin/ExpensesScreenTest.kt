@@ -66,9 +66,12 @@ import com.superin.apps.expenses.generated.GoalIn
 import com.superin.apps.expenses.generated.GoalOut
 import com.superin.apps.expenses.generated.GoalPace
 import com.superin.apps.expenses.generated.GoalsOut
+import com.superin.apps.expenses.generated.IncomeIn
+import com.superin.apps.expenses.generated.IncomeOut
 import com.superin.apps.expenses.generated.LoanDeleted
 import com.superin.apps.expenses.generated.LoanIn
 import com.superin.apps.expenses.generated.LoanOut
+import com.superin.apps.expenses.generated.MonthFigures
 import com.superin.apps.expenses.generated.MonthNet
 import com.superin.apps.expenses.generated.RepayIn
 import com.superin.apps.expenses.generated.Repayment
@@ -133,6 +136,18 @@ private val USD = total(
     "bills" to "290.00",
 )
 
+// Phase 4: a USD salary on the 5th, and the month's four figures; $16.50 of the $616.50 was paid from a fund.
+private val SALARY =
+    IncomeOut(id = "i1", amount = "3000.00", currency = "USD", title = "Salary", receivedOn = "2026-10-05")
+private val FIGURES = MonthFigures(
+    currency = "USD",
+    income = "3000.00",
+    spent = "600.00",
+    intoFunds = "200.00",
+    left = "2200.00",
+    fundSpent = "16.50",
+)
+
 private val CATS = listOf(
     CategoryOut("food", null, null, true),
     CategoryOut("bills", null, null, true),
@@ -159,6 +174,9 @@ private fun content(
         )
     },
     funds: List<FundOption> = emptyList(),
+    incomes: List<IncomeOut> = emptyList(),
+    // Null: an older server's month, so every existing test keeps its layout.
+    figures: List<MonthFigures>? = null,
 ) = ExpensesContent(
     OCTOBER,
     OCTOBER,
@@ -170,6 +188,8 @@ private fun content(
     custom,
     budgets,
     funds,
+    incomes = incomes,
+    figures = figures,
 )
 
 // USD for October at $1,000: food 326.50 of 400, bills 290 of 250; Coffee and Other at 0 and 350.
@@ -394,6 +414,12 @@ private fun ExpensesScreenUnderTest(
     onDeleteGoal: (String, (GoalDeleted) -> Unit) -> Unit = { _, _ -> },
     onRestoreGoal: (GoalDeleted) -> Unit = {},
     onFundsErrorShown: () -> Unit = {},
+    editIncomeId: String? = null,
+    onEditIncomeConsumed: () -> Unit = {},
+    onCreateIncome: (IncomeIn, () -> Unit) -> Unit = { _, _ -> },
+    onSaveIncome: (String, IncomeIn, () -> Unit) -> Unit = { _, _, _ -> },
+    onDeleteIncome: (String, (IncomeOut) -> Unit) -> Unit = { _, _ -> },
+    onRestoreIncome: (IncomeOut) -> Unit = {},
     chrome: WindowInsets = WindowInsets(0, 0, 0, 0),
 ) {
     CompositionLocalProvider(LocalChromeInsets provides chrome) {
@@ -447,6 +473,12 @@ private fun ExpensesScreenUnderTest(
                 onDeleteGoal = onDeleteGoal,
                 onRestoreGoal = onRestoreGoal,
                 onFundsErrorShown = onFundsErrorShown,
+                editIncomeId = editIncomeId,
+                onEditIncomeConsumed = onEditIncomeConsumed,
+                onCreateIncome = onCreateIncome,
+                onSaveIncome = onSaveIncome,
+                onDeleteIncome = onDeleteIncome,
+                onRestoreIncome = onRestoreIncome,
             )
         }
     }
@@ -2132,5 +2164,188 @@ class ExpensesScreenTest {
         compose.waitForIdle()
 
         compose.onNodeWithText(string(R.string.expenses_goal_edit)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `the month card shows the four figures and the fund line, between the hero and By category`() {
+        compose.setContent {
+            ExpensesScreenUnderTest(ScreenState.Data(content(incomes = listOf(SALARY), figures = listOf(FIGURES))))
+        }
+
+        for (text in listOf("$3,000.00", "$600.00", "$200.00", "$2,200.00", "not counting $16.50 from funds")) {
+            compose.onNodeWithText(text).assertIsDisplayed()
+        }
+        compose.onNodeWithText(string(R.string.expenses_figure_into_funds)).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.expenses_income_add)).assertIsDisplayed()
+        // Ruling 1: the hero, then the month card, then By category.
+        assertTrue(top("$616.50") < top(string(R.string.expenses_figure_income)))
+        assertTrue(top(string(R.string.expenses_figure_left)) < top(string(R.string.expenses_by_category)))
+    }
+
+    @Test
+    fun `the fund line is absent when funds paid for nothing, and a negative Left reads Over by`() {
+        var state by mutableStateOf<ScreenState<ExpensesContent>>(
+            ScreenState.Data(content(incomes = listOf(SALARY), figures = listOf(FIGURES.copy(fundSpent = "0")))),
+        )
+        compose.setContent { ExpensesScreenUnderTest(state) }
+
+        compose.onNodeWithText("not counting", substring = true).assertDoesNotExist()
+        state = ScreenState.Data(content(incomes = listOf(SALARY), figures = listOf(FIGURES.copy(left = "-150.00"))))
+        compose.onNodeWithText("Over by $150.00").assertIsDisplayed()
+        compose.onNodeWithText("$2,200.00").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a month with only an income shows its card and row, not the empty state`() {
+        val state = ScreenState.Data(
+            content(
+                items = emptyList(),
+                totals = emptyList(),
+                budgets = emptyList(),
+                incomes = listOf(SALARY),
+                figures = listOf(FIGURES),
+            ),
+        )
+        compose.setContent { ExpensesScreenUnderTest(state) }
+
+        compose.onNodeWithText(string(R.string.expenses_empty_title)).assertDoesNotExist()
+        compose.onNodeWithText(string(R.string.expenses_figure_income)).assertIsDisplayed()
+        compose.onNodeWithText("Salary").assertIsDisplayed()
+    }
+
+    @Test
+    fun `the add line opens a new income whose Save creates it, and an older server shows no card`() {
+        var created: IncomeIn? = null
+        var state by mutableStateOf<ScreenState<ExpensesContent>>(ScreenState.Data(content()))
+        compose.setContent {
+            ExpensesScreenUnderTest(state, onCreateIncome = { input, onSuccess ->
+                created = input
+                onSuccess()
+            })
+        }
+        // figures null: a server older than Phase 4, which has no /incomes.
+        compose.onNodeWithText(string(R.string.expenses_income_prompt)).assertDoesNotExist()
+        compose.onNodeWithText(string(R.string.expenses_income_add)).assertDoesNotExist()
+
+        val none = FIGURES.copy(income = "0", intoFunds = "0", left = "-600.00")
+        state = ScreenState.Data(content(figures = listOf(none)))
+        compose.onNodeWithText(string(R.string.expenses_income_prompt)).performClick()
+        compose.onNodeWithText(string(R.string.expenses_income_new)).assertIsDisplayed()
+        saveButton().assertIsNotEnabled()
+        compose.onNodeWithText(string(R.string.expenses_field_amount)).performTextInput("3000")
+        compose.onNodeWithText(string(R.string.expenses_income_field_title)).performTextInput("Salary")
+        saveButton().assertIsEnabled().performClick()
+
+        // The chip's currency and today, the month on screen being the current one.
+        assertEquals(IncomeIn(amount = "3000", currency = "USD", title = "Salary", receivedOn = "2026-10-05"), created)
+        compose.onNodeWithText(string(R.string.expenses_income_new)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `an income row reads plus its amount, and its sheet's Save puts the whole income`() {
+        var saved: Pair<String, IncomeIn>? = null
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                ScreenState.Data(content(incomes = listOf(SALARY), figures = listOf(FIGURES))),
+                onSaveIncome = { id, input, onSuccess ->
+                    saved = id to input
+                    onSuccess()
+                },
+            )
+        }
+
+        compose.onNodeWithText("+$3,000.00").assertIsDisplayed()
+        compose.onNodeWithText("Salary").performClick()
+        compose.onNodeWithText(string(R.string.expenses_income_edit)).assertIsDisplayed()
+        compose.onNode(hasSetTextAction() and hasText("Salary")).performTextReplacement("October salary")
+        saveButton().performClick()
+
+        val body = IncomeIn(amount = "3000.00", currency = "USD", title = "October salary", receivedOn = "2026-10-05")
+        assertEquals("i1" to body, saved)
+        compose.onNodeWithText(string(R.string.expenses_income_edit)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `deleting an income closes its sheet, and Undo restores what DELETE returned`() {
+        var deleted: String? = null
+        var restored: IncomeOut? = null
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                ScreenState.Data(content(incomes = listOf(SALARY), figures = listOf(FIGURES))),
+                onDeleteIncome = { id, onDeleted ->
+                    deleted = id
+                    onDeleted(SALARY.copy(title = "Salary (Oct)"))
+                },
+                onRestoreIncome = { restored = it },
+            )
+        }
+
+        compose.onNodeWithText("Salary").performClick()
+        compose.onNodeWithText(string(R.string.expenses_delete)).performScrollTo().performClick()
+
+        assertEquals("i1", deleted)
+        compose.onNodeWithText(string(R.string.expenses_income_edit)).assertDoesNotExist()
+        compose.onNodeWithText(string(R.string.expenses_income_deleted)).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.expenses_undo)).performClick()
+        assertEquals(SALARY.copy(title = "Salary (Oct)"), restored)
+    }
+
+    @Test
+    fun `arriving on Funds closes the income sheet, so sheets never stack`() {
+        var funds by mutableStateOf<FundsTarget?>(null)
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                ScreenState.Data(content(incomes = listOf(SALARY), figures = listOf(FIGURES))),
+                openFunds = funds,
+            )
+        }
+        compose.onNodeWithText("Salary").performClick()
+        compose.onNodeWithText(string(R.string.expenses_income_edit)).assertIsDisplayed()
+
+        funds = FundsTarget(null)
+        compose.waitForIdle()
+
+        compose.onNodeWithText(string(R.string.expenses_income_edit)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `within a day the income row sits above the expenses`() {
+        compose.setContent {
+            ExpensesScreenUnderTest(ScreenState.Data(content(incomes = listOf(SALARY), figures = listOf(FIGURES))))
+        }
+
+        // Both on 5 October: the income first, then Lunch.
+        assertTrue(top("Salary") < top("Lunch"))
+    }
+
+    @Test
+    fun `editIncomeId opens that income's sheet once it is loaded, and only once`() {
+        var state by mutableStateOf<ScreenState<ExpensesContent>>(ScreenState.Loading)
+        var pending by mutableStateOf<String?>("i1")
+        var consumed = 0
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                state,
+                editIncomeId = pending,
+                onEditIncomeConsumed = {
+                    consumed++
+                    pending = null
+                },
+            )
+        }
+        compose.onNodeWithText(string(R.string.expenses_income_edit)).assertDoesNotExist()
+
+        state = ScreenState.Data(content(incomes = listOf(SALARY), figures = listOf(FIGURES)))
+        compose.onNode(hasSetTextAction() and hasText("Salary")).assertIsDisplayed()
+        assertEquals(1, consumed)
+
+        compose.runOnIdle {
+            (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher.onBackPressed()
+        }
+        compose.waitForIdle()
+        // A reload delivers a fresh month; the card's sheet has been spent.
+        state = ScreenState.Data(content(incomes = listOf(SALARY.copy(amount = "3100.00")), figures = listOf(FIGURES)))
+        compose.onNodeWithText(string(R.string.expenses_income_edit)).assertDoesNotExist()
+        assertEquals(1, consumed)
     }
 }

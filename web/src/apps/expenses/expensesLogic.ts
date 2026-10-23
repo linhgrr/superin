@@ -6,7 +6,7 @@ import type { Locale, Translator } from "@/platform/i18n";
 import type { UserMessage } from "@/platform/userMessage";
 import type {
   AccountEdit, AccountIn, AccountOut, BalanceIn, CategoryDeleted, CategoryOut, CurrencyBudget, Expense, ExpenseIn, ExpenseUpdate, LoanIn,
-  FundOption, GoalIn, GoalOut, LoanOut, RepayIn,
+  FundOption, GoalIn, GoalOut, IncomeIn, IncomeOut, LoanOut, RepayIn,
 } from "./expensesApi";
 
 export { relativeDay } from "@/platform/dates";
@@ -196,10 +196,10 @@ export type ExpenseDraft = {
 // Ruling P3-7: a trailing separator ("14.", "14,") is accepted, as BigDecimal does, and dropped from the body.
 const AMOUNT = /^\d{1,10}(\.\d{0,2})?$/;
 const CURRENCY = /^[A-Z]{3}$/;
-const amountOf = (d: ExpenseDraft): string => d.amount.trim().replaceAll(",", ".");
-const wireAmount = (d: ExpenseDraft): string => amountOf(d).replace(/\.$/, "");
+const amountOf = (d: { amount: string }): string => d.amount.trim().replaceAll(",", ".");
+const wireAmount = (d: { amount: string }): string => amountOf(d).replace(/\.$/, "");
 
-export const draftValid = (d: ExpenseDraft): boolean => {
+export const draftValid = (d: Pick<ExpenseDraft, "amount" | "title" | "currency">): boolean => {
   const amount = amountOf(d);
   const title = d.title.trim().length;
   return AMOUNT.test(amount) && /[1-9]/.test(amount) && title >= 1 && title <= 120 && CURRENCY.test(d.currency);
@@ -249,6 +249,45 @@ export function draftWithCurrency(d: ExpenseDraft, code: string, funds: readonly
   const fund = d.fund ?? null;
   return { ...d, currency: code, fund: fund !== null && fundsIn(funds, code).some((f) => f.id === fund) ? fund : null };
 }
+
+/** IncomeLogic.kt INCOME_EVENT: the income card's event (apps/expenses/service/tools.py `_income_card`). */
+export const INCOME_EVENT = "income_logged";
+
+/** IncomeLogic.kt INCOME_GLYPH (ruling 13), drawn where an expense row draws its category. */
+export const INCOME_GLYPH = "💵";
+
+/** IncomeLogic.kt incomeKey: an income row's list key, never an expense's bare id, a day or a fixed key. */
+export const incomeKey = (id: string): string => `income-${id}`;
+
+/** IncomeLogic.kt incomeAmountText: an income's amount as its row and its card show it, "+₫20,000,000". */
+export const incomeAmountText = (amount: string, currency: string, locale: string): string =>
+  `+${formatMoney(amount, currency, locale)}`;
+
+/** IncomeLogic.kt IncomeDraft: the income sheet's fields as typed (spec §4.4). `day` is "YYYY-MM-DD". */
+export type IncomeDraft = { amount: string; currency: string; title: string; day: string };
+
+/** The server's bounds, as an expense draft's: an Amount, a 1..120 title, an ISO code. */
+export const incomeDraftValid = (d: IncomeDraft): boolean => draftValid(d);
+
+/** The whole income: a PUT is a whole edit. Only for a valid draft. */
+export const incomeDraftToInput = (d: IncomeDraft): IncomeIn =>
+  ({ amount: wireAmount(d), currency: d.currency, title: d.title.trim(), received_on: d.day });
+
+export const incomeDraftOf = (i: IncomeOut): IncomeDraft =>
+  ({ amount: plainAmount(i.amount), currency: i.currency, title: i.title, day: i.received_on });
+
+/**
+ * IncomeLogic.kt newIncome: the ring's currency, else the newest expense's, else the language's; today, or a past
+ * `month`'s last day, as a new expense's.
+ */
+export const incomeDraftNew = (
+  selected: string | null, recent: readonly string[], month: string, today: string, locale: Locale,
+): IncomeDraft =>
+  ({ amount: "", currency: newExpenseCurrency(selected, recent, locale), title: "", day: newExpenseDay(month, today) });
+
+/** The income as a restore body: Undo puts back exactly what DELETE answered. */
+export const incomeToInput = (i: IncomeOut): IncomeIn =>
+  ({ amount: i.amount, currency: i.currency, title: i.title, received_on: i.received_on });
 
 /**
  * `recent` = currencies of the loaded month, newest expense first. The web app language carries no region, so the
@@ -604,6 +643,7 @@ export function expensesToolLabel(tool: string): string | null {
     case "expenses.goal_add": return "expenses_tool_goal_add";
     case "expenses.goal_update": return "expenses_tool_goal_update";
     case "expenses.goals": return "expenses_tool_goals";
+    case "expenses.income": return "expenses_tool_income";
     default: return null;
   }
 }
@@ -1291,6 +1331,36 @@ export function goalCardOf(card: components["schemas"]["ChatCard"]): GoalCard | 
 /** The card's bar: progress over target, clamped to 0..1. Layout only, so a number. */
 export const goalCardFill = (card: GoalCard): number =>
   Math.min(Math.max(Number(card.progress) / Number(card.target), 0), 1);
+
+/** ExpensesChatCard.kt IncomeCard: what expenses.income puts in its card (spec §5.2). `left` below 0 is over. */
+export type IncomeCard = {
+  incomeId: string; title: string; amount: string; currency: string; day: string; left: string; cardId: string | null;
+};
+
+/** An income card with every one of its seven params readable, else null (the entry then draws the default). */
+export function incomeCardOf(card: components["schemas"]["ChatCard"]): IncomeCard | null {
+  const p = card.params ?? {};
+  if (p.event !== INCOME_EVENT) return null;
+  const incomeId = p.incomeId || null;
+  const title = p.title || null;
+  const currency = p.currency || null;
+  const amount = decimalOrNull(p.amount);
+  const left = decimalOrNull(p.left);
+  const day = dayOrNull(p.day);
+  if (incomeId === null || title === null || currency === null || amount === null || left === null || day === null) return null;
+  return { incomeId, title, amount, currency, day, left, cardId: card.id ?? null };
+}
+
+/** ExpensesAppEntry.kt IncomeTarget: Spending on `month` ("YYYY-MM"), with `income`'s sheet once it is loaded. */
+export type IncomeTarget = { income: string; month: string };
+
+/** An income card's params (`incomeId` and `day`, parallel to an expense card's `expenseId` and `spentOn`), else null. */
+export function incomeTargetOf(params: Readonly<Record<string, string>>): IncomeTarget | null {
+  if (params.event !== INCOME_EVENT) return null;
+  const income = params.incomeId || null;
+  const day = dayOrNull(params.day);
+  return income !== null && day !== null ? { income, month: monthOf(day) } : null;
+}
 
 /** ExpensesAppEntry.kt FundsTarget (spec §4.4): a goal whose sheet opens once it is in the loaded view. */
 export type FundsTarget = { goal: string | null };

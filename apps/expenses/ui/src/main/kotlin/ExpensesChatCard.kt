@@ -683,6 +683,35 @@ internal fun goalCardOf(card: ChatCard): GoalCard? {
 internal fun goalCardFill(card: GoalCard): Float =
     BigDecimal(card.progress).divide(BigDecimal(card.target), MathContext.DECIMAL32).toFloat().coerceIn(0f, 1f)
 
+/** What expenses.income puts in its card (apps/expenses/service/tools.py `_income_card`, spec §5.2). */
+internal data class IncomeCard(
+    val incomeId: String,
+    val title: String,
+    val amount: String,
+    val currency: String,
+    val day: LocalDate,
+    // The month's Left in [currency] after this income; below 0 is over.
+    val left: String,
+    val cardId: String?,
+)
+
+/** An income card with every one of its seven params readable, else null (the AppEntry then draws the default). */
+internal fun incomeCardOf(card: ChatCard): IncomeCard? {
+    val p = card.params.orEmpty()
+    if (p["event"] != INCOME_EVENT) return null
+    fun text(key: String) = p[key]?.ifEmpty { null }
+    fun decimal(key: String) = text(key)?.takeIf { it.toBigDecimalOrNull() != null }
+    return IncomeCard(
+        incomeId = text("incomeId") ?: return null,
+        title = text("title") ?: return null,
+        amount = decimal("amount") ?: return null,
+        currency = text("currency") ?: return null,
+        day = text("day")?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return null,
+        left = decimal("left") ?: return null,
+        cardId = card.id,
+    )
+}
+
 /**
  * A fund after a chat write (spec §5.2): its emoji and name, "X / Y" and a bar. Open lands on the Funds view with the
  * fund's sheet open. Nothing on it writes, so it has no ViewModel.
@@ -713,6 +742,59 @@ internal fun GoalChatCard(card: GoalCard, onOpen: (() -> Unit)?) {
             style = MaterialTheme.typography.bodyLarge,
         )
         GoalBar(goalCardFill(card), SuperinTheme.colors.tint, Modifier.fillMaxWidth().padding(top = Spacing.xs))
+    }
+}
+
+/**
+ * An income after a chat write (spec §5.2, ruling 14): its title, "+₫X" in the tint, and what is left this month, or
+ * "Over by" in the error colour. Open lands on Spending with the income's sheet. Nothing on it writes: no ViewModel.
+ */
+@Composable
+internal fun IncomeChatCard(card: IncomeCard, onOpen: (() -> Unit)?) {
+    val locale = LocalConfiguration.current.locales[0]
+    ActionCard(
+        icon = AppIcon.Drawable(R.drawable.expenses_ic_app),
+        accent = EXPENSES_ACCENT,
+        appName = stringResource(R.string.expenses_title),
+        event = stringResource(R.string.expenses_card_income_logged),
+        onClick = onOpen,
+        actions = onOpen?.let { open -> { CardAction(stringResource(R.string.expenses_card_open_income), open) } },
+    ) {
+        Text(card.title, style = MaterialTheme.typography.titleMedium)
+        Text(
+            incomeAmountText(card.amount, card.currency, locale),
+            style = MaterialTheme.typography.bodyLarge,
+            color = SuperinTheme.colors.tint,
+        )
+        val left = BigDecimal(card.left)
+        val over = left.signum() < 0
+        Text(
+            stringResource(
+                if (over) R.string.expenses_card_income_over else R.string.expenses_card_income_left,
+                formatMoney(left.abs().toPlainString(), card.currency, locale),
+            ),
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (over) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Preview(name = "Income card, light", showBackground = true)
+@Composable
+private fun IncomeChatCardLight() = IncomeChatCardPreview()
+
+@Preview(name = "Income card, dark", showBackground = true, uiMode = UI_MODE_NIGHT_YES)
+@Composable
+private fun IncomeChatCardDark() = IncomeChatCardPreview()
+
+@Composable
+private fun IncomeChatCardPreview() {
+    val logged = IncomeCard("i1", "Lương", "20000000", "VND", LocalDate.of(2026, 10, 5), "17000000", null)
+    SuperinTheme {
+        Column(Modifier.padding(Spacing.base)) {
+            IncomeChatCard(logged, onOpen = {})
+            IncomeChatCard(logged.copy(title = "Hoàn tiền", amount = "200000", left = "-250000"), onOpen = {})
+        }
     }
 }
 

@@ -70,6 +70,17 @@ internal fun fundsTargetOf(params: Map<String, String>): FundsTarget? {
     return FundsTarget(goal)
 }
 
+/** What an income card opens (spec §5.2): Spending on [month], with [income]'s sheet once it is loaded. */
+internal data class IncomeTarget(val income: String, val month: YearMonth)
+
+/** An income card's params (`incomeId` and `day`, parallel to an expense card's `expenseId` and `spentOn`), else null. */
+internal fun incomeTargetOf(params: Map<String, String>): IncomeTarget? {
+    if (params["event"] != INCOME_EVENT) return null
+    val income = params["incomeId"]?.ifEmpty { null } ?: return null
+    val day = params["day"]?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return null
+    return IncomeTarget(income, YearMonth.from(day))
+}
+
 /**
  * The due push (spec §6, plan 2 deviation 6), worded by direction and by due versus overdue against the device's
  * [today]: the server sends data only. A push missing what it needs is dropped. Its tap opens the loan's sheet.
@@ -159,6 +170,7 @@ class ExpensesAppEntry : AppEntry {
         "expenses.goal_add" -> R.string.expenses_tool_goal_add
         "expenses.goal_update" -> R.string.expenses_tool_goal_update
         "expenses.goals" -> R.string.expenses_tool_goals
+        "expenses.income" -> R.string.expenses_tool_income
         else -> null
     }
 
@@ -242,12 +254,14 @@ class ExpensesAppEntry : AppEntry {
         val netWorth = if (expense == null && budget == null) netWorthCardOf(card) else null
         val loan = if (expense == null && budget == null && netWorth == null) loanCardOf(card) else null
         val goal = if (expense == null && budget == null && netWorth == null && loan == null) goalCardOf(card) else null
+        val income = if (listOf(expense, budget, netWorth, loan, goal).all { it == null }) incomeCardOf(card) else null
         when {
             expense != null -> ExpensesChatCardRoute(expense, platform, onOpen)
             budget != null -> BudgetChatCard(budget, LocalDate.now(), onOpen)
             netWorth != null -> NetWorthChatCard(netWorth, onOpen)
             loan != null -> LoanChatCard(loan, onOpen)
             goal != null -> GoalChatCard(goal, onOpen)
+            income != null -> IncomeChatCard(income, onOpen)
             else -> DefaultChatCard(AppIcon.Drawable(iconRes), accent, stringResource(titleRes), card, onOpen)
         }
     }
@@ -257,17 +271,20 @@ class ExpensesAppEntry : AppEntry {
         // `expenseId` and `spentOn` are Expenses' own keys, set by its chat card
         // (apps/expenses/service/tools.py `_card`); `openBudget` by its budget card (`_budget_card`);
         // `view`, `account`, `loan` and `goal` by its links and its due push, and a net-worth, a loan or a goal card's
-        // own params open the Assets or the Funds view too.
+        // own params open the Assets or the Funds view too; `incomeId` and `day` by its income card.
         // The platform never reads them.
+        val income = incomeTargetOf(params)
         ExpensesRoute(
             viewModel { ExpensesViewModel(ExpensesApi(platform.http)) },
             viewModel { AssetsViewModel(ExpensesApi(platform.http)) },
             viewModel { FundsViewModel(ExpensesApi(platform.http)) },
             editExpenseId = params["expenseId"],
-            editMonth = params["spentOn"]?.let { runCatching { YearMonth.from(LocalDate.parse(it)) }.getOrNull() },
+            editMonth = income?.month
+                ?: params["spentOn"]?.let { runCatching { YearMonth.from(LocalDate.parse(it)) }.getOrNull() },
             openBudget = params["openBudget"],
             openAssets = assetsTargetOf(params),
             openFunds = fundsTargetOf(params),
+            editIncomeId = income?.income,
         )
     }
 }

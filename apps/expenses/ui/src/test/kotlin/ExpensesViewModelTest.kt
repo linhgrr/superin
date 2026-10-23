@@ -8,6 +8,8 @@ import com.superin.apps.expenses.generated.ExpenseIn
 import com.superin.apps.expenses.generated.ExpenseOut
 import com.superin.apps.expenses.generated.ExpenseUpdate
 import com.superin.apps.expenses.generated.FundOption
+import com.superin.apps.expenses.generated.IncomeIn
+import com.superin.apps.expenses.generated.IncomeOut
 import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.ui.ScreenState
 import io.ktor.client.engine.mock.respond
@@ -52,8 +54,9 @@ private fun month(
     previous: String = "[]",
     custom: Boolean = true,
     budgets: String = "[]",
+    tail: String = "",
 ) = """{"items":[${items.joinToString(",")}],"totals":$totals,"previous_totals":$previous,""" +
-    """"categories":$CATEGORIES_JSON,"custom_categories":$custom,"budgets":$budgets}"""
+    """"categories":$CATEGORIES_JSON,"custom_categories":$custom,"budgets":$budgets$tail}"""
 
 /** A budget with food limited to [limit] and [spent] spent; an inactive one carries only `suggested`. */
 private fun budget(currency: String, active: Boolean = false, limit: String = "3000000", spent: String = "0") =
@@ -65,6 +68,19 @@ private fun budget(currency: String, active: Boolean = false, limit: String = "3
         """{"currency":"$currency","active":false,"total_limit":"0","total_spent":"$spent","remaining":"0",""" +
             """"rows":[],"suggested":{"food":"$spent"}}"""
     }
+
+private fun income(id: String, amount: String, currency: String = "VND", day: String = "2026-10-05") =
+    """{"id":"$id","amount":"$amount","currency":"$currency","title":"Salary","received_on":"$day"}"""
+
+private fun figuresOf(currency: String, income: String, left: String = income) =
+    """{"currency":"$currency","income":"$income","spent":"0","into_funds":"0","left":"$left","fund_spent":"0"}"""
+
+/** What this server adds to an income-only VND month. */
+private val INCOME_TAIL = ""","incomes":[${income("i1", "20000000")}],"figures":[${figuresOf("VND", "20000000")}]"""
+
+private val INCOME_ONLY_MONTH = month(emptyList(), budgets = "[${budget("VND")}]", tail = INCOME_TAIL)
+
+private const val INCOME_IN = """{"amount":"20000000","currency":"VND","title":"Salary","received_on":"2026-10-05"}"""
 
 private fun total(currency: String, amount: String) =
     """{"currency":"$currency","total":"$amount","by_category":[{"category":"food","total":"$amount"}]}"""
@@ -772,5 +788,88 @@ class ExpensesViewModelTest {
         idle()
 
         assertEquals(UserMessage(R.string.expenses_bad_fund), data(vm).error)
+    }
+
+    @Test
+    fun `the month carries incomes and figures, none from an older server`() = runTest(dispatcher) {
+        val vm = vmOver(Server(mapOf("2026-10" to INCOME_ONLY_MONTH)))
+        vm.refresh()
+        idle()
+        assertEquals(listOf("i1"), content(vm).incomes.map { it.id })
+        assertEquals("20000000", content(vm).figures?.single()?.left)
+
+        // A server from before Phase 4 sends neither: no incomes, and figures stay null (no month card).
+        val older = vmOver(Server(mapOf("2026-10" to month(emptyList(), budgets = "[${budget("VND")}]"))))
+        older.refresh()
+        idle()
+        assertEquals(emptyList<IncomeOut>(), content(older).incomes)
+        assertNull(content(older).figures)
+    }
+
+    @Test
+    fun `an income-only month selects its currency`() = runTest(dispatcher) {
+        val vm = vmOver(Server(mapOf("2026-10" to INCOME_ONLY_MONTH)))
+        vm.refresh()
+        idle()
+        assertEquals("VND", content(vm).selectedCurrency)
+        assertEquals(listOf("VND"), content(vm).currencies)
+    }
+
+    @Test
+    fun `an income-only month selects its income's currency over a fund's`() = runTest(dispatcher) {
+        val budgets = "[${budget("USD")},${budget("VND")}]"
+        val vm = vmOver(Server(mapOf("2026-10" to month(emptyList(), budgets = budgets, tail = INCOME_TAIL))))
+        vm.refresh()
+        idle()
+        assertEquals("VND", content(vm).selectedCurrency)
+    }
+
+    @Test
+    fun `creating an income POSTs it, then the month reloads`() = runTest(dispatcher) {
+        val server = Server()
+        val vm = vmOver(server, writeAnswer = income("i1", "20000000"))
+        vm.refresh()
+        idle()
+        var done = false
+
+        vm.createIncome(IncomeIn("20000000", "VND", "Salary", "2026-10-05")) { done = true }
+        idle()
+
+        assertTrue(done)
+        assertTrue(server.log.contains("POST /v1/apps/expenses/incomes $INCOME_IN"))
+        assertEquals(2, server.gets.size)
+    }
+
+    @Test
+    fun `saving an income PUTs the whole income, then the month reloads`() = runTest(dispatcher) {
+        val server = Server()
+        val vm = vmOver(server, writeAnswer = income("i1", "20000000"))
+        vm.refresh()
+        idle()
+
+        vm.saveIncome("i1", IncomeIn("20000000", "VND", "Salary", "2026-10-05"))
+        idle()
+
+        assertTrue(server.log.contains("PUT /v1/apps/expenses/incomes/i1 $INCOME_IN"))
+        assertEquals(2, server.gets.size)
+    }
+
+    @Test
+    fun `deleting an income hands back what DELETE returned, and restoring sends exactly that`() = runTest(dispatcher) {
+        val server = Server()
+        val vm = vmOver(server, writeAnswer = income("i1", "20000000"))
+        vm.refresh()
+        idle()
+        var got: IncomeOut? = null
+
+        vm.deleteIncome("i1") { got = it }
+        idle()
+        assertEquals("i1", got?.id)
+        vm.restoreIncome(got!!)
+        idle()
+
+        assertTrue(server.log.contains("DELETE /v1/apps/expenses/incomes/i1"))
+        assertTrue(server.log.contains("POST /v1/apps/expenses/incomes/i1/restore $INCOME_IN"))
+        assertEquals(3, server.gets.size)
     }
 }

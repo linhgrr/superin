@@ -13,7 +13,8 @@ export const SNAPSHOT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
  *  so a deploy never paints an old-shape copy that its screen cannot render. */
 // 2: Expenses' month gained the user's categories.
 // 3: Expenses' assets gained loans and people.
-const SNAPSHOT_VERSION = 3;
+// 4: Expenses' month gained incomes and figures.
+const SNAPSHOT_VERSION = 4;
 
 type Saved = { v: number; savedAt: number; value: unknown };
 

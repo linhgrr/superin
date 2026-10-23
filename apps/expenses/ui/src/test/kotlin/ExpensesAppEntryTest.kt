@@ -6,6 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
+import java.time.YearMonth
 import java.util.Locale
 
 /**
@@ -338,5 +339,25 @@ class ExpensesAppEntryTest {
         assertNull(assetsTargetOf(card))
         assertNull(fundsTargetOf(mapOf("view" to "assets", "loan" to "l1")))
         assertNull(fundsTargetOf(emptyMap()))
+    }
+
+    @Test
+    fun `an income card opens Spending on its month with its sheet`() {
+        val card = mapOf(
+            "incomeId" to "i1",
+            "title" to "Lương",
+            "amount" to "20000000",
+            "currency" to "VND",
+            "day" to "2026-09-30",
+            "left" to "17000000",
+            "event" to "income_logged",
+        )
+        assertEquals(IncomeTarget(income = "i1", month = YearMonth.of(2026, 9)), incomeTargetOf(card))
+        assertNull(incomeTargetOf(card - "event"))
+        assertNull(incomeTargetOf(card - "day"))
+        assertNull(incomeTargetOf(card + ("event" to "logged")))
+        // It opens neither Assets nor Funds.
+        assertNull(assetsTargetOf(card))
+        assertNull(fundsTargetOf(card))
     }
 }

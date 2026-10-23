@@ -64,6 +64,9 @@ GoalName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1,
 # Empty is no note: goals.py stores it as None.
 GoalNote = Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)]
 
+# An income's only label (Phase 4 spec §1): free text such as "Lương", "Thưởng" or "Freelance".
+IncomeTitle = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+
 
 def _non_zero(value):
     if value == 0:
@@ -234,6 +237,24 @@ class ExpenseGoal(Document):
         indexes = [IndexModel([("user_id", 1), ("created_at", 1)])]
 
 
+class ExpenseIncome(Document):
+    """Money the user received (Phase 4 spec §1): a dated amount with a title, nothing more. It moves no account's
+    balance and no net worth, and it never enters a CurrencyTotal: the month's figures read it."""
+
+    user_id: str
+    amount: Amount
+    currency: str
+    title: str
+    # The user's local date; Beanie stores it as midnight UTC, as an expense's spent_on.
+    received_on: date
+    created_at: UtcMillis = Field(default_factory=utc_now)
+
+    class Settings:
+        name = "expenses.incomes"
+        # The month read filters on a received_on range and sorts newest first: the expense index's shape.
+        indexes = [IndexModel([("user_id", 1), ("received_on", -1), ("_id", -1)])]
+
+
 class CategoryIn(BaseModel):
     # Both keys required, either may be null: the edit sheet always sends both, so null can mean
     # "back to the default" (spec §1.3).
@@ -365,6 +386,39 @@ class ExpenseOut(BaseModel):
     fund_name: str | None = None
 
 
+class IncomeIn(BaseModel):
+    """POST /incomes, PUT /incomes/{id} (a whole edit) and the restore body (Phase 4 spec §3). Every field required:
+    it is only ever a request."""
+
+    amount: Amount
+    currency: Currency
+    title: IncomeTitle
+    received_on: date
+
+
+class IncomeOut(BaseModel):
+    """An income as the server answers it, DELETE included: restore takes it back as an IncomeIn. Response only."""
+
+    id: str
+    amount: Money
+    currency: str
+    title: str
+    received_on: date
+
+
+class MonthFigures(BaseModel):
+    """One currency's month (Phase 4 spec §2): left = income - spent - into_funds. spent is the budget's figure, fund
+    expenses left out; fund_spent is what funds paid for, the muted line's. into_funds and left may be negative.
+    Response only."""
+
+    currency: str
+    income: Money
+    spent: Money
+    into_funds: Money
+    left: Money
+    fund_spent: Money
+
+
 class CategoryTotal(BaseModel):
     category: str
     total: Money
@@ -395,6 +449,10 @@ class ExpenseMonth(BaseModel):
     # Every goal of the user's, oldest first, reached ones too (spec §4.5, ruling 8). This server always lists them;
     # None is only an older server's, which a client reads as none.
     funds: list[FundOption] | None = None
+    # The month's incomes, newest first under the read's cap, and each currency's four figures (Phase 4 spec §3). This
+    # server always fills both; None is only an older server's, which the clients read as no month card at all.
+    incomes: list[IncomeOut] | None = None
+    figures: list[MonthFigures] | None = None
 
 
 class AccountIn(BaseModel):
@@ -633,4 +691,13 @@ def to_mongo(fields: dict) -> dict:
     return Encoder().encode(fields)
 
 
-DOCUMENTS = [Expense, ExpenseCategory, ExpenseBudget, ExpenseAccount, AccountSnapshot, ExpenseLoan, ExpenseGoal]
+DOCUMENTS = [
+    Expense,
+    ExpenseCategory,
+    ExpenseBudget,
+    ExpenseAccount,
+    AccountSnapshot,
+    ExpenseLoan,
+    ExpenseGoal,
+    ExpenseIncome,
+]

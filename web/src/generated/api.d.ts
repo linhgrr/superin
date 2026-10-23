@@ -714,6 +714,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/apps/expenses/incomes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add Income */
+        post: operations["add_income_v1_apps_expenses_incomes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/apps/expenses/incomes/{income_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Put Income */
+        put: operations["put_income_v1_apps_expenses_incomes__income_id__put"];
+        post?: never;
+        /** Remove Income */
+        delete: operations["remove_income_v1_apps_expenses_incomes__income_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/apps/expenses/incomes/{income_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Undo Remove Income */
+        post: operations["undo_remove_income_v1_apps_expenses_incomes__income_id__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/apps/habits/habits": {
         parameters: {
             query?: never;
@@ -1635,6 +1687,10 @@ export interface components {
             budgets: components["schemas"]["CurrencyBudget"][];
             /** Funds */
             funds?: components["schemas"]["FundOption"][] | null;
+            /** Incomes */
+            incomes?: components["schemas"]["IncomeOut"][] | null;
+            /** Figures */
+            figures?: components["schemas"]["MonthFigures"][] | null;
         };
         /** ExpenseOut */
         ExpenseOut: {
@@ -1819,6 +1875,43 @@ export interface components {
             week: boolean[];
         };
         /**
+         * IncomeIn
+         * @description POST /incomes, PUT /incomes/{id} (a whole edit) and the restore body (Phase 4 spec §3). Every field required:
+         *     it is only ever a request.
+         */
+        IncomeIn: {
+            /** Amount */
+            amount: string;
+            /** Currency */
+            currency: string;
+            /** Title */
+            title: string;
+            /**
+             * Received On
+             * Format: date
+             */
+            received_on: string;
+        };
+        /**
+         * IncomeOut
+         * @description An income as the server answers it, DELETE included: restore takes it back as an IncomeIn. Response only.
+         */
+        IncomeOut: {
+            /** Id */
+            id: string;
+            /** Amount */
+            amount: string;
+            /** Currency */
+            currency: string;
+            /** Title */
+            title: string;
+            /**
+             * Received On
+             * Format: date
+             */
+            received_on: string;
+        };
+        /**
          * LoanDeleted
          * @description What DELETE /loans/{id} answers and the only body its restore takes (spec §3). Every field required: it is both
          *     a response and a request body.
@@ -1927,6 +2020,26 @@ export interface components {
             items: components["schemas"]["MessageOut"][];
             /** Next Cursor */
             next_cursor?: string | null;
+        };
+        /**
+         * MonthFigures
+         * @description One currency's month (Phase 4 spec §2): left = income - spent - into_funds. spent is the budget's figure, fund
+         *     expenses left out; fund_spent is what funds paid for, the muted line's. into_funds and left may be negative.
+         *     Response only.
+         */
+        MonthFigures: {
+            /** Currency */
+            currency: string;
+            /** Income */
+            income: string;
+            /** Spent */
+            spent: string;
+            /** Into Funds */
+            into_funds: string;
+            /** Left */
+            left: string;
+            /** Fund Spent */
+            fund_spent: string;
         };
         /** MonthNet */
         MonthNet: {
@@ -4433,6 +4546,184 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GoalOut"];
+                };
+            };
+            /** @description Coded client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Coded server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    add_income_v1_apps_expenses_incomes_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IncomeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IncomeOut"];
+                };
+            };
+            /** @description Coded client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Coded server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    put_income_v1_apps_expenses_incomes__income_id__put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                income_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IncomeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IncomeOut"];
+                };
+            };
+            /** @description Coded client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Coded server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    remove_income_v1_apps_expenses_incomes__income_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                income_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IncomeOut"];
+                };
+            };
+            /** @description Coded client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Coded server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    undo_remove_income_v1_apps_expenses_incomes__income_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                income_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IncomeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IncomeOut"];
                 };
             };
             /** @description Coded client error */

@@ -71,6 +71,7 @@
     <string name="expenses_tool_goal_add">Updated a fund</string>
     <string name="expenses_tool_goal_update">Edited a fund</string>
     <string name="expenses_tool_goals">Checked your funds</string>
+    <string name="expenses_tool_income">Logged an income</string>
     <string name="expenses_empty_title">No expenses this month</string>
     <string name="expenses_empty_body">Tell Superin what you spent, or tap Add expense.</string>
     <string name="expenses_vs_previous_up">↑ %1$s vs %2$s</string>
@@ -95,7 +96,7 @@
     <string name="expenses_ability_edit">Fix or delete an expense</string>
     <string name="expenses_prompt_log">Spent $14 on lunch</string>
     <string name="expenses_prompt_food">How much did I spend on food this month?</string>
-    <string name="expenses_data_expenses">The amount, currency, description, category and date of each expense you log, and the categories you name</string>
+    <string name="expenses_data_expenses">The amount, currency, description, category and date of each expense you log, and the categories you name, and the amount, currency, description and date of each income you record</string>
     <string name="expenses_data_push">Budget warnings, a weekly recap and loan due-date reminders by notification</string>
     <string name="expenses_data_assets">The accounts and balances you track, and what you lend and borrow, with the names you give the people involved, and the funds you save toward</string>
     <string name="expenses_tool_log">Logged an expense</string>
@@ -277,4 +278,23 @@
     <string name="expenses_from_fund">from the %1$s fund</string>
     <string name="expenses_from_a_fund">from a fund</string>
     <string name="expenses_goal_spent">Spent from this fund %1$s</string>
+    <!-- Phase 4, income-lite: the month card (spec §4.2) -->
+    <string name="expenses_figure_income">Income</string>
+    <string name="expenses_figure_spent">Spent</string>
+    <string name="expenses_figure_fund_spent">not counting %1$s from funds</string>
+    <string name="expenses_figure_into_funds">Into funds</string>
+    <string name="expenses_figure_left">Left</string>
+    <string name="expenses_figure_over">Over by %1$s</string>
+    <string name="expenses_income_add">＋ Income</string>
+    <string name="expenses_income_prompt">＋ Add income to see what\'s left</string>
+    <!-- The income sheet (spec §4.4) -->
+    <string name="expenses_income_new">New income</string>
+    <string name="expenses_income_edit">Edit income</string>
+    <string name="expenses_income_field_title">Source</string>
+    <string name="expenses_income_deleted">Income deleted</string>
+    <!-- The income chat card (spec §5.2, ruling 14) -->
+    <string name="expenses_card_income_logged">Income logged</string>
+    <string name="expenses_card_income_left">Left this month: %1$s</string>
+    <string name="expenses_card_income_over">Over by %1$s this month</string>
+    <string name="expenses_card_open_income">Open</string>
 </resources>

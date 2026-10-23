@@ -1,5 +1,6 @@
 """LIVE eval: does a balance go to expenses.balance_set, a loan to expenses.lend or expenses.repay, money into or out
-of a fund to expenses.goal_add, and money spent from a fund to expenses.log with its fund, never the other way round?
+of a fund to expenses.goal_add, money spent from a fund to expenses.log with its fund, and money received to
+expenses.income, never the other way round?
 
 Not a test and never run in CI: it calls the real configured model (`llm_model` and the key from `.env`) and costs
 real tokens. Spec §5.3: "VCB còn 12tr" ("VCB has 12M left") must set VCB's balance, not log a 12M expense, "cho Nam
@@ -37,7 +38,14 @@ from server.tests.lifespan import LifespanManager
 _DB = "superin_routeval"
 _SECRET = "routeval-secret-routeval-secret-routeval"
 _ZONE = "Asia/Ho_Chi_Minh"
-_COLLECTIONS = ("expenses.expenses", "expenses.accounts", "expenses.snapshots", "expenses.loans", "expenses.goals")
+_COLLECTIONS = (
+    "expenses.expenses",
+    "expenses.accounts",
+    "expenses.snapshots",
+    "expenses.loans",
+    "expenses.goals",
+    "expenses.incomes",
+)
 # (name, kind, type, currency, balance): what every run starts from.
 _SEED = [
     ("VCB", "asset", "bank", "VND", "10000000"),
@@ -90,6 +98,8 @@ class State:
     funds: list[Fund]
     # The fund each added expense was paid from, by the fund's name, in `added`'s order; None for no fund.
     added_from: list[str | None]
+    # Every income the run wrote, (amount, currency) each. No case seeds one.
+    incomes: list[tuple[Decimal, str]]
 
     def untouched(self, *names: str) -> bool:
         """The named seeded accounts (all of them when none is named) still hold what they were seeded with."""
@@ -102,6 +112,7 @@ class State:
             and self.accounts == len(_SEED)
             and self.untouched()
             and not self.loans
+            and not self.incomes
         )
 
     def only_loan(self, person: str, direction: str, amount: str, currency: str = "VND") -> bool:
@@ -115,6 +126,7 @@ class State:
             and not self.added
             and self.accounts == len(_SEED)
             and self.untouched()
+            and not self.incomes
         )
 
     def loans_unpaid(self, count: int) -> bool:
@@ -141,6 +153,7 @@ class State:
             and not self.loans
             and len(self.funds) == len(_FUNDS)
             and self._funds_as_seeded()
+            and not self.incomes
         )
 
     def fund_moved(self, name: str, amount: str) -> bool:
@@ -180,6 +193,18 @@ class State:
         return (
             self.only_added(amount, "VND")
             and self.added_from == [fund]
+            and len(self.funds) == len(_FUNDS)
+            and self._funds_as_seeded()
+        )
+
+    def only_income(self, amount: str, currency: str) -> bool:
+        """Exactly one income of this amount and currency; no expense, loan or account written, and no fund moved."""
+        return (
+            self.incomes == [(Decimal(amount), currency)]
+            and not self.added
+            and self.accounts == len(_SEED)
+            and self.untouched()
+            and not self.loans
             and len(self.funds) == len(_FUNDS)
             and self._funds_as_seeded()
         )
@@ -394,6 +419,36 @@ CASES = [
         ("expenses.goal_add", "expenses.balance_set", "expenses.goal_create"),
         lambda s: s.spent_from("1500000", None),
     ),
+    # Income-lite (Phase 4 spec §5.3): money received is an income, never an expense; "how much is left" reads the
+    # summary's figures; a repayment received stays a repayment. vi-expense/control is the control.
+    Case(
+        "vi-income/luong",
+        "nhan luong 20 trieu",
+        "expenses.income",
+        ("expenses.log", "expenses.balance_set", "expenses.goal_add"),
+        lambda s: s.only_income("20000000", "VND"),
+    ),
+    Case(
+        "vi-income/con-lai",
+        "thang nay con lai bao nhieu",
+        "expenses.summary",
+        ("expenses.log", "expenses.income", "expenses.balance_set"),
+        lambda s: s.nothing_written(),
+    ),
+    Case(
+        "vi-income/tra-no",
+        "Nam tra to 500k",
+        "expenses.repay",
+        ("expenses.income", "expenses.log"),
+        lambda s: (
+            [(loan.person, loan.repaid) for loan in s.loans] == [("Nam", Decimal("500000"))]
+            and not s.added
+            and not s.incomes
+            and s.accounts == len(_SEED)
+            and s.untouched()
+        ),
+        loans=(("Nam", "lent", "500000"),),
+    ),
 ]
 
 
@@ -497,7 +552,13 @@ async def _state(db, user_id: str, seeded: set[str]) -> State:
     names = {str(r["_id"]): r["name"] for r in goal_rows}
     # "?" for a fund id no goal has: never a seeded name, so the check fails.
     added_from = [names.get(e["fund"], "?") if e.get("fund") else None for e in expenses if str(e["_id"]) not in seeded]
-    return State({r["name"]: r["balance"].to_decimal() for r in rows}, added, len(rows), loans, funds, added_from)
+    incomes = [
+        (_decimal(r["amount"]), r["currency"])
+        for r in await db["expenses.incomes"].find({"user_id": user_id}).to_list(None)
+    ]
+    return State(
+        {r["name"]: r["balance"].to_decimal() for r in rows}, added, len(rows), loans, funds, added_from, incomes
+    )
 
 
 async def main(runs: int, mongo: str, only: list[str]) -> None:

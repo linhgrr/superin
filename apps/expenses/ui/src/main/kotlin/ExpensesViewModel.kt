@@ -13,6 +13,9 @@ import com.superin.apps.expenses.generated.ExpenseMonth
 import com.superin.apps.expenses.generated.ExpenseOut
 import com.superin.apps.expenses.generated.ExpenseUpdate
 import com.superin.apps.expenses.generated.FundOption
+import com.superin.apps.expenses.generated.IncomeIn
+import com.superin.apps.expenses.generated.IncomeOut
+import com.superin.apps.expenses.generated.MonthFigures
 import com.superin.platform.sdk.toUserMessage
 import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.errorShown
@@ -46,6 +49,11 @@ data class ExpensesContent(
     val budgets: List<CurrencyBudget> = emptyList(),
     // Every goal of the user's, for the editor's fund chips (spec §4.5); none from a server older than plan 2.
     val funds: List<FundOption> = emptyList(),
+    // The month's incomes, newest first (Phase 4 spec §3); none from a server older than Phase 4.
+    val incomes: List<IncomeOut> = emptyList(),
+    // Each currency's four figures; null only from a server older than Phase 4, which has no /incomes, so the screen
+    // then shows no month card at all (spec §4.2).
+    val figures: List<MonthFigures>? = null,
 ) {
     // A chip per currency the server budgets for: spent this month or last, or with an active budget.
     val currencies: List<String> get() = budgets.map { it.currency }
@@ -161,6 +169,18 @@ class ExpensesViewModel(private val api: ExpensesApi, private val today: () -> L
     fun turnOffBudget(currency: String, month: YearMonth, onOff: (BudgetIn) -> Unit = {}) =
         mutate(onSuccess = {}) { onOff(api.deleteBudget(currency, month)) }
 
+    fun createIncome(input: IncomeIn, onSuccess: () -> Unit = {}) = mutate(onSuccess) { api.createIncome(input) }
+
+    /** The whole income (spec §3). */
+    fun saveIncome(id: String, input: IncomeIn, onSuccess: () -> Unit = {}) =
+        mutate(onSuccess) { api.saveIncome(id, input) }
+
+    /** [onDeleted] gets what DELETE returned; Undo restores that. */
+    fun deleteIncome(id: String, onDeleted: (IncomeOut) -> Unit = {}) =
+        mutate(onSuccess = {}) { onDeleted(api.deleteIncome(id)) }
+
+    fun restoreIncome(income: IncomeOut) = mutate(onSuccess = {}) { api.restoreIncome(income.id, income.toInput()) }
+
     private fun load(reload: Boolean) {
         loadJob?.cancel()
         val target = month
@@ -195,6 +215,8 @@ class ExpensesViewModel(private val api: ExpensesApi, private val today: () -> L
         val currencies = page.budgets.map { it.currency }
         val selected = chosenCurrency?.takeIf { it in currencies }
             ?: page.items.groupingBy { it.currency }.eachCount().maxByOrNull { it.value }?.key
+            // The newest income's (the server sends them newest first), when it has a chip.
+            ?: page.incomes?.firstOrNull()?.currency?.takeIf { it in currencies }
             ?: page.budgets.firstOrNull { it.active }?.currency
             ?: currencies.firstOrNull()
         val content = ExpensesContent(
@@ -208,6 +230,8 @@ class ExpensesViewModel(private val api: ExpensesApi, private val today: () -> L
             page.customCategories,
             page.budgets,
             funds = page.funds.orEmpty(),
+            incomes = page.incomes.orEmpty(),
+            figures = page.figures,
         )
         // Keep an error a mutation raised while this load was in flight.
         _state.update { ScreenState.Data(content, error = (it as? ScreenState.Data)?.error) }

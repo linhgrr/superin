@@ -3103,6 +3103,264 @@
     }
    }
   },
+  "/v1/apps/expenses/incomes": {
+   "post": {
+    "summary": "Add Income",
+    "operationId": "add_income_v1_apps_expenses_incomes_post",
+    "parameters": [
+     {
+      "name": "authorization",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "default": "",
+       "title": "Authorization"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/IncomeIn"
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/IncomeOut"
+        }
+       }
+      }
+     },
+     "4XX": {
+      "description": "Coded client error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorEnvelope"
+        }
+       }
+      }
+     },
+     "5XX": {
+      "description": "Coded server error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorEnvelope"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/apps/expenses/incomes/{income_id}": {
+   "put": {
+    "summary": "Put Income",
+    "operationId": "put_income_v1_apps_expenses_incomes__income_id__put",
+    "parameters": [
+     {
+      "name": "income_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[0-9a-f]{24}$",
+       "title": "Income Id"
+      }
+     },
+     {
+      "name": "authorization",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "default": "",
+       "title": "Authorization"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/IncomeIn"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/IncomeOut"
+        }
+       }
+      }
+     },
+     "4XX": {
+      "description": "Coded client error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorEnvelope"
+        }
+       }
+      }
+     },
+     "5XX": {
+      "description": "Coded server error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorEnvelope"
+        }
+       }
+      }
+     }
+    }
+   },
+   "delete": {
+    "summary": "Remove Income",
+    "operationId": "remove_income_v1_apps_expenses_incomes__income_id__delete",
+    "parameters": [
+     {
+      "name": "income_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[0-9a-f]{24}$",
+       "title": "Income Id"
+      }
+     },
+     {
+      "name": "authorization",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "default": "",
+       "title": "Authorization"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/IncomeOut"
+        }
+       }
+      }
+     },
+     "4XX": {
+      "description": "Coded client error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorEnvelope"
+        }
+       }
+      }
+     },
+     "5XX": {
+      "description": "Coded server error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorEnvelope"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/apps/expenses/incomes/{income_id}/restore": {
+   "post": {
+    "summary": "Undo Remove Income",
+    "operationId": "undo_remove_income_v1_apps_expenses_incomes__income_id__restore_post",
+    "parameters": [
+     {
+      "name": "income_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[0-9a-f]{24}$",
+       "title": "Income Id"
+      }
+     },
+     {
+      "name": "authorization",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "default": "",
+       "title": "Authorization"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/IncomeIn"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/IncomeOut"
+        }
+       }
+      }
+     },
+     "4XX": {
+      "description": "Coded client error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorEnvelope"
+        }
+       }
+      }
+     },
+     "5XX": {
+      "description": "Coded server error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorEnvelope"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/v1/apps/habits/habits": {
    "get": {
     "summary": "Get Habits",
@@ -6603,6 +6861,34 @@
        }
       ],
       "title": "Funds"
+     },
+     "incomes": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/IncomeOut"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Incomes"
+     },
+     "figures": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/MonthFigures"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Figures"
      }
     },
     "type": "object",
@@ -7171,6 +7457,74 @@
     ],
     "title": "HabitSummary"
    },
+   "IncomeIn": {
+    "properties": {
+     "amount": {
+      "type": "string",
+      "title": "Amount"
+     },
+     "currency": {
+      "type": "string",
+      "pattern": "^[A-Z]{3}$",
+      "title": "Currency"
+     },
+     "title": {
+      "type": "string",
+      "maxLength": 120,
+      "minLength": 1,
+      "title": "Title"
+     },
+     "received_on": {
+      "type": "string",
+      "format": "date",
+      "title": "Received On"
+     }
+    },
+    "type": "object",
+    "required": [
+     "amount",
+     "currency",
+     "title",
+     "received_on"
+    ],
+    "title": "IncomeIn",
+    "description": "POST /incomes, PUT /incomes/{id} (a whole edit) and the restore body (Phase 4 spec §3). Every field required:\nit is only ever a request."
+   },
+   "IncomeOut": {
+    "properties": {
+     "id": {
+      "type": "string",
+      "title": "Id"
+     },
+     "amount": {
+      "type": "string",
+      "title": "Amount"
+     },
+     "currency": {
+      "type": "string",
+      "title": "Currency"
+     },
+     "title": {
+      "type": "string",
+      "title": "Title"
+     },
+     "received_on": {
+      "type": "string",
+      "format": "date",
+      "title": "Received On"
+     }
+    },
+    "type": "object",
+    "required": [
+     "id",
+     "amount",
+     "currency",
+     "title",
+     "received_on"
+    ],
+    "title": "IncomeOut",
+    "description": "An income as the server answers it, DELETE included: restore takes it back as an IncomeIn. Response only."
+   },
    "LoanDeleted": {
     "properties": {
      "id": {
@@ -7432,6 +7786,45 @@
     ],
     "title": "MessagePage",
     "description": "A bounded, cursor-paginated slice of one conversation's transcript."
+   },
+   "MonthFigures": {
+    "properties": {
+     "currency": {
+      "type": "string",
+      "title": "Currency"
+     },
+     "income": {
+      "type": "string",
+      "title": "Income"
+     },
+     "spent": {
+      "type": "string",
+      "title": "Spent"
+     },
+     "into_funds": {
+      "type": "string",
+      "title": "Into Funds"
+     },
+     "left": {
+      "type": "string",
+      "title": "Left"
+     },
+     "fund_spent": {
+      "type": "string",
+      "title": "Fund Spent"
+     }
+    },
+    "type": "object",
+    "required": [
+     "currency",
+     "income",
+     "spent",
+     "into_funds",
+     "left",
+     "fund_spent"
+    ],
+    "title": "MonthFigures",
+    "description": "One currency's month (Phase 4 spec §2): left = income - spent - into_funds. spent is the budget's figure, fund\nexpenses left out; fund_spent is what funds paid for, the muted line's. into_funds and left may be negative.\nResponse only."
    },
    "MonthNet": {
     "properties": {

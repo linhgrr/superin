@@ -606,6 +606,35 @@ class ExpensesChatCardTest {
     }
 
     @Test
+    fun `an income card parses its seven params, and another Expenses card is not one`() {
+        val params = mapOf(
+            "incomeId" to "i1",
+            "title" to "Lương",
+            "amount" to "20000000",
+            "currency" to "VND",
+            "day" to "2026-10-21",
+            "left" to "-250000",
+            "event" to "income_logged",
+        )
+        val card = ChatCard(appId = "expenses", title = "Lương", params = params, id = "c1")
+        assertEquals(
+            IncomeCard("i1", "Lương", "20000000", "VND", LocalDate.of(2026, 10, 21), "-250000", "c1"),
+            incomeCardOf(card),
+        )
+        for (key in params.keys) assertNull(key, incomeCardOf(card.copy(params = params - key)))
+        assertNull(incomeCardOf(card.copy(params = params + ("day" to "21/10"))))
+        assertNull(incomeCardOf(card.copy(params = params + ("left" to "lots"))))
+        assertNull(incomeCardOf(card.copy(params = params + ("event" to "goal_added"))))
+        assertNull(incomeCardOf(card.copy(params = null)))
+        // No other Expenses card reads it as its own.
+        assertNull(expenseCardOf(card))
+        assertNull(budgetCardOf(card))
+        assertNull(netWorthCardOf(card))
+        assertNull(loanCardOf(card))
+        assertNull(goalCardOf(card))
+    }
+
+    @Test
     fun `the goal card shows the fund, what is saved of what, and Open opens it`() {
         val created = GoalCard("g1", "Laptop", null, "0", "2000", "USD", null, GoalEvent.Created, "c1")
         val added = GoalCard("g2", "Trip", "🏖️", "300", "1200", "USD", null, GoalEvent.Added, "c2")
@@ -623,6 +652,35 @@ class ExpensesChatCardTest {
             listOf("Fund created", "🎯 Laptop", "$0.00 / $2,000.00", "Fund updated", "🏖️ Trip", "$300.00 / $1,200.00")
         for (text in texts) compose.onNodeWithText(text, useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText(string(R.string.expenses_card_open_funds)).performClick()
+        assertEquals(1, opened)
+    }
+
+    @Test
+    fun `the income card shows the title, the plus amount and what is left, and Open opens it`() {
+        val logged = IncomeCard("i1", "Salary", "3000", "USD", LocalDate.of(2026, 10, 5), "2200", "c1")
+        val over = IncomeCard("i2", "Refund", "20", "USD", LocalDate.of(2026, 10, 6), "-150", "c2")
+        var opened = 0
+        compose.setContent {
+            SuperinTheme {
+                Column {
+                    IncomeChatCard(logged, onOpen = { opened++ })
+                    IncomeChatCard(over, onOpen = null)
+                }
+            }
+        }
+
+        compose.onAllNodesWithText(string(R.string.expenses_card_income_logged)).assertCountEquals(2)
+        val texts = listOf(
+            "Salary",
+            "+$3,000.00",
+            "Left this month: $2,200.00",
+            "Refund",
+            "+$20.00",
+            "Over by $150.00 this month",
+        )
+        for (text in texts) compose.onNodeWithText(text, useUnmergedTree = true).assertIsDisplayed()
+        // Only the first card has Open.
+        compose.onNodeWithText(string(R.string.expenses_card_open_income)).performClick()
         assertEquals(1, opened)
     }
 }

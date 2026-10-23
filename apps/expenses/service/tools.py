@@ -31,7 +31,8 @@ from .goals import (
     to_goal_out,
     user_goals,
 )
-from .ledger import CurrencyNet, month_budgets, month_of, month_range, net_worth, previous_month, totals
+from .incomes import create_income, to_income_out
+from .ledger import CurrencyNet, figures_of, month_budgets, month_of, month_range, net_worth, previous_month, totals
 from .loans import create_loan, find_loans, order_loans, remaining, repay, to_loan_out, user_loans
 from .models import (
     AccountIn,
@@ -54,6 +55,8 @@ from .models import (
     GoalName,
     GoalNote,
     GoalOut,
+    IncomeIn,
+    IncomeTitle,
     Limit,
     LoanIn,
     LoanNote,
@@ -90,6 +93,7 @@ _NOT_A_FUND = (
     " Money put into a fund or taken back out of it is not an expense; use expenses.goal_add. Money spent from a fund"
     " is an expense: log it with fund."
 )
+_NOT_AN_INCOME = " Money the user received (a salary, a bonus) is not an expense; use expenses.income."
 _FUND = (
     ' fund is the fund the user paid it from, only when they said so ("mua do Tet 1tr5 tu quy Tet", "paid for it'
     ' from the trip fund"): its name without the word fund (quy), as expenses.goal_create takes it, or its id from'
@@ -220,7 +224,8 @@ async def _fund_of(ctx: AppContext, text: str, currency: str) -> str | dict:
     + _FUND
     + _NOT_A_BALANCE
     + _NOT_A_LOAN
-    + _NOT_A_FUND,
+    + _NOT_A_FUND
+    + _NOT_AN_INCOME,
 )
 async def expenses_log(
     ctx: AppContext,
@@ -283,7 +288,9 @@ async def expenses_list(
 @tool(
     "expenses.summary",
     "The user's spending totals for a month: per currency, the month total and the total per category, plus"
-    " the previous month's totals to compare with." + _MONTH,
+    " the previous month's totals to compare with. figures gives each currency's income, spent, into_funds, left and"
+    " fund_spent for the month. figures.spent leaves out what was paid from funds (fund_spent); totals keep it. For"
+    " 'how much is left this month' ('thang nay con lai bao nhieu') answer figures.left." + _MONTH,
     read_only=True,
 )
 async def expenses_summary(ctx: AppContext, month: Month | None = None) -> dict:
@@ -296,6 +303,8 @@ async def expenses_summary(ctx: AppContext, month: Month | None = None) -> dict:
         "totals": [t.model_dump(mode="json") for t in await totals(ctx, month)],
         "previous_month": previous,
         "previous_totals": [t.model_dump(mode="json") for t in await totals(ctx, previous)],
+        # Phase 4 spec §5.1: the four figures per currency, fund_spent included, as the month read answers them.
+        "figures": [f.model_dump(mode="json") for f in await figures_of(ctx, month)],
     }
 
 
@@ -1069,6 +1078,72 @@ async def expenses_goals(ctx: AppContext) -> dict:
     return {"goals": [_goal_row(g) for g in (await goals_out(ctx, _net_today(ctx))).goals]}
 
 
+# Income-lite (Phase 4 spec §5.1). ASCII only, as every description here: the Vietnamese phrases are written unaccented.
+_INCOME = (
+    "Log money the user received: a salary, a bonus, freelance pay, money given to them"
+    ' ("nhan luong 20tr", "duoc thuong 5tr", "got paid $3000"). It is not an expense, and it moves no account\'s'
+    ' balance. title is what it was, in the user\'s words ("Luong", "Thuong", "Freelance"). amount is a decimal'
+    ' string such as "20000000".'
+    + _LOAN_DATE
+    + ' A person paying the user back ("Nam tra to 500k") is not an income; use expenses.repay. A balance'
+    ' ("VCB con 30tr") is not an income; use expenses.balance_set. Money taken out of a fund is not an income; use'
+    " expenses.goal_add. The result's left is what is left of the month in that currency: its income less its"
+    " spending less what went into funds. Changing or deleting an income happens on the Expenses screen; no tool does"
+    " it."
+)
+
+
+async def _income_left(ctx: AppContext, row) -> str:
+    """The month's Left in the income's currency, after it (spec §5.2)."""
+    figures = await figures_of(ctx, month_of(row.received_on))
+    return next((f"{f.left:f}" for f in figures if f.currency == row.currency), f"{row.amount:f}")
+
+
+def _income_card(row, left: str) -> dict:
+    # Spec §5.2: exactly these 7 params, read only by Expenses' own ChatCard; `event` is inside params, as on every
+    # Expenses card. The title is the income's own: data, not prose.
+    return {
+        "app_id": "expenses",
+        "title": row.title,
+        "params": {
+            "incomeId": str(row.id),
+            "title": row.title,
+            "amount": f"{row.amount:f}",
+            "currency": row.currency,
+            "day": row.received_on.isoformat(),
+            "left": left,
+            "event": "income_logged",
+        },
+    }
+
+
+@tool("expenses.income", _INCOME + _CURRENCY)
+async def expenses_income(
+    ctx: AppContext,
+    amount: Amount,
+    title: IncomeTitle,
+    currency: Currency | None = None,
+    date: Day | None = None,
+) -> dict:
+    code = await _currency_or_ask(ctx, currency)
+    if isinstance(code, dict):
+        return code
+    if date is not None and _is_future(ctx, date):
+        return {"error": "future_date"}
+    day = date or _today(ctx)
+    if day is None:
+        return {"error": "timezone_unknown"}
+    try:
+        row = await create_income(ctx, IncomeIn(amount=amount, currency=code, title=title, received_on=day))
+    except AppError as e:
+        return _error(e)
+    left = await _income_left(ctx, row)
+    out = to_income_out(row).model_dump(mode="json")
+    out["left"] = left
+    out["display"] = _income_card(row, left)
+    return out
+
+
 TOOLS = [
     expenses_log,
     expenses_list,
@@ -1092,4 +1167,5 @@ TOOLS = [
     expenses_goal_add,
     expenses_goal_update,
     expenses_goals,
+    expenses_income,
 ]
