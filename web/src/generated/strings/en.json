@@ -312,7 +312,7 @@
   "expenses_ability_edit": "Fix or delete an expense",
   "expenses_prompt_log": "Spent $14 on lunch",
   "expenses_prompt_food": "How much did I spend on food this month?",
-  "expenses_data_expenses": "The amount, currency, description, category and date of each expense you log, and the categories you name",
+  "expenses_data_expenses": "The amount, currency, description, category and date of each expense you log, and the categories you name, and the amount, currency, description and date of each income you record",
   "expenses_data_push": "Budget warnings, a weekly recap and loan due-date reminders by notification",
   "expenses_data_assets": "The accounts and balances you track, and what you lend and borrow, with the names you give the people involved, and the funds you save toward",
   "expenses_tool_log": "Logged an expense",

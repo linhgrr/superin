@@ -63,10 +63,11 @@ Everything is computed per currency, for one calendar month, by local dates.
 - **left** = income − spent − into_funds.
 - **fund_spent** = Σ of the month's fund expenses in that currency, which feeds the muted line in §4.2.
 - Every figure goes through `plain_amount`, so the wire never carries an exponent.
+- `fund_spent` is the currency's whole `totals` total less its budgeted total, which is exactly the month's fund expenses (plan).
 
 `MonthFigures{currency, income, spent, into_funds, left, fund_spent}` is produced for every currency that has an income, expense or contribution in the month, sorted by currency code.
 
-**Currency chips (review change 5).** Both clients derive the currency chips from `budgets`. `month_budgets` therefore passes the figures' currencies into `currency_budgets`' `codes`, so every currency with an income gets a `CurrencyBudget`: an inactive one, with `total_spent` 0 and suggestions as today. An income-only month then has its chip and its card. The default selection rule (the most frequent item currency, then an active budget, then the first) is unchanged.
+**Currency chips (review change 5).** Both clients derive the currency chips from `budgets`. `month_budgets` therefore passes the figures' currencies into `currency_budgets`' `codes`, so every currency with an income gets a `CurrencyBudget`: an inactive one, with `total_spent` 0 and suggestions as today. An income-only month then has its chip and its card. The default selection rule (the most frequent item currency, then an active budget, then the first) is unchanged. `currency_budgets` and `month_budgets` take `also: Iterable[str] = ()`, which the month read fills with every figure's currency; every other caller passes nothing (plan).
 
 ## 3. REST — `/v1/apps/expenses`
 
@@ -79,6 +80,8 @@ Everything is computed per currency, for one calendar month, by local dates.
 
 - `IncomeIn{amount, currency, title, received_on}` has every field required.
 - `IncomeOut` = `IncomeIn` plus `id`.
+- Ids in paths match `^[0-9a-f]{24}$`, as goals and loans do: a malformed id is 422, a missing or foreign one 404 (plan).
+- Restore runs `check_day` before `ScopedRepo.restore` claims the one-time marker, as `restore_loan` does, so a refused body leaves the Undo usable (plan).
 - A missing or foreign id answers 404 `expenses_not_found`. Restore goes through `ScopedRepo.restore`, exactly as `/expenses/{id}/restore` does: only a row this user deleted comes back, once; a live id, another user's, an expired marker and a never-existing id are all the same 404, so restore can neither probe nor squat ids. There is no 409 and no new error code.
 - **The month read** (`GET /expenses?month=`): `ExpenseMonth` gains two response-only fields, `incomes: list[IncomeOut] | None = None` (newest first, under `MONTH_CAP`) and `figures: list[MonthFigures] | None = None`.
   - This server always fills both. `None` only ever comes from an older server.
@@ -88,7 +91,7 @@ Everything is computed per currency, for one calendar month, by local dates.
 
 ### 4.1 The Spending view
 
-The order is: hero ring, **month card**, "By category", then the day groups. The card is its own keyed item in the list and swaps in and out with item motion (Store pattern).
+The order is: hero ring, **month card**, "By category", then the day groups. The card is its own keyed item in the list and swaps in and out with item motion (Store pattern). The `summary` item splits into `summary` (chips and hero), `month-card` and `by-category` ("By category"); keys are only added, none renamed (plan).
 
 ### 4.2 The month card, for the ring's selected currency
 
@@ -99,7 +102,10 @@ The order is: hero ring, **month card**, "By category", then the day groups. The
   - "Còn lại" / "Left", emphasised. A negative value reads "Vượt ₫X" / "Over by ₫X" in the error colour.
   - Then a quiet "＋ Thu nhập" / "＋ Income" action opens the income sheet.
 - **With no income in the month**, the card is one quiet line: "＋ Thêm thu nhập để biết tháng này còn bao nhiêu" / "＋ Add income to see what's left this month". It opens the income sheet.
-- **Motion:** a change of figure animates its number (`animate*AsState` / motion). The two card states cross-fade.
+- **Motion:** a change of figure animates its number (`animate*AsState` / motion). The two card states cross-fade. Each figure cross-fades on change, as the hero's total does (plan).
+- **Colours:** the design system has no green text colour, so the positive colour is the tint; the error colour is the theme's (`MaterialTheme.colorScheme.error` / `text-red`) (plan).
+- **An empty month has no card:** a month with no expense, no budget, no last-month spending and no income has no currency for the card to serve (plan). A month with an income but no expense and no budget is not empty: it keeps its card and its income rows (plan).
+- **A currency with no figures row** (only last month's spending) shows the one-line prompt, as a currency with no income (plan).
 - **An older server** sends `figures == null`. Then there is no month card at all: neither the four lines nor the "＋ Add income" line, because that server has no `/incomes`. There are no income rows either. This holds on both clients; Android's generated model defaults both fields to null.
 
 ### 4.3 Income rows
@@ -108,6 +114,8 @@ The order is: hero ring, **month card**, "By category", then the day groups. The
 - Its key is `income-<id>`, beside each expense's bare id.
 - Within a day, incomes come first, then the expenses in their existing order. The day header stays a label only; it has no total, so there is nothing to exclude.
 - It is never part of a category bar, the ring or `totals`.
+- The glyph is `💵` on both clients (`INCOME_GLYPH`), drawn in the category tile's place (plan).
+- With two currencies, only the selected one's income rows show, as with expense rows (plan).
 - Tapping it opens the income sheet for editing.
 
 ### 4.4 The income sheet
@@ -120,7 +128,7 @@ The order is: hero ring, **month card**, "By category", then the day groups. The
 
 ### 4.5 `Content(params)` and the old build
 
-Old Android builds never see `incomes` or `figures`, never call `/incomes`, and send nothing different. Deploy the server before any client build.
+Old Android builds never see `incomes` or `figures`, never call `/incomes`, and send nothing different. Deploy the server before any client build. The web's offline month snapshot gains the two fields, so `SNAPSHOT_VERSION` goes from 3 to 4 (plan).
 
 ## 5. Chat
 
@@ -131,6 +139,8 @@ Old Android builds never see `incomes` or `figures`, never call `/incomes`, and 
   - The date is the user's local date and is left out for today.
   - A future date answers `{"error": "future_date"}` through `_is_future`, as `expenses.log` does.
   - The REST `check_day` runs inside the create, and any `AppError` is answered through `_error` (for example `date_too_old`). The tool never raises.
+  - The answer is the `IncomeOut` dict plus `left` (the month's Left in that currency after it) and `display` (the card) (plan).
+  - The label `expenses_tool_income` ships with the tool, since `AppEntryConformanceTest` and the web registry test fail on a tool without one (plan).
   - The description (ASCII) owns three things an income is not:
     - a repayment received ("Nam tra to 500k") is `expenses.repay`;
     - a balance ("VCB con 30tr") is `expenses.balance_set`;
@@ -144,7 +154,7 @@ Old Android builds never see `incomes` or `figures`, never call `/incomes`, and 
 
 ### 5.2 Card
 
-The income card is event `income_logged`, with exactly seven params: `incomeId`, `title`, `amount`, `currency`, `day`, `left`, `event`. `event` is inside params, as on every Expenses card: both clients' `*CardOf` dispatch on `params["event"]`. `left` is the month's Left for that currency after this income. Tapping it opens Expenses on that month with the income sheet open: `Content(params)` reads `incomeId` (the sheet to open once the month is loaded) and `day` (the month), parallel to the expense card's `expenseId` and `spentOn`. An old build falls back to the default card.
+The income card is event `income_logged`, with exactly seven params: `incomeId`, `title`, `amount`, `currency`, `day`, `left`, `event`. `event` is inside params, as on every Expenses card: both clients' `*CardOf` dispatch on `params["event"]`. `left` is the month's Left for that currency after this income. Tapping it opens Expenses on that month with the income sheet open: `Content(params)` reads `incomeId` (the sheet to open once the month is loaded) and `day` (the month), parallel to the expense card's `expenseId` and `spentOn`. An old build falls back to the default card. The card has no ViewModel and no Delete, as the loan and goal cards: Open lands on Spending with the sheet. Its event line reads "Income logged", the amount "+₫X" in the tint, and the last line "Left this month: ₫X" or "Over by ₫X this month" in the error colour (plan).
 
 ### 5.3 Evals (`--runs 1`, only these cases)
 

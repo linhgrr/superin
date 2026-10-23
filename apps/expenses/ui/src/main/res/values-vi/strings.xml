@@ -95,7 +95,7 @@
     <string name="expenses_ability_edit">Sửa hoặc xoá một khoản chi</string>
     <string name="expenses_prompt_log">Ăn trưa hết 50k</string>
     <string name="expenses_prompt_food">Tháng này mình tiêu bao nhiêu cho ăn uống?</string>
-    <string name="expenses_data_expenses">Số tiền, loại tiền, mô tả, danh mục và ngày của mỗi khoản chi bạn ghi, cùng các danh mục bạn đặt tên</string>
+    <string name="expenses_data_expenses">Số tiền, loại tiền, mô tả, danh mục và ngày của mỗi khoản chi bạn ghi, các danh mục bạn đặt tên, cùng số tiền, loại tiền, mô tả và ngày của mỗi khoản thu bạn ghi lại</string>
     <string name="expenses_data_push">Cảnh báo ngân sách, bản tóm tắt hằng tuần và nhắc hạn trả nợ qua thông báo</string>
     <string name="expenses_data_assets">Các tài khoản và số dư bạn theo dõi, cùng những khoản bạn cho vay và đi vay, với tên bạn đặt cho người liên quan, và các quỹ bạn để dành</string>
     <string name="expenses_tool_log">Đã ghi khoản chi</string>
