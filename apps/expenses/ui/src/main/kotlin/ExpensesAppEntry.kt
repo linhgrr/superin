@@ -157,6 +157,7 @@ class ExpensesAppEntry : AppEntry {
         "expenses.loans" -> R.string.expenses_tool_loans
         "expenses.goal_create" -> R.string.expenses_tool_goal_create
         "expenses.goal_add" -> R.string.expenses_tool_goal_add
+        "expenses.goal_update" -> R.string.expenses_tool_goal_update
         "expenses.goals" -> R.string.expenses_tool_goals
         else -> null
     }

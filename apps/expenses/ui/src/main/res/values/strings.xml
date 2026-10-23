@@ -69,6 +69,7 @@
     <string name="expenses_tool_loans">Checked your loans</string>
     <string name="expenses_tool_goal_create">Created a fund</string>
     <string name="expenses_tool_goal_add">Updated a fund</string>
+    <string name="expenses_tool_goal_update">Edited a fund</string>
     <string name="expenses_tool_goals">Checked your funds</string>
     <string name="expenses_empty_title">No expenses this month</string>
     <string name="expenses_empty_body">Tell Superin what you spent, or tap Add expense.</string>

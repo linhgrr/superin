@@ -285,6 +285,7 @@
   "expenses_tool_loans": "Checked your loans",
   "expenses_tool_goal_create": "Created a fund",
   "expenses_tool_goal_add": "Updated a fund",
+  "expenses_tool_goal_update": "Edited a fund",
   "expenses_tool_goals": "Checked your funds",
   "expenses_empty_title": "No expenses this month",
   "expenses_empty_body": "Tell Superin what you spent, or tap Add expense.",

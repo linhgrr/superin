@@ -68,6 +68,7 @@
     <string name="expenses_tool_loans">Đã xem các khoản vay</string>
     <string name="expenses_tool_goal_create">Đã tạo quỹ</string>
     <string name="expenses_tool_goal_add">Đã cập nhật quỹ</string>
+    <string name="expenses_tool_goal_update">Đã sửa quỹ</string>
     <string name="expenses_tool_goals">Đã xem các quỹ</string>
     <string name="expenses_empty_title">Tháng này chưa có khoản chi nào</string>
     <string name="expenses_empty_body">Cứ nhắn cho Superin bạn đã chi gì, hoặc chạm Thêm khoản chi.</string>
