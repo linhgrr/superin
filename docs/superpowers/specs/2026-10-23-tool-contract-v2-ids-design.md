@@ -43,7 +43,7 @@ Each plan merges and deploys on its own.
   {"error": "not_found", "entity": <entity>, "candidates": [...], "hint": <hint or HINTS[entity]>}
   ```
   It adds `"total": n` only when `total` is given and is larger than `len(candidates)`.
-  - `entity` is one of: `category`, `account`, `fund`, `loan`, `habit`, `expense`, `income`, `item`, `task`, `entry`, `note`, `reminder`.
+  - `entity` is one of: `category`, `account`, `fund`, `loan`, `habit`, `expense`, `item`, `task`, `entry`, `note`, `reminder`.
   - `HINTS` holds one fixed ASCII sentence per entity, all in the same voice. For example:
     - fund: "No fund has that id. Pick the right one from candidates and call again with its id; if none is what the user meant, ask them."
     - category: "No category has that key. Pick the right one from candidates and call again with its key; to make a new one use expenses.category_create."
@@ -71,13 +71,16 @@ A failed result never carries a card: a `display` key next to an `error` is drop
 
 ### 1.3 The chat trace drops a miss the model corrected (both clients)
 
-With §1.2 in place, a miss the model fixes on its next call would leave a red "Couldn't finish · Expenses" above the step that worked. That is noise in a normal flow. The fix, on both clients' tool-trace logic:
-- A failed step is **hidden** once a later step **of the same tool** in the same turn has finished ok.
-- Every other failed step stays red, as today. That covers an `ask_*` the user still has to answer, and a miss the model gave up on.
+With §1.2 in place, a miss the model fixes on its next call would show a red "Couldn't finish · Expenses" above the step that worked, or flash red for the seconds before the retry. That is noise in a normal flow.
 
-On Android this lives in the chat steps logic; on the web it is `ChatToolTrace` / `chatLogic`. A parity test with the same title runs on both sides.
+The rule has three parts. It lives in both clients' step logic: Android `ChatViewModel` `resolveStep` and `failUnresolvedSteps`, the web twin, and the history rebuild from `tool_calls`.
+1. **While the turn streams**, a step with `ok=false` is drawn in the running style, never red.
+2. **A later `tool_started` of the same tool adopts** that tool's latest failed row: it sets the row back to running instead of appending a new one. A miss and its correction are therefore one row, which ends as, for example, "Updated a fund".
+3. **When the turn ends**, where `failUnresolvedSteps` already runs, every row still at `ok=false` turns red. That keeps an `ask_*` the user still has to answer red, and also a miss the model gave up on. Nothing appears and then vanishes.
 
-The rule does not change what the transcript stores: `ToolCallRecord` keeps every call.
+The parity title, on both sides, is "a miss the same tool corrects is one row, and an uncorrected one turns red when the turn ends".
+
+This does not change what the transcript stores: `ToolCallRecord` keeps every call. Older Android builds keep showing the red line over corrected misses until the next store build, which is acceptable.
 
 ### 1.4 `ctx.user_message` leaves the SDK
 
@@ -87,8 +90,9 @@ The field is removed from `AppContext` (`server/sdk/context.py:179`), and so is 
 
 ### 2.1 Categories: the key only
 
-`CategoryRef` becomes the key.
+The tool parameters take the existing `CategoryKey` (`^[a-z0-9_]{1,32}$`, already in `models.py`), and `CategoryRef` is deleted.
 - A default's key is its readable word, such as `food`. A custom category's key is `c` followed by 8 hex characters.
+- A default the user never renamed has `name=None`. Its candidate `name` and its §5.2 line use the English label, as `_category_row` does today: `food: Food`, and after a rename, `food: Xe`.
 - `find_category` matches `row.key` only. The name match and the English-label match are deleted.
 - The same rule covers:
   - the `category` argument of `expenses.log`, `expenses.list`, `expenses.update`, `category_update` and `category_delete`;
@@ -99,11 +103,13 @@ The field is removed from `AppContext` (`server/sdk/context.py:179`), and so is 
 ### 2.2 Accounts: by id, and a list tool
 
 - **New tool, `expenses.accounts`.** It is `read_only=True` and has no arguments. It returns `{"accounts": [{id, name, kind, type, currency, balance}]}`, ordered as the Assets view orders them.
-  - It needs the tool label `expenses_tool_accounts`, worded "Read accounts" / "Đã xem tài khoản", on both clients.
+  - It needs the tool label `expenses_tool_accounts`, worded "Checked your accounts" / "Đã xem tài khoản" on both clients. That matches the voice of "Checked your loans", "Checked your funds" and "Checked your budget".
 - `expenses.balance_set(account_id, balance, as_of?)` replaces `account`.
 - `expenses.goal_create(..., account_id?)` replaces `account`.
 - The account rows of `expenses.net_worth` gain `id`.
-- A miss answers `not_found("account", every account)`. `unknown_account` is removed.
+- A miss answers `not_found("account", …)`, and `unknown_account` is removed.
+  - For `balance_set`, the candidates are every account.
+  - For `goal_create`, they are the asset accounts only, since a debt cannot be linked (funds deviation 8), and the hint says so.
 - `find_accounts` loses its name branch. Callers use `ctx.repo(Account).get(id)`.
 
 ### 2.3 Funds: by id
@@ -114,7 +120,7 @@ The renamed arguments:
 - `expenses.goal_update(goal_id, ...)` replaces `goal`.
 
 Behaviour:
-- **No currency pre-filter.** `_fund_of` no longer narrows funds to the expense's currency (audit D1). A fund in another currency answers the existing structural `expenses_bad_fund` through `check_expense_fund`.
+- **No currency pre-filter.** `_fund_of` no longer narrows funds to the expense's currency (audit D1). Today `expenses_log` never calls `check_expense_fund`, because the pre-filter did that job, and the REST create is its only caller. So after the id resolves, the tool now calls `check_expense_fund(ctx, None, fund_id, currency)` itself, inside its try/except. It answers the `AppError` through `_error` (`bad_fund`), as `expenses.update` already does, because tools never raise.
 - **Misses:** a miss answers `not_found("fund", every fund)`. `unknown_fund` and `unknown_goal` are removed.
 - **The create guard:** `goal_create`'s twin check keeps the fold, and it now answers `exists("fund", that fund's row)` in place of `goal_exists`.
 - **Descriptions:** `_FUND`, `_GOAL_ADD` and `_GOAL_UPDATE` drop "its name without the word fund (quy)". They now say: the id from `expenses.goals` (or the context list).
@@ -144,7 +150,9 @@ Behaviour:
 
 These tools answer `not_found(entity, the 20 newest rows, total=…)` in place of the bare `{"error": "not_found"}`:
 - `expenses.update`, `expenses.delete` (expense);
-- `shopping.check`, `shopping.remove` (item: the ids not found, with candidates);
+- `shopping.check` and `shopping.remove` keep their per-id report, `{"updated"|"removed": [rows], "not_found": [ids]}`. It is per id on purpose: "got the milk and the eggs" with one stale id still ticks the other.
+  - When **some** ids miss, the same success-shaped dict gains `candidates` (the 20 newest unchecked items) and `hint`.
+  - When **every** id misses, nothing was written, and the answer is `not_found("item", candidates, total=…)` plus `ids`, which names the misses.
 - `todo.update`, `todo.delete` (task);
 - `journal.update`, `journal.delete` (entry);
 - `notes.update`, `notes.delete` (note);
@@ -198,7 +206,7 @@ All three guards fold through the SDK `fold`.
 A plugin module may export `CONTEXT: Callable[[AppContext], Awaitable[str | None]]`, alongside `TOOLS`, `DOCUMENTS` and `TRIGGERS`. The loader collects it.
 
 The rules for the hook:
-- **Inputs:** `run_turn` calls it once per turn for each **installed** app that has one, in app-id order.
+- **Inputs:** `run_turn` calls it once per turn for each **installed** app that has one, in app-id order. It passes `replace(ctx, app_id=<that app>)`, the same way dispatch does.
 - **Determinism:** rows are sorted by `(created_at, _id)` (categories by `position`), so that unchanged data gives a byte-identical string.
 - **Cost:** at most one indexed read per entity.
 - **Isolation:** an exception is logged as `app_context_failed` and that app is skipped, the same way a memory recall failure is handled.
@@ -266,6 +274,8 @@ Titles are given in the style of the other specs; the plans give them in full.
 - a fund miss lists every fund, including those in other currencies.
 - `repay` takes a loan id, and the people list keeps "Lan" and "Làn" apart.
 - `goal_create` answers `exists` for an accent twin.
+- a fund in another currency answers `bad_fund`, and nothing is logged.
+- a shopping check with one stale id still ticks the others and lists candidates.
 
 **Habits**
 - `check_in` requires an id and never creates.
@@ -281,7 +291,7 @@ Titles are given in the style of the other specs; the plans give them in full.
 - an update or delete miss answers `not_found` with candidates.
 
 **Chat trace (both clients, parity)**
-- a failed step disappears once the same tool succeeds later in the turn.
+- a miss the same tool corrects is one row, and an uncorrected one turns red when the turn ends.
 
 **Conformance**
 - every tool has a label, and descriptions stay ASCII.
