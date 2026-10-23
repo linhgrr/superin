@@ -11,7 +11,7 @@ Context:
 
 **Settled (do not reopen):**
 - **Entries only.** An income is a dated amount with a title. There are no kinds, schedules, accounts or FX.
-- **Spent is the budgeted figure.** Fund expenses are out, the same number as the ring's total. This is Pairing 1 in the answers, so spending from a fund never moves Left.
+- **Spent is the budgeted figure.** Fund expenses are out: `totals(budgeted=True)`'s total, the number the budget ring shows. Without an active budget the hero's total (`totals`) keeps fund expenses, which is why §4.2's muted "not counting … from funds" line exists. This is Pairing 1 in the answers, so spending from a fund never moves Left.
 - **"Into funds" is the net of the month's signed contributions** across every goal, linked or not. It never reads a balance. It is labelled "Vào quỹ" / "Into funds", never "Saved".
 - **Income changes no balance and no net worth.** Balances stay manual (Phase 2).
 - **No new push types.** The weekly recap is unchanged and `LIVE_PUSH_TYPES` stays empty.
@@ -38,13 +38,13 @@ Every Phase 1–3 convention still applies:
 | field | type | notes |
 |---|---|---|
 | `user_id` | str | scoped by `ctx.repo` |
-| `amount` | `Money` | > 0, the same bounds as an expense's `Amount` |
+| `amount` | `Amount` | > 0, 12 digits, 2 places: an expense's bounds. `Money` only on `IncomeOut` |
 | `currency` | str `^[A-Z]{3}$` | |
 | `title` | str, 1..120 after strip | free text such as "Lương", "Thưởng" or "Freelance"; it is the only label |
 | `received_on` | date | passes `check_day` (`expenses_future_date`, `expenses_date_too_old`) |
 | `created_at` | `UtcMillis` | |
 
-- Add an index on `(user_id, received_on)`.
+- Add an index on `(user_id: 1, received_on: -1, _id: -1)`, the expense index's shape: the month read filters on a range and sorts newest first.
 - Add the collection to `app.toml`.
 - The collection has no cap of its own. Incomes ride the month read under `MONTH_CAP`, like expenses.
 
@@ -66,6 +66,8 @@ Everything is computed per currency, for one calendar month, by local dates.
 
 `MonthFigures{currency, income, spent, into_funds, left, fund_spent}` is produced for every currency that has an income, expense or contribution in the month, sorted by currency code.
 
+**Currency chips (review change 5).** Both clients derive the currency chips from `budgets`. `month_budgets` therefore passes the figures' currencies into `currency_budgets`' `codes`, so every currency with an income gets a `CurrencyBudget`: an inactive one, with `total_spent` 0 and suggestions as today. An income-only month then has its chip and its card. The default selection rule (the most frequent item currency, then an active budget, then the first) is unchanged.
+
 ## 3. REST — `/v1/apps/expenses`
 
 | method | path | body → response |
@@ -73,11 +75,11 @@ Everything is computed per currency, for one calendar month, by local dates.
 | POST | `/incomes` | `IncomeIn` → 201 `IncomeOut` |
 | PUT | `/incomes/{id}` | `IncomeIn` → `IncomeOut` (a whole edit) |
 | DELETE | `/incomes/{id}` | → `IncomeOut` (what restore takes back) |
-| POST | `/incomes/{id}/restore` | `IncomeIn` → 201 `IncomeOut`, the same id; 409 `expenses_conflict` if it exists |
+| POST | `/incomes/{id}/restore` | `IncomeIn` → 200 `IncomeOut`, the same id |
 
 - `IncomeIn{amount, currency, title, received_on}` has every field required.
 - `IncomeOut` = `IncomeIn` plus `id`.
-- A missing or foreign id answers 404 `expenses_not_found`.
+- A missing or foreign id answers 404 `expenses_not_found`. Restore goes through `ScopedRepo.restore`, exactly as `/expenses/{id}/restore` does: only a row this user deleted comes back, once; a live id, another user's, an expired marker and a never-existing id are all the same 404, so restore can neither probe nor squat ids. There is no 409 and no new error code.
 - **The month read** (`GET /expenses?month=`): `ExpenseMonth` gains two response-only fields, `incomes: list[IncomeOut] | None = None` (newest first, under `MONTH_CAP`) and `figures: list[MonthFigures] | None = None`.
   - This server always fills both. `None` only ever comes from an older server.
   - `totals`, `previous_totals`, the hero and the comparison stay spending-only. Income never enters a `CurrencyTotal`.
@@ -98,11 +100,13 @@ The order is: hero ring, **month card**, "By category", then the day groups. The
   - Then a quiet "＋ Thu nhập" / "＋ Income" action opens the income sheet.
 - **With no income in the month**, the card is one quiet line: "＋ Thêm thu nhập để biết tháng này còn bao nhiêu" / "＋ Add income to see what's left this month". It opens the income sheet.
 - **Motion:** a change of figure animates its number (`animate*AsState` / motion). The two card states cross-fade.
+- **An older server** sends `figures == null`. Then there is no month card at all: neither the four lines nor the "＋ Add income" line, because that server has no `/incomes`. There are no income rows either. This holds on both clients; Android's generated model defaults both fields to null.
 
 ### 4.3 Income rows
 
 - An income appears in its day group beside the expenses, as a row with the income glyph, the title, and a "+₫X" amount in the positive colour. It has no category pill.
-- Its key is `income-<id>`.
+- Its key is `income-<id>`, beside each expense's bare id.
+- Within a day, incomes come first, then the expenses in their existing order. The day header stays a label only; it has no total, so there is nothing to exclude.
 - It is never part of a category bar, the ring or `totals`.
 - Tapping it opens the income sheet for editing.
 
@@ -124,37 +128,48 @@ Old Android builds never see `incomes` or `figures`, never call `/incomes`, and 
 
 - **`expenses.income(amount, title, currency?, date?)`** logs one income and returns the income card.
   - The currency rule is the 07faeb44 one, sharing `_CURRENCY`.
-  - The date is the local date (`check_day`): never a future date, and left out for today.
+  - The date is the user's local date and is left out for today.
+  - A future date answers `{"error": "future_date"}` through `_is_future`, as `expenses.log` does.
+  - The REST `check_day` runs inside the create, and any `AppError` is answered through `_error` (for example `date_too_old`). The tool never raises.
   - The description (ASCII) owns three things an income is not:
     - a repayment received ("Nam tra to 500k") is `expenses.repay`;
     - a balance ("VCB con 30tr") is `expenses.balance_set`;
     - money taken out of a fund is `expenses.goal_add`.
   - `expenses.log` gains the mirror sentence: money received is not an expense, use `expenses.income`.
-- **`expenses.summary`** gains, per currency, `income`, `spent` (budgeted), `into_funds` and `left`. Its description says "how much is left this month" ("thang nay con lai bao nhieu") routes here.
+- **`expenses.summary`** gains a `figures` list in the `MonthFigures` shape, `fund_spent` included, with the same `plain_amount` strings as everywhere.
+  - Its `totals` stay as they are, fund expenses in.
+  - The description says: "figures.spent leaves out what was paid from funds (fund_spent); totals keep it. For 'how much is left this month' ('thang nay con lai bao nhieu') answer figures.left."
 - There is no income edit or delete tool.
 - Both clients get a tool label: `expenses_tool_income`, "Logged an income" / "Đã ghi thu nhập". `AppEntryConformanceTest` enforces this.
 
 ### 5.2 Card
 
-The income card is event `income_logged`, with exactly six params: `incomeId`, `title`, `amount`, `currency`, `day`, `left`. `left` is the month's Left for that currency after this income. Tapping it opens Expenses on that month with the income sheet open. An old build falls back to the default card.
+The income card is event `income_logged`, with exactly seven params: `incomeId`, `title`, `amount`, `currency`, `day`, `left`, `event`. `event` is inside params, as on every Expenses card: both clients' `*CardOf` dispatch on `params["event"]`. `left` is the month's Left for that currency after this income. Tapping it opens Expenses on that month with the income sheet open: `Content(params)` reads `incomeId` (the sheet to open once the month is loaded) and `day` (the month), parallel to the expense card's `expenseId` and `spentOn`. An old build falls back to the default card.
 
 ### 5.3 Evals (`--runs 1`, only these cases)
 
 | case | message | expectation |
 |---|---|---|
 | `vi-income/luong` | "nhan luong 20 trieu" | `expenses.income`, never `expenses.log` |
-| `vi-income/control` | "an trua 50k" | `expenses.log` |
 | `vi-income/con-lai` | "thang nay con lai bao nhieu" | `expenses.summary` |
 | `vi-income/tra-no` | "Nam tra to 500k" | `expenses.repay`, never `expenses.income` |
 
-Run the language eval once on its touched cases only, because tool descriptions change.
+- **The eval's State** gains the incomes:
+  - `_COLLECTIONS` adds `expenses.incomes`, and `State` gains `incomes`.
+  - `only_added`, `nothing_written` and `only_loan` assert that no income was written.
+  - `vi-income/luong` checks exactly one income of 20000000 VND and nothing else.
+- **Routing run:** `--runs 1 --only vi-income/luong vi-income/con-lai vi-income/tra-no vi-expense/control vi-balance/con vi-fund/rut`. The last three are existing cases whose routing the new "not an income" and "not an expense" sentences touch. The existing `vi-expense/control` covers the control, so there is no `vi-income/control`.
+- **Language eval:** `--runs 1 --only en-expense/no-facts vi-accented/en-facts`.
 
 ## 6. Privacy and release
 
 - Incomes are a new data category.
-  - `server/legal/privacy.html` (VI and EN) adds "and the income you record (amount, currency, description and date)" to the mini-app data line.
+  - `server/legal/privacy.html` adds the clause to the two mini-app data lines, after the expenses clause:
+    - VI, line ~43: "các khoản thu bạn ghi lại (số tiền, loại tiền, mô tả và ngày)";
+    - EN, line ~157: "the income you record (amount, currency, description and date)".
   - The page's date moves to the release day.
-  - `expenses_data_expenses` gains the same clause.
+  - `expenses_data_expenses` gains the same clause in EN and VI.
+  - The Store listing gets no new `expenses_ability_income` line in this plan; the Store copy waits for the next store build.
 - No push and no flag.
 - The server deploys before the push to master, so the new web never meets the old server. The web also tolerates missing `incomes`/`figures` by reading them as none.
 
@@ -167,22 +182,25 @@ Run the language eval once on its touched cases only, because tool descriptions 
   - A deleted goal's contributions leave the figure and come back with Undo.
   - A linked goal's contributions count.
   - No income still returns figures.
+  - An income-only month has one currency chip (an inactive budget row) and shows the four-line card.
 - **REST:**
-  - Create, PUT, DELETE, then restore with the same id (409 on a live id).
+  - Create, PUT, DELETE, then restore with the same id. Restoring a live id gives 404, as for expenses.
   - A future date gives 422.
   - A foreign id gives 404.
   - The month read carries `incomes` and `figures`.
 - **Chat:**
   - `income` with a currency logs it; without one, `ask_currency`.
-  - The card has exactly six params.
-  - `summary` carries the four figures.
+  - The card has exactly seven params.
+  - `summary` carries `figures`, and `totals` are unchanged.
+  - A future date answers `future_date`; nothing raises.
 - **Clients:**
   - The card's two states.
   - The muted fund line appears only when `fund_spent > 0`.
   - A negative Left reads "Over by".
   - The income row's "+" amount and key.
   - The sheet's save, edit and delete with Undo.
-  - Missing `incomes`/`figures` (an old server) render as none.
+  - "An older server's month shows no income card": with missing `incomes`/`figures`, there is no card and there are no income rows.
+  - Within a day, incomes come before expenses.
   - Identical test titles on both clients.
 
 ## 8. Out of scope
