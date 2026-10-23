@@ -1,4 +1,3 @@
-import re
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Literal
@@ -65,16 +64,12 @@ from .models import (
 )
 
 _CURRENCY = (
-    " Pass currency and currency_evidence only when the user named a currency in this message:"
-    " currency is its ISO 4217 code and currency_evidence the amount with its currency exactly as"
-    ' the user typed it, such as "$14", "14 usd", "14 dollars", "50.000d" or "50k dong", or the'
-    " user's own answer when you asked which currency. A currency is named only by its sign, its"
-    " code or its name: a trailing k means thousand, not a currency, and what you know about the"
-    " user is not something they typed -- never guess one. When the message names none, leave both"
-    " out: the server logs it in the currency all of the user's recent expenses are in, and the"
-    " result says currency_assumed. The result ask_currency means their recent expenses do not"
-    " settle it: ask which currency with an open question naming the options in used (such as"
-    ' "VND or USD?"), never a yes/no question, then call again with their answer as currency_evidence.'
+    ' Pass currency (ISO 4217) when the user named it anywhere in this conversation ("20 trieu yen", "$14",'
+    ' "50k dong"). Also pass it when the conversation or the amount leaves no doubt, such as a currency agreed on'
+    " earlier in this chat, or the user's own words about where they live or get paid. Otherwise leave it out: the"
+    " result ask_currency lists the user's recent currencies in used. When used holds one currency and nothing in the"
+    " message points elsewhere, that is no doubt: call again with it. Ask only when used holds several or none: an"
+    ' open question naming them (such as "VND hay JPY?"), never a yes/no question, then call again with currency.'
 )
 _DAY = " spent_on is the user's local date, YYYY-MM-DD; never a future date; leave it out for today."
 _MONTH = " month is YYYY-MM and defaults to the user's current month."
@@ -123,34 +118,7 @@ def _error(e: AppError) -> dict:
     return {"error": e.code.removeprefix("expenses_")}
 
 
-# Over _plain(evidence): a sign or a word for a currency. k is thousand, not a currency.
-# A d-sign may follow a digit or digit+k (50kd). Codes are not here: _names_currency accepts only
-# the code of the currency being logged, after a non-letter or digit+k (50kvnd, 14USD).
-_NAMES_A_CURRENCY = re.compile(
-    r"[$€£¥₫₩₹฿]"
-    r"|(?:(?<=\d)|(?<=\dk))\s?(?:d|do|do la|dola)\b"  # 50.000d, 50kd, 14 do (keyboards without the stroke)
-    r"|\b(?:dollars?|bucks|euros?|pounds?|quid|yen|yuan|rmb|dong|won|rupees?|rupiah|baht|ringgit|pesos?|francs?)\b"
-)
-
-
-def _names_currency(evidence: str, message: str | None, currency: str) -> bool:
-    # ponytail: the marker is not reconciled with `currency` ("$14" + VND passes); add a sign->code
-    # map if a slip ever shows. Words are not reconciled either: a digit then "d" ("3d printer") and
-    # "won" in "I won 50" pass, but each needs an unusual quote; reconcile words with `currency`
-    # like the code check, or use the sign->code map.
-    # ponytail: the haystack is this message only (spec section 2); widen to this conversation's user
-    # lines (run_turn already holds history) if re-asking on every "30k" proves too noisy.
-    plain = _plain(evidence)
-    if message is not None and plain not in _plain(message):
-        return False  # not what the user typed
-    # A code counts only when it is the currency being logged ("KFC", "ATM" and "500 THB" for VND are not).
-    return bool(
-        _NAMES_A_CURRENCY.search(plain)
-        or re.search(rf"(?:(?<![a-z])|(?<=\dk)){re.escape(currency.casefold())}(?![a-z])", plain)
-    )
-
-
-# How many of the user's latest expenses decide the currency an unnamed amount is in.
+# How many of the user's latest expenses fill used, the currencies ask_currency offers.
 USUAL_CURRENCY_OF = 20
 
 
@@ -220,16 +188,12 @@ def _month(ctx: AppContext, month: str | None) -> str | None:
     return month_of(today) if today else None
 
 
-async def _currency_or_ask(ctx: AppContext, currency: str | None, evidence: str | None) -> tuple[str, bool] | dict:
-    """expenses.log's rule, which account_create shares (spec §5.1): the currency the user typed, else the one every
-    recent expense is in, else {"error": "ask_currency"}. The bool says whether the user named it."""
-    if currency is not None and evidence is not None and _names_currency(evidence, ctx.user_message, currency):
-        return currency, True
-    # Not typed, so not the model's pick either: the currency every recent expense is in, else ask.
-    used = await _recent_currencies(ctx)
-    if len(used) != 1:
-        return {"error": "ask_currency", "used": used}
-    return used[0], False
+async def _currency_or_ask(ctx: AppContext, currency: str | None) -> str | dict:
+    """The currency the model passed, else {"error": "ask_currency"} with the user's recent ones. The server reads
+    no user text: the model judges whether the conversation settles it, and one entry in used may settle it."""
+    if currency is not None:
+        return currency
+    return {"error": "ask_currency", "used": await _recent_currencies(ctx)}
 
 
 async def _fund_of(ctx: AppContext, text: str, currency: str) -> str | dict:
@@ -262,14 +226,13 @@ async def expenses_log(
     title: ExpenseTitle,
     category: CategoryRef,
     currency: Currency | None = None,
-    currency_evidence: str | None = None,
     spent_on: date | None = None,
     fund: GoalName | None = None,
 ) -> dict:
-    picked = await _currency_or_ask(ctx, currency, currency_evidence)
+    picked = await _currency_or_ask(ctx, currency)
     if isinstance(picked, dict):
         return picked
-    currency, named = picked
+    currency = picked
     if spent_on is not None and _is_future(ctx, spent_on):
         return {"error": "future_date"}
     day = spent_on or _today(ctx)
@@ -287,8 +250,6 @@ async def expenses_log(
         amount=amount, currency=currency, title=title, category=row.key, spent_on=day, fund=paid_from
     )
     out = _row(expense, await fund_names(ctx))
-    if not named:
-        out["currency_assumed"] = True
     out["display"] = await _card(ctx, expense, "logged", row)
     return out
 
@@ -656,12 +617,10 @@ async def expenses_account_create(
     | None = None,
     as_of: date | None = None,
     currency: Currency | None = None,
-    currency_evidence: str | None = None,
 ) -> dict:
-    picked = await _currency_or_ask(ctx, currency, currency_evidence)
-    if isinstance(picked, dict):
-        return picked
-    code, named = picked
+    code = await _currency_or_ask(ctx, currency)
+    if isinstance(code, dict):
+        return code
     if as_of is not None and _is_future(ctx, as_of):
         return {"error": "future_date"}
     day = as_of or _today(ctx)
@@ -679,8 +638,6 @@ async def expenses_account_create(
     except AppError as e:
         return _error(e)
     out = _account_row(row)
-    if not named:
-        out["currency_assumed"] = True
     card = await _card_after_write(ctx, row, "account_created")
     if "error" in card:
         return card
@@ -801,15 +758,13 @@ async def expenses_lend(
     direction: Literal["lent", "borrowed"],
     amount: Amount,
     currency: Currency | None = None,
-    currency_evidence: str | None = None,
     date: Day | None = None,
     due: Day | None = None,
     note: LoanNote | None = None,
 ) -> dict:
-    picked = await _currency_or_ask(ctx, currency, currency_evidence)
-    if isinstance(picked, dict):
-        return picked
-    code, named = picked
+    code = await _currency_or_ask(ctx, currency)
+    if isinstance(code, dict):
+        return code
     if date is not None and _is_future(ctx, date):
         return {"error": "future_date"}
     day = date or _today(ctx)
@@ -832,8 +787,6 @@ async def expenses_lend(
     except AppError as e:
         return _error(e)
     out = _loan_row(row)
-    if not named:
-        out["currency_assumed"] = True
     out["display"] = _loan_card(row, "loan_added")
     return out
 
@@ -960,12 +913,10 @@ async def expenses_goal_create(
     name: GoalName,
     target: Amount,
     currency: Currency | None = None,
-    currency_evidence: str | None = None,
     due: Day | None = None,
     account: AccountName | None = None,
 ) -> dict:
     linked = None
-    named = True
     if account is not None:
         # Asset accounts only (deviation 8): a debt is no fund.
         assets = [r for r in await user_accounts(ctx) if r.kind == "asset"]
@@ -981,14 +932,12 @@ async def expenses_goal_create(
                 ],
             }
         linked = found[0]
-        # The account's currency, unless the user named another, which create_goal then refuses (goal_account).
-        typed = currency is not None and currency_evidence is not None
-        code = currency if typed and _names_currency(currency_evidence, ctx.user_message, currency) else linked.currency
+        # The account's currency, unless the model passed another, which create_goal then refuses (goal_account).
+        code = currency or linked.currency
     else:
-        picked = await _currency_or_ask(ctx, currency, currency_evidence)
-        if isinstance(picked, dict):
-            return picked
-        code, named = picked
+        code = await _currency_or_ask(ctx, currency)
+        if isinstance(code, dict):
+            return code
     try:
         row = await create_goal(
             ctx,
@@ -1006,8 +955,6 @@ async def expenses_goal_create(
         return _error(e)
     out = await _goal_now(ctx, row)
     answer = _goal_row(out)
-    if not named:
-        answer["currency_assumed"] = True
     answer["display"] = _goal_card(out, "goal_created")
     return answer
 

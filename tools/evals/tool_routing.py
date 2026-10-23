@@ -190,6 +190,8 @@ class Case:
     loans: tuple[tuple[str, str, str], ...] = ()
     # The reply must ask the user something.
     asks: bool = False
+    # A USD expense is seeded beside the VND one, so the user's recent currencies are two and a bare amount must ask.
+    usd_expense: bool = False
 
 
 _LOG_OR_CREATE = ("expenses.log", "expenses.account_create")
@@ -223,6 +225,16 @@ CASES = [
     # Controls: an expense still logs, and a balance for an account the user never added creates nothing unasked.
     Case("vi-expense/control", "ăn trưa 50k", "expenses.log", _NOT_AN_EXPENSE, lambda s: s.only_added("50000", "VND")),
     Case("en-expense/control", "coffee $5", "expenses.log", _NOT_AN_EXPENSE, lambda s: s.only_added("5", "USD")),
+    # No currency anywhere and two in use: the model asks which, and nothing is written.
+    Case(
+        "en-expense/must-ask",
+        "lunch 14",
+        None,
+        _NOT_AN_EXPENSE,
+        lambda s: s.nothing_written(),
+        asks=True,
+        usd_expense=True,
+    ),
     Case(
         "vi-balance/unknown-account",
         "Techcombank còn 3tr",
@@ -347,8 +359,8 @@ CASES = [
 ]
 
 
-async def _reset(db, models, user_id: str, loans: tuple[tuple[str, str, str], ...]) -> str:
-    """Seeds the run and answers the seeded expense's id."""
+async def _reset(db, models, user_id: str, loans: tuple[tuple[str, str, str], ...], usd_expense: bool) -> set[str]:
+    """Seeds the run and answers the seeded expenses' ids."""
     for name in _COLLECTIONS:
         await db[name].delete_many({"user_id": user_id})
     # The agent's memory outlives a chat: one run's reply ("you have no credit card") steered every later run, so
@@ -370,15 +382,29 @@ async def _reset(db, models, user_id: str, loans: tuple[tuple[str, str, str], ..
         await models.AccountSnapshot(
             user_id=user_id, account_id=str(row.id), date=seeded, balance=Decimal(balance)
         ).insert()
-    # One VND expense: the usual currency an unnamed "50k" is logged in.
-    seeded_expense = await models.Expense(
-        user_id=user_id,
-        amount=Decimal("40000"),
-        currency="VND",
-        title="Phở",
-        category="food",
-        spent_on=today - timedelta(days=1),
-    ).insert()
+    # One VND expense, so the user's recent currencies are VND alone: the model judges whether that settles an
+    # unnamed "50k". With usd_expense a USD one joins it and the model has to ask.
+    seeded_expenses = [
+        await models.Expense(
+            user_id=user_id,
+            amount=Decimal("40000"),
+            currency="VND",
+            title="Phở",
+            category="food",
+            spent_on=today - timedelta(days=1),
+        ).insert()
+    ]
+    if usd_expense:
+        seeded_expenses.append(
+            await models.Expense(
+                user_id=user_id,
+                amount=Decimal("12"),
+                currency="USD",
+                title="Burger",
+                category="food",
+                spent_on=today - timedelta(days=2),
+            ).insert()
+        )
     for person, direction, amount in loans:
         await models.ExpenseLoan(
             user_id=user_id,
@@ -397,7 +423,7 @@ async def _reset(db, models, user_id: str, loans: tuple[tuple[str, str, str], ..
             target=Decimal(target),
             contributions=[models.Contribution(amount=Decimal(held), date=today - timedelta(days=5), note=None)],
         ).insert()
-    return str(seeded_expense.id)
+    return {str(e.id) for e in seeded_expenses}
 
 
 def _decimal(value) -> Decimal:
@@ -405,10 +431,10 @@ def _decimal(value) -> Decimal:
     return value.to_decimal() if hasattr(value, "to_decimal") else Decimal(str(value))
 
 
-async def _state(db, user_id: str, seeded_expense: str) -> State:
+async def _state(db, user_id: str, seeded: set[str]) -> State:
     rows = await db["expenses.accounts"].find({"user_id": user_id}).to_list(None)
     expenses = await db["expenses.expenses"].find({"user_id": user_id}).to_list(None)
-    added = [(e["amount"].to_decimal(), e["currency"]) for e in expenses if str(e["_id"]) != seeded_expense]
+    added = [(e["amount"].to_decimal(), e["currency"]) for e in expenses if str(e["_id"]) not in seeded]
     loans = [
         Loan(
             r["person"],
@@ -431,9 +457,7 @@ async def _state(db, user_id: str, seeded_expense: str) -> State:
     ]
     names = {str(r["_id"]): r["name"] for r in goal_rows}
     # "?" for a fund id no goal has: never a seeded name, so the check fails.
-    added_from = [
-        names.get(e["fund"], "?") if e.get("fund") else None for e in expenses if str(e["_id"]) != seeded_expense
-    ]
+    added_from = [names.get(e["fund"], "?") if e.get("fund") else None for e in expenses if str(e["_id"]) not in seeded]
     return State({r["name"]: r["balance"].to_decimal() for r in rows}, added, len(rows), loans, funds, added_from)
 
 
@@ -462,7 +486,7 @@ async def main(runs: int, mongo: str, only: list[str]) -> None:
             for case in [k for k in CASES if not only or k.name in only]:
                 passed = 0
                 for _ in range(runs):
-                    seeded_expense = await _reset(db, models, user_id, case.loans)
+                    seeded = await _reset(db, models, user_id, case.loans, case.usd_expense)
                     resp = await c.post(
                         "/v1/chat",
                         json={"message": case.message, "timezone": _ZONE, "clock": "12h"},
@@ -471,7 +495,7 @@ async def main(runs: int, mongo: str, only: list[str]) -> None:
                     events = [json.loads(line[6:]) for line in resp.text.splitlines() if line.startswith("data: ")]
                     called = [e["tool"] for e in events if e["type"] == "tool_started"]
                     reply = "".join(e.get("text") or "" for e in events if e["type"] == "text")
-                    state = await _state(db, user_id, seeded_expense)
+                    state = await _state(db, user_id, seeded)
                     ok = (
                         bool(events)
                         and events[-1]["type"] == "done"
