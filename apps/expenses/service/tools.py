@@ -846,7 +846,8 @@ _GOAL_CREATE = (
     " the account's currency. The result unknown_account lists the asset accounts; ambiguous_account lists the"
     " matches with their ids: ask which one, then call again with its id. goal_exists means the user already has a"
     " fund with that name: offer to change it with expenses.goal_update instead of creating another. A second fund"
-    " with the same name is made on the Funds screen."
+    " with the same name is made on the Funds screen. The result's pace is how much to save a month; quote it as"
+    " given, in the fund's currency, and never convert it to other units."
 )
 _GOAL_ADD = (
     "Put money into one of the user's funds or take some out. A positive amount puts money in"
@@ -873,11 +874,13 @@ _GOAL_UPDATE = (
     ' expenses.goals. target is a decimal string such as "15000000", in the fund\'s currency; leave it out to keep'
     " it. due may be any day, past or future; leave it out to keep it, and never pass it with clear_due. The result"
     " unknown_goal lists the user's funds: ask which one they meant. The result ambiguous_goal lists the matches with"
-    " their ids: ask which one, then call again with its id."
+    " their ids: ask which one, then call again with its id. The result goal_account means the fund's linked account"
+    " is gone or changed: tell the user to fix the link on the Funds screen."
 )
 _GOALS = (
     "The user's funds and savings goals: each fund's progress toward its target, its due date, how much to save each"
-    " month to make it in time (pace), how many months it is overdue, whether it is reached, and the account it"
+    " month to make it in time (pace; quote it as given, in the fund's currency, and never convert it to other"
+    " units), how many months it is overdue, whether it is reached, and the account it"
     ' follows. Use it for "tiet kiem duoc bao nhieu roi", "quy Tet duoc bao nhieu roi", "how much have I saved".'
     " Renaming or deleting a fund happens on the Funds screen; no tool does it."
 )

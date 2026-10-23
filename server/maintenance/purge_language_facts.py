@@ -79,10 +79,11 @@ async def purge(
         if not memory.facts:
             continue
         try:
-            kept, gone = split_facts(memory.facts, await classify(model, memory.facts))
+            _, gone = split_facts(memory.facts, await classify(model, memory.facts))
             if gone and apply:
+                # $pull, not a $set of the kept list: a fact a live merge wrote since the read survives.
                 await UserMemory.find_one(UserMemory.id == memory.id).update(
-                    {"$set": {"facts": kept, "updated_at": utc_now()}}
+                    {"$pull": {"facts": {"$in": gone}}, "$set": {"updated_at": utc_now()}}
                 )
         except Exception as exc:
             skipped[memory.user_id] = f"{type(exc).__name__}: {exc}"

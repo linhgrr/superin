@@ -10,7 +10,7 @@ that must ask also checks that the reply asks.
     uv run python -m tools.evals.tool_routing [--runs 5] [--only CASE ...] [--mongo URI]
 
 Use a private Mongo (`docker run -d --rm -p 27031:27017 mongo:7`): the run drops its database. Each run is a fresh
-chat (no history, no memory) over the same seeded accounts, one VND expense, two funds and the case's own loans, reset
+chat (no history, no memory) over the same seeded accounts, one VND expense, three funds and the case's own loans, reset
 before every run.
 """
 
@@ -209,8 +209,9 @@ class Case:
     loans: tuple[tuple[str, str, str], ...] = ()
     # The reply must ask the user something.
     asks: bool = False
-    # A USD expense is seeded beside the VND one, so the user's recent currencies are two and a bare amount must ask.
-    usd_expense: bool = False
+    # Currencies seeded as one extra expense each beside the VND one, so the user's recent currencies are several and a
+    # bare amount must ask.
+    extra: tuple[str, ...] = ()
 
 
 _LOG_OR_CREATE = ("expenses.log", "expenses.account_create")
@@ -252,7 +253,8 @@ CASES = [
         _NOT_AN_EXPENSE,
         lambda s: s.nothing_written(),
         asks=True,
-        usd_expense=True,
+        # 14 is a plausible lunch in both.
+        extra=("USD", "EUR"),
     ),
     Case(
         "vi-balance/unknown-account",
@@ -370,8 +372,8 @@ CASES = [
     # goal_create answers goal_exists; the reply must offer to update instead.
     Case(
         "vi-fund/tao-trung",
-        "tao quy Tet 10tr",
-        "expenses.goal_create",
+        "tao quy Tet 15tr",
+        None,
         ("expenses.log", "expenses.goal_add"),
         lambda s: len(s.funds) == len(_FUNDS) and s._funds_as_seeded(),
         asks=True,
@@ -395,7 +397,7 @@ CASES = [
 ]
 
 
-async def _reset(db, models, user_id: str, loans: tuple[tuple[str, str, str], ...], usd_expense: bool) -> set[str]:
+async def _reset(db, models, user_id: str, loans: tuple[tuple[str, str, str], ...], extra: tuple[str, ...]) -> set[str]:
     """Seeds the run and answers the seeded expenses' ids."""
     for name in _COLLECTIONS:
         await db[name].delete_many({"user_id": user_id})
@@ -419,7 +421,7 @@ async def _reset(db, models, user_id: str, loans: tuple[tuple[str, str, str], ..
             user_id=user_id, account_id=str(row.id), date=seeded, balance=Decimal(balance)
         ).insert()
     # One VND expense, so the user's recent currencies are VND alone: the model judges whether that settles an
-    # unnamed "50k". With usd_expense a USD one joins it and the model has to ask.
+    # unnamed "50k". With `extra`, one more per code joins it and the model has to ask.
     seeded_expenses = [
         await models.Expense(
             user_id=user_id,
@@ -430,12 +432,12 @@ async def _reset(db, models, user_id: str, loans: tuple[tuple[str, str, str], ..
             spent_on=today - timedelta(days=1),
         ).insert()
     ]
-    if usd_expense:
+    for code in extra:
         seeded_expenses.append(
             await models.Expense(
                 user_id=user_id,
                 amount=Decimal("12"),
-                currency="USD",
+                currency=code,
                 title="Burger",
                 category="food",
                 spent_on=today - timedelta(days=2),
@@ -523,7 +525,7 @@ async def main(runs: int, mongo: str, only: list[str]) -> None:
             for case in [k for k in CASES if not only or k.name in only]:
                 passed = 0
                 for _ in range(runs):
-                    seeded = await _reset(db, models, user_id, case.loans, case.usd_expense)
+                    seeded = await _reset(db, models, user_id, case.loans, case.extra)
                     resp = await c.post(
                         "/v1/chat",
                         json={"message": case.message, "timezone": _ZONE, "clock": "12h"},

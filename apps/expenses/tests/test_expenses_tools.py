@@ -195,7 +195,7 @@ async def test_only_recent_expenses_fill_used(expenses_client, expenses_user):
     assert await _log(expenses_user) == {"error": "ask_currency", "used": ["VND"]}
 
 
-async def test_twenty_one_tools_registered(expenses_client):
+async def test_every_expenses_tool_is_registered(expenses_client):
     names = {t["name"] for t in (await expenses_client.get("/v1/debug/tools")).json()}
     assert {
         "expenses.log",
@@ -1085,7 +1085,7 @@ async def test_goal_create_takes_the_models_currency_or_asks_and_stops_at_the_ca
     await t.expenses_log(c, Decimal("40000"), "Phở", "food", "VND", date(2026, 10, 20))
     assert await t.expenses_goal_create(c, "Laptop", Decimal("20000000")) == {"error": "ask_currency", "used": ["VND"]}
     out = await t.expenses_goal_create(c, "Laptop", Decimal("20000000"), currency="JPY")
-    assert out["currency"] == "JPY" and "currency_assumed" not in out
+    assert out["currency"] == "JPY"
     monkeypatch.setattr(sys.modules["superin_apps.expenses.service.goals"], "GOAL_CAP", 1)
     assert await t.expenses_goal_create(c, "Xe", Decimal("1"), "VND") == {"error": "goal_limit"}
 
@@ -1099,12 +1099,7 @@ async def test_goal_create_links_an_asset_account_by_name_and_takes_its_currency
     await t.expenses_account_create(c, "VCB Tiết kiệm", "asset", Decimal("3000000"), "savings", None, "VND")
     await t.expenses_account_create(c, "Visa", "debt", Decimal("100"), "credit_card", None, "USD")
     out = await t.expenses_goal_create(c, "Nhà", Decimal("5000000"), account="vcb tiet kiem")
-    assert (out["currency"], out["account"], out["progress"], "currency_assumed" in out) == (
-        "VND",
-        "VCB Tiết kiệm",
-        "3000000",
-        False,
-    )
+    assert (out["currency"], out["account"], out["progress"]) == ("VND", "VCB Tiết kiệm", "3000000")
     assert out["display"]["params"]["progress"] == "3000000"
     # Debts are no link: only asset accounts are matched or listed.
     assert await t.expenses_goal_create(c, "Xe", Decimal("1"), account="Visa") == {
@@ -1176,6 +1171,23 @@ async def test_goal_create_refuses_a_second_fund_with_the_same_name_and_creates_
     out = await t.expenses_goal_create(c, "tet", Decimal("1"), currency="VND")
     assert out["error"] == "goal_exists" and out["goal"]["id"] == tet["id"] and out["goal"]["target"] == "10000000"
     assert len((await t.expenses_goals(c))["goals"]) == 1
+    # goal_exists comes before ask_currency, and ignores the currency the model passes.
+    assert (await t.expenses_goal_create(c, "tet", Decimal("1")))["error"] == "goal_exists"
+    other = await t.expenses_goal_create(c, "tet", Decimal("1"), currency="USD")
+    assert other["error"] == "goal_exists" and other["goal"]["currency"] == "VND"
+    assert len((await t.expenses_goals(c))["goals"]) == 1
+
+
+async def test_goal_update_keeps_the_funds_emoji(expenses_client, expenses_user, monkeypatch):
+    t = tools()
+    fixed_today(monkeypatch)
+    c = ctx(expenses_user)
+    fund = await _fund(c, "Tết")
+    goals = sys.modules["superin_apps.expenses.service.goals"]
+    # No tool sets an emoji: the Funds screen does.
+    await (await goals.find_goal(c, fund["id"])).set({"emoji": "🧧"})
+    await t.expenses_goal_update(c, "Tết", due=date(2027, 2, 6))
+    assert (await goals.find_goal(c, fund["id"])).emoji == "🧧"
 
 
 async def test_goal_update_sets_the_due_date_and_answers_the_pace_on_the_goal_card(
@@ -1318,6 +1330,11 @@ async def test_the_fund_tools_own_the_saving_sentences(expenses_client):
     upd = t.expenses_goal_update.__tool__.description
     assert '"dat han quy Mua nha 23/10/2030"' in upd and "never renames or deletes a fund" in upd and upd.isascii()
     assert "goal_exists means the user already has a fund" in create
+    # Every tool that returns a pace says how to quote it.
+    unconverted = "quote it as given, in the fund's currency, and never convert it to other units"
+    for text in (create, upd, t.expenses_goals.__tool__.description):
+        assert unconverted in text
+    assert "goal_account means the fund's linked account is gone or changed" in upd
     for text in (add, t.expenses_goals.__tool__.description):
         assert "Renaming or deleting a fund happens on the Funds screen; no tool does it." in text
     for text in (add, upd, t.expenses_log.__tool__.description):

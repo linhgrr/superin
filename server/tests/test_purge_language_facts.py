@@ -1,10 +1,12 @@
 import json
 
 import pytest
+from pydantic_ai.exceptions import UnexpectedModelBehavior
 from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart, UserPromptPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from server.agent.memory import MergedFact
+from server.maintenance import purge_language_facts as purge_module
 from server.maintenance.purge_language_facts import classify, purge, split_facts
 from server.models import UserMemory
 
@@ -68,7 +70,7 @@ def test_split_facts_pairs_by_position():
 async def test_a_bad_echo_retries_then_fails_loudly(echo):
     model, calls = _counting(lambda messages, info: _answer(info, [{"text": t, "about_language": f} for t, f in echo]))
 
-    with pytest.raises(Exception, match=r"."):
+    with pytest.raises(UnexpectedModelBehavior):
         await classify(model, ["a", "b"])
 
     assert len(calls) == 2
@@ -136,6 +138,25 @@ async def test_dry_run_reports_but_writes_nothing(core_db):
     stored = await UserMemory.find_one(UserMemory.user_id == "u1")
     assert stored is not None
     assert stored.facts == ["User likes cats", "User speaks Japanese"]
+
+
+async def test_a_fact_a_live_merge_writes_during_the_run_survives_apply(core_db, monkeypatch):
+    await UserMemory(user_id="u1", facts=["User likes cats", "User speaks Japanese"]).insert()
+    real_classify = purge_module.classify
+
+    async def classify_then_merge(model, facts):
+        verdict = await real_classify(model, facts)
+        # A live merge lands between the verdict and the write.
+        await UserMemory.find_one(UserMemory.user_id == "u1").update({"$push": {"facts": "User likes tea"}})
+        return verdict
+
+    monkeypatch.setattr(purge_module, "classify", classify_then_merge)
+
+    await purge(_flagging_model("speaks"), apply=True, echo=lambda _line: None)
+
+    stored = await UserMemory.find_one(UserMemory.user_id == "u1")
+    assert stored is not None
+    assert stored.facts == ["User likes cats", "User likes tea"]
 
 
 async def test_apply_drops_only_the_flagged_facts_by_position(core_db):

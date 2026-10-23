@@ -175,8 +175,7 @@ class AppContext:
     timezone: str | None = None
     # The chat message this tool call answers; set by run_turn for chat turns only, None on REST,
     # triggers and the notification composer. For checking that an argument quotes the user
-    # (Expenses' currency_evidence, Journal's verbatim text), never for parsing the message in the
-    # model's place.
+    # (Journal's verbatim text), never for parsing the message in the model's place.
     user_message: str | None = None
 
     def repo(self, model: type[TDoc]) -> ScopedRepo[TDoc]:

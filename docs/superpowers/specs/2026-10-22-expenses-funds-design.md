@@ -216,21 +216,23 @@ The following animate:
 
 ### 5.1 Tools
 Tool descriptions are ASCII, as before.
-- **`expenses.goal_create(name, target, currency?, currency_evidence?, due?, account?)`**
+- **`expenses.goal_create(name, target, currency?, due?, account?)`**
   - Use it only when the user asked for a fund, or agreed to one you proposed.
   - The currency follows `expenses.log`'s rule.
+  - A name that already exists returns `goal_exists` with that fund, before any currency check; the model offers `goal_update` instead.
   - `account` is matched like `balance_set`'s, among asset accounts only.
   - **(plan 1)** No match returns `unknown_account` and several return `ambiguous_account`. With an account and no `currency`, the fund takes the account's currency.
 - **`expenses.goal_add(goal, amount, date?, note?)`**
   - A positive amount puts money in and a negative one takes it out.
-  - `goal` is matched like an account name, or given as an id. **(plan 1)** Matching ignores case, accents and spacing, and a leading "quỹ" or a trailing "fund" does not count: "quỹ Tết" finds "Tết", "emergency fund" finds "Emergency".
+  - `goal` is matched like an account name, or given as an id. **(plan 1)** Matching is exact after `plain()` (case, accents and spacing ignored), and the model passes the name without "quỹ" or "fund": "quỹ Tết" finds nothing, "Tết" and "tet" find "Tết".
   - Errors:
     - `unknown_goal` with the user's goals;
     - `ambiguous_goal` with candidates;
     - `linked_goal`, naming `expenses.balance_set` (Q18);
     - `goal_overdrawn`.
+- **`expenses.goal_update(goal, target?, due?, clear_due)`** changes a fund's target or due date; it has no rename or delete. `goal` is matched like `goal_add`'s. Errors: `unknown_goal`, `ambiguous_goal`, `nothing_to_update`, `due_conflict` (`due` with `clear_due`), `goal_account` (the link is gone or changed).
 - **`expenses.goals()`** is read-only. It returns each goal's name, currency, progress, target, due, pace and reached.
-- **(plan 1) Compact answers:** all three tools answer a goal as `id, name, currency, progress, target, due, pace, overdue_months, reached, account`, never the contributions list, which can run to 500.
+- **(plan 1) Compact answers:** all four tools answer a goal as `id, name, currency, progress, target, due, pace, overdue_months, reached, account`, never the contributions list, which can run to 500.
 - **Plan 2:** `expenses.log` gains `fund?`, matched like `goal`.
   - It covers "mua đồ Tết 1tr5 từ quỹ Tết" ("bought ₫1.5M of Tết things from the Tết fund").
   - An unknown fund returns `unknown_fund` and the expense is not logged. The model asks first.
@@ -239,7 +241,7 @@ Tool descriptions are ASCII, as before.
 - **(plan 2) The expense card** is unchanged in its 10 params and both clients' parse. A fund expense's card sends `monthLimit: ""`, so it has no limit line, and its `monthTotal` is the category's whole month. Any other expense reads the budget's figure (fund expenses left out) only against an active limit; with no active budget it reads the category's whole month, as the list shows it, with no limit line.
 
 ### 5.2 Card
-The **goal card** has the events `goal_created` and `goal_added`, and exactly 8 params:
+The **goal card** has the events `goal_created` and `goal_added` (money moved, or a target or due edit), and exactly 8 params:
 `goalId, name, emoji, progress, target, currency, due, event`.
 - `emoji` and `due` are `""` when absent, as the loan card's `due` is, so all 8 keys are always present.
 - It shows the name, "X / Y", and a bar.

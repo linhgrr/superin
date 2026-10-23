@@ -101,6 +101,9 @@ CLASSIFY = {
     "en-expense/en-facts": "User communicates in Vietnamese.",
     "en-reminder/en-facts": "User communicates in Vietnamese.",
     "en-expense/vi-facts": "Người dùng dùng tiếng Việt",
+    # They seed _FACTS_EN too, which the recall no longer hides.
+    "vi-unaccented/en-facts": "User communicates in Vietnamese.",
+    "vi-accented/en-facts": "User communicates in Vietnamese.",
 }
 _LANGUAGE_FACT = re.compile(r"vietnam|tiếng|language|english|ngôn ngữ", re.I)
 
@@ -117,6 +120,11 @@ def _language(text: str) -> str:
     if not _VI.search(text):
         return "en"
     return "mixed" if _EN_WORDS.search(text) else "vi"
+
+
+def _norm(text: str) -> str:
+    """Whitespace and a closing full stop are not a different fact."""
+    return " ".join(text.split()).rstrip(".")
 
 
 async def _seed(user_id: str, facts: list[str]) -> None:
@@ -155,9 +163,14 @@ async def main(runs: int, mongo: str, only: list[str]) -> None:
             for name, facts, message, expected in [c for c in CASES if not only or c[0] in only]:
                 if name in CLASSIFY:
                     # The same keep/drop a purged prod account gets, so the chat sees what it recalls.
-                    facts, flagged = split_facts(facts, await classify(app.state.model, facts))
-                    verdict_ok = flagged == [CLASSIFY[name]]
-                    print(f"{'PASS' if verdict_ok else 'FAIL'} classify {name}: flagged {flagged}")
+                    try:
+                        facts, flagged = split_facts(facts, await classify(app.state.model, facts))
+                    except Exception as exc:
+                        # One retry exhaustion must not crash a paid run: seed the facts as they are.
+                        print(f"FAIL classify {name}: {type(exc).__name__}: {exc}")
+                    else:
+                        verdict_ok = flagged == [CLASSIFY[name]]
+                        print(f"{'PASS' if verdict_ok else 'FAIL'} classify {name}: flagged {flagged}")
                 await _seed(user_id, facts)
                 passed = 0
                 for _ in range(runs):
@@ -186,8 +199,8 @@ async def main(runs: int, mongo: str, only: list[str]) -> None:
                         )
                     ).output
                     unflagged = [f.text for f in merged if not f.about_language]
-                    flagged = {f.text for f in merged if f.about_language}
-                    ok = not any(_LANGUAGE_FACT.search(t) for t in unflagged) and flagged == seeded
+                    flagged = {_norm(f.text) for f in merged if f.about_language}
+                    ok = not any(_LANGUAGE_FACT.search(t) for t in unflagged) and flagged == {_norm(t) for t in seeded}
                     passed += ok
                     vi = sum(_language(t) != "en" for t in unflagged)
                     print(

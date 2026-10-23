@@ -351,11 +351,11 @@ These all animate:
 
   It also returns a `display` net-worth card for the `currency` argument, else the currency
   `GET /assets` would default to.
-- **`expenses.account_create(name, kind, type?, balance, as_of?, currency?, currency_evidence?)`**:
+- **`expenses.account_create(name, kind, type?, balance, as_of?, currency?)`**:
   - The description says: "only when the user asked for a new account or agreed to one you
     proposed".
-  - The currency follows `expenses.log`'s rule: the named currency with evidence, else the
-    usual currency, else `ask_currency`.
+  - The currency follows `expenses.log`'s rule: the currency the model passes, else
+    `ask_currency` with the currencies in use.
   - A missing `type` becomes `other` (`bank` for a "…bank" name is the model's job, not the
     server's).
 - **`expenses.balance_set(account, balance, as_of?)`**:
@@ -382,7 +382,7 @@ These all animate:
     ASCII, and accented tool text would leak into the language eval. So the balance phrases
     are written unaccented: "VCB con 12tr", "so du Momo 750k".
 - **Plan 2 tools:**
-  - **`expenses.lend(person, direction, amount, currency?, currency_evidence?, date?, due?, note?)`**
+  - **`expenses.lend(person, direction, amount, currency?, date?, due?, note?)`**
     records a loan.
   - **`expenses.repay(person_or_id, amount?, date?)`** works like this:
     - one open loan for that person (matched like an account name) → apply it. A missing
