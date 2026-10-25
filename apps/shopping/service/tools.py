@@ -1,5 +1,3 @@
-import unicodedata
-
 from server.sdk import AppContext, tool
 
 from .items import OUTCOMES, add_items, all_items, clear_checked
@@ -24,20 +22,6 @@ _ADD = (
 )
 
 
-def _squash(text: str) -> str:
-    # Case, Vietnamese marks, the d-stroke and all spacing do not count: "2 HỘP" is the "2 hộp" typed.
-    folded = unicodedata.normalize("NFKD", text.casefold().replace("đ", "d"))
-    return "".join(c for c in folded if not unicodedata.combining(c) and not c.isspace())
-
-
-def _typed(quantity: str | None, message: str | None) -> bool:
-    # The evidence rule (spec section 1.4) for the one field here the model could invent ("milk" ->
-    # "1 litre"): a quantity counts only when the user typed it. Off a chat turn there is no message.
-    # ponytail: substring evidence, so a bare digit matches any digit in the message; require a word
-    # boundary around the quantity if an invented "1" ever shows up on device.
-    return quantity is None or message is None or _squash(quantity) in _squash(message)
-
-
 def _row(item: ShoppingItem) -> dict:
     return {"id": str(item.id), "name": item.name, "quantity": item.quantity}
 
@@ -59,9 +43,8 @@ def _card(done: list[tuple[str, ShoppingItem]]) -> dict:
 
 @tool("shopping.add", _ADD)
 async def shopping_add(ctx: AppContext, items: AddItems) -> dict:
-    # Dropped rather than asked about: a missing quantity costs nothing, an invented one is wrong.
-    wanted = [i if _typed(i.quantity, ctx.user_message) else i.model_copy(update={"quantity": None}) for i in items]
-    done = await add_items(ctx, wanted)
+    # The quantity the model passed, as it passed it (contract v2 §3.4): the description says never make one up.
+    done = await add_items(ctx, items)
     if done is None:
         return {"error": "list_full"}
     out: dict = {o: [_row(item) for outcome, item in done if outcome == o] for o in OUTCOMES}

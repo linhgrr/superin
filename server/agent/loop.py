@@ -29,7 +29,6 @@ import asyncio
 import json
 from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import aclosing
-from dataclasses import replace
 from datetime import UTC, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -222,9 +221,7 @@ async def run_turn(
         # caller's own toolset. The model can never widen it: a
         # ToolCallPart naming anything else is unknown to pydantic-ai and
         # never reaches `dispatch`.
-        tools, by_wire = build_toolset(
-            tool_defs, replace(ctx, user_message=request.message), settings.tool_max_result_chars
-        )
+        tools, by_wire = build_toolset(tool_defs, ctx, settings.tool_max_result_chars)
 
         try:
             recalled = await memory.recall(ctx, request.message)

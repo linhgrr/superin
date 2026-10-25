@@ -173,10 +173,6 @@ class AppContext:
     app_id: str | None = None
     # The chat request's IANA zone (already validated), when this ctx serves a chat turn.
     timezone: str | None = None
-    # The chat message this tool call answers; set by run_turn for chat turns only, None on REST,
-    # triggers and the notification composer. For checking that an argument quotes the user
-    # (Journal's verbatim text), never for parsing the message in the model's place.
-    user_message: str | None = None
 
     def repo(self, model: type[TDoc]) -> ScopedRepo[TDoc]:
         return ScopedRepo(model, self.user_id)

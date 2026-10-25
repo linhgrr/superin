@@ -3,13 +3,16 @@ from server.pagination import DEFAULT_LIMIT, MAX_LIMIT, Page, decode_cursor, enc
 from server.sdk.context import AppContext, ScopedRepo, get_app_context
 from server.sdk.datetime_utils import UtcMillis, as_utc, utc_now
 from server.sdk.manifest import AppManifest, load_manifest
+from server.sdk.resolve import HINTS, NEWEST_CANDIDATES, exists, fold, not_found
 from server.sdk.schedules import Repeat, Schedule
 from server.sdk.tools import ToolDef, tool
 from server.sdk.triggers import TriggerEvent
 
 __all__ = [
     "DEFAULT_LIMIT",
+    "HINTS",
     "MAX_LIMIT",
+    "NEWEST_CANDIDATES",
     "AppContext",
     "AppError",
     "AppManifest",
@@ -23,8 +26,11 @@ __all__ = [
     "as_utc",
     "decode_cursor",
     "encode_cursor",
+    "exists",
+    "fold",
     "get_app_context",
     "load_manifest",
+    "not_found",
     "tool",
     "utc_now",
 ]

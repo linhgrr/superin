@@ -1,4 +1,3 @@
-import unicodedata
 from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -19,32 +18,13 @@ TITLE_CHARS = 80
 LIST_CAP = 20
 
 _TEXT = (
-    " text is the user's own words, verbatim, copied from this message exactly as typed: drop only a"
-    ' leading instruction such as "journal:" or "write in my journal that". Never rewrite, summarize,'
-    " correct, translate or add to them. The result text_not_verbatim means text is not in the user's"
-    " message: call again with their exact words, or, if the entry is not in this message, ask the"
-    " user to send it."
+    " text is the user's own words, as typed: drop only a leading instruction such as"
+    ' "journal:" or "write in my journal that". Never rewrite, summarize, correct, translate or add to them.'
 )
 _MOOD = " mood is how the user seems to feel in that text: great, good, okay, low or bad."
 _DAY = " day is the user's local date the entry is about, YYYY-MM-DD; never a future date."
 _DAY_DEFAULT = _DAY + " Leave it out for today."
 _MONTH = " month is YYYY-MM and defaults to the user's current month."
-
-
-def _plain(text: str) -> str:
-    # Expenses' _plain shape, minus its diacritic folding: case and spacing do not count, but in
-    # Vietnamese a diacritic tells words apart ("ma", "má", "mà"), so "correcting" one is a rewrite.
-    # NFC first, so a decomposed and a composed spelling of the same letter compare equal. Models often
-    # emit typographic quotes where the user typed plain ones, so those fold too.
-    text = text.translate(str.maketrans("\u2019\u2018\u201c\u201d", "''\"\""))
-    return " ".join(unicodedata.normalize("NFC", text).casefold().split())
-
-
-def _verbatim(text: str, message: str | None) -> bool:
-    # ponytail: the haystack is this message only (spec section 1.4), so an entry dictated in an
-    # earlier message cannot be saved by "put that in my journal"; widen to this conversation's
-    # user lines (run_turn already holds history) if users hit it.
-    return message is None or _plain(text) in _plain(message)
 
 
 def _today(ctx: AppContext) -> date | None:
@@ -83,8 +63,6 @@ def _card(entry: Entry, event: str) -> dict:
 
 @tool("journal.write", "Save one journal entry for the user." + _TEXT + _MOOD + _DAY_DEFAULT)
 async def journal_write(ctx: AppContext, text: EntryText, mood: Mood, day: date | None = None) -> dict:
-    if not _verbatim(text, ctx.user_message):
-        return {"error": "text_not_verbatim"}
     if day is not None and _is_future(ctx, day):
         return {"error": "future_date"}
     day = day or _today(ctx)
@@ -121,8 +99,6 @@ async def journal_update(
     mood: Mood | None = None,
     day: date | None = None,
 ) -> dict:
-    if text is not None and not _verbatim(text, ctx.user_message):
-        return {"error": "text_not_verbatim"}
     if day is not None and _is_future(ctx, day):
         return {"error": "future_date"}
     given = {"text": text, "mood": mood, "day": day}

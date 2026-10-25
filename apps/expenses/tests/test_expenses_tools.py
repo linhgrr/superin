@@ -15,8 +15,8 @@ def tools():
     return sys.modules["superin_apps.expenses.service.tools"]
 
 
-def ctx(user_id: str, timezone: str | None = ZONE, user_message: str | None = None) -> AppContext:
-    return AppContext(user_id=user_id, app_id="expenses", timezone=timezone, user_message=user_message)
+def ctx(user_id: str, timezone: str | None = ZONE) -> AppContext:
+    return AppContext(user_id=user_id, app_id="expenses", timezone=timezone)
 
 
 async def test_log_writes_and_returns_a_card_with_the_month_category_total(expenses_client, expenses_user):

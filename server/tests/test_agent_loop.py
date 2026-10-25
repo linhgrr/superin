@@ -1,5 +1,6 @@
 import asyncio
 import gc
+from dataclasses import fields
 from datetime import UTC, datetime
 
 import pytest
@@ -52,13 +53,9 @@ async def todo_list(ctx: AppContext) -> list:
     return []
 
 
-SEEN: list[str | None] = []
-
-
-@tool("todo.peek", "records the chat message it answers", read_only=True)
-async def todo_peek(ctx: AppContext) -> dict:
-    SEEN.append(ctx.user_message)
-    return {}
+@tool("todo.miss", "answers a miss as a dict")
+async def todo_miss(ctx: AppContext, task_id: str) -> dict:
+    return {"error": "not_found", "entity": "task", "candidates": [], "hint": "Ask the user."}
 
 
 @pytest.fixture
@@ -115,17 +112,9 @@ async def test_a_tool_call_emits_started_finished_and_a_card(agent_db):
     assert card.card.title == "Mua sữa"
 
 
-async def test_a_tool_sees_the_chat_message_it_answers(agent_db):
-    SEEN.clear()
-    model = _replies(
-        ModelResponse(parts=[ToolCallPart(wire_name("todo.peek"), {})]),
-        ModelResponse(parts=[TextPart("ok")]),
-    )
-    await _collect(
-        run_turn(CTX, ChatRequest(message="ăn trưa 50k"), [todo_peek.__tool__], Settings(), NoopMemory(), model=model)
-    )
-    assert SEEN == ["ăn trưa 50k"]
-    assert CTX.user_message is None
+def test_a_tool_context_carries_no_chat_message():
+    # Contract v2 §1.4: no tool reads the user's text, so the platform no longer hands it over.
+    assert "user_message" not in {f.name for f in fields(AppContext)}
 
 
 async def test_a_failing_tool_does_not_end_the_turn(agent_db):
@@ -831,6 +820,21 @@ async def test_reads_and_failures_are_not_activity(agent_db):
         )
     )
     assert await CTX.repo(AgentAction).find().count() == 0
+
+
+async def test_a_returned_error_is_a_failed_step_and_not_activity(agent_db):
+    # Contract v2 §1.2: a miss answered as a dict is no action, and its step finishes ok=false, live and stored.
+    model = _replies(
+        ModelResponse(parts=[ToolCallPart(wire_name("todo.miss"), {"task_id": "x"})]),
+        ModelResponse(parts=[TextPart("ok")]),
+    )
+    events = await _collect(
+        run_turn(CTX, ChatRequest(message="x"), [todo_miss.__tool__], Settings(), NoopMemory(), model=model)
+    )
+    assert [(e.tool, e.ok) for e in events if e.type == "tool_finished"] == [("todo.miss", False)]
+    assert await CTX.repo(AgentAction).find().count() == 0
+    stored = await CTX.repo(Message).find_one(Message.role == "assistant")
+    assert [(c.tool, c.ok) for c in stored.tool_calls] == [("todo.miss", False)]
 
 
 async def test_an_app_suggestion_is_not_activity(agent_db):

@@ -20,9 +20,8 @@ def tools(shopping_client):
     return sys.modules["superin_apps.shopping.service.tools"]
 
 
-def ctx(user_id: str, message: str | None = None) -> AppContext:
-    # message is the chat turn's text (AppContext.user_message); None is a call off a chat turn.
-    return AppContext(user_id=user_id, app_id="shopping", user_message=message)
+def ctx(user_id: str) -> AppContext:
+    return AppContext(user_id=user_id, app_id="shopping")
 
 
 def thing(name: str, aisle: str = "other", **extra) -> dict:
@@ -44,7 +43,7 @@ async def stored(user_id: str) -> dict[str, str | None]:
 async def test_three_items_are_added_and_the_card_lists_them(tools, shopping_user):
     result = await add(
         tools,
-        ctx(shopping_user, "Add eggs, milk and bread"),
+        ctx(shopping_user),
         thing("Eggs", "dairy_eggs"),
         thing("Milk", "dairy_eggs"),
         thing("Bread", "bakery"),
@@ -114,28 +113,16 @@ async def test_an_add_of_names_all_on_the_list_says_so_and_still_draws_them(tool
     assert result.card.params == {"event": "added", "count": "0", "i0": f"{milk}:Milk"}
 
 
-async def test_a_quantity_the_user_did_not_type_is_dropped(tools, shopping_user):
-    c = ctx(shopping_user, "Add 2 dozen eggs and milk")
+async def test_add_keeps_a_quantity_that_is_not_in_the_message(tools, shopping_user):
+    # Contract v2 §3.4: no evidence check reads the message; the description says never make one up.
     result = await add(
         tools,
-        c,
-        thing("eggs", "dairy_eggs", quantity="2 Dozen"),
+        ctx(shopping_user),
+        thing("eggs", "dairy_eggs", quantity="12"),
         thing("milk", "dairy_eggs", quantity="1 litre"),
     )
-    assert await stored(shopping_user) == {"eggs": "2 Dozen", "milk": None}
-    # The result shows the model what was kept, so it does not report a quantity it made up.
-    assert [a["quantity"] for a in result.payload["added"]] == ["2 Dozen", None]
-
-
-async def test_a_quantity_matches_across_case_spacing_and_vietnamese_marks(tools, shopping_user):
-    c = ctx(shopping_user, "Mua 2 hộp sữa và 1kg táo")
-    await add(tools, c, thing("sữa", "dairy_eggs", quantity="2 HỘP"), thing("táo", "produce", quantity="1 kg"))
-    assert await stored(shopping_user) == {"sữa": "2 HỘP", "táo": "1 kg"}
-
-
-async def test_off_a_chat_turn_a_quantity_is_kept(tools, shopping_user):
-    await add(tools, ctx(shopping_user), thing("eggs", "dairy_eggs", quantity="6"))
-    assert await stored(shopping_user) == {"eggs": "6"}
+    assert await stored(shopping_user) == {"eggs": "12", "milk": "1 litre"}
+    assert [a["quantity"] for a in result.payload["added"]] == ["12", "1 litre"]
 
 
 async def test_an_add_of_none_or_31_or_a_bad_aisle_is_refused_before_the_tool_runs(tools, shopping_user):
@@ -151,7 +138,9 @@ async def test_an_add_of_none_or_31_or_a_bad_aisle_is_refused_before_the_tool_ru
 async def test_a_full_list_refuses_the_add_with_no_card(tools, shopping_user):
     m = models()
     await m.ShoppingItem.insert_many([m.ShoppingItem(user_id=shopping_user, name=f"thing {n}") for n in range(300)])
-    result = await add(tools, ctx(shopping_user), thing("one more"))
+    result = await dispatch(tools.shopping_add.__tool__, ctx(shopping_user), {"items": [thing("one more")]})
+    # A returned error is a failed call (contract v2 §1.2), and a failed call has no card.
+    assert result.ok is False and result.error_code == "list_full"
     assert result.payload == {"error": "list_full"} and result.card is None
 
 
@@ -245,7 +234,7 @@ async def test_the_add_description_steers_the_model(tools):
     description = tools.shopping_add.__tool__.description
     assert "Split the user's message into one item per thing to buy" in description
     assert "pick the aisle a supermarket would shelve it in" in description
-    assert "exactly as the user typed it" in description
+    assert "exactly as the user typed it" in description and "never make one up" in description
     assert description.isascii()
 
 
