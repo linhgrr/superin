@@ -571,7 +571,7 @@ async def test_a_note_miss_lists_the_five_newest_notes_with_a_total(notes_client
     assert list(gone["candidates"][0]) == ["id", "name", "body", "tags", "created_at", "updated_at"]
     assert gone["candidates"][0]["body"] == "b" * 200 + "…"
     for fn in (_tools().notes_update, _tools().notes_delete):
-        assert "not_found lists the newest notes" in fn.__tool__.description
+        assert "not_found lists the most recently edited notes" in fn.__tool__.description
 
 
 async def test_notes_delete_tool_removes_the_note(notes_client, notes_user):

@@ -92,8 +92,8 @@ def _rows(notes: list[Note]) -> list[dict]:
 
 
 _MISS = (
-    " The result not_found lists the newest notes as candidates: pick the one the user meant and call again with its"
-    " id, or ask them."
+    " The result not_found lists the most recently edited notes as candidates: pick the one the user meant and call"
+    " again with its id, or ask them."
 )
 
 
@@ -141,7 +141,7 @@ async def notes_list(ctx: AppContext, tag: str | None = None) -> list[dict]:
     "notes.update",
     "Change a note by its id (from notes.list or notes.search): a new title, a new set of tags, or"
     " append, which adds text to the end of the body on a new line. Leave out what stays the same."
-    " Returns the updated note and a card." + _MISS,
+    " Returns the updated note and a card; too_long means the whole body would pass 20000 characters." + _MISS,
 )
 async def notes_update(
     ctx: AppContext,

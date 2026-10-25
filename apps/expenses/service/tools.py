@@ -160,7 +160,7 @@ def _row(expense: Expense, names: dict[str, str]) -> dict:
 MISS_ROWS = 15
 _EXPENSE_MISS = (
     " The result not_found lists the newest expenses as candidates: pick the one the user meant and call again with"
-    " its id, or ask them."
+    " its id, or ask them. The entity field says which."
 )
 
 
