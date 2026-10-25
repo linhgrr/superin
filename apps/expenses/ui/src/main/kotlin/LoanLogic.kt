@@ -168,7 +168,10 @@ internal fun repayAll(loan: LoanOut, today: LocalDate): RepayIn = RepayIn(loan.r
 /** The loan as it stands, as PUT takes it: Undo of a Repaid puts this back (plan 2 deviation 5). */
 internal fun LoanOut.toInput(): LoanIn = LoanIn(person, direction, amount, currency, date, due, note, repayments)
 
-/** A name as matching reads it: no accents, đ as d, one case, single spaces (categories.py `plain`). */
+/**
+ * A name as the SDK's `fold` reads it: no accents, đ as d, one case, single spaces. Only suggestions fold; people
+ * compare exactly on the server, so "Lan" and "Làn" are two people.
+ */
 internal fun foldName(name: String): String =
     Normalizer.normalize(name.replace('đ', 'd').replace('Đ', 'D'), Normalizer.Form.NFD)
         .replace(COMBINING_MARKS, "")

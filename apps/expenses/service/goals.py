@@ -8,7 +8,7 @@ from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 
 from pydantic import ValidationError
 
-from server.sdk import AppContext, AppError, fold
+from server.sdk import AppContext, AppError
 
 from .accounts import check_day, to_account_out, user_accounts
 from .budgets import plain_amount
@@ -231,17 +231,6 @@ async def find_goal(ctx: AppContext, goal_id: str) -> ExpenseGoal:
     if row is None:
         raise _not_found()
     return row
-
-
-def find_goals(rows: list, text: str) -> list:
-    """A goal by its id, else every goal whose name matches ignoring case, accents and spacing (spec §5.1). The server
-    strips no word from what the model passes: the description tells it to drop "quỹ"/"fund", and a miss answers the
-    funds to choose from. Names are not unique, so this may be several."""
-    by_id = [r for r in rows if str(r.id) == text]
-    if by_id:
-        return by_id
-    wanted = fold(text)
-    return [r for r in rows if fold(r.name) == wanted]
 
 
 async def create_goal(ctx: AppContext, body: GoalIn) -> ExpenseGoal:

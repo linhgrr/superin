@@ -185,20 +185,6 @@ async def test_a_funds_spending_comes_off_its_contributions_but_never_off_a_link
     assert [r.id for r in g.order_goals(rows, [], spent)] == [small.id, other.id]
 
 
-async def test_a_fund_is_found_by_id_or_by_its_exact_name_and_no_fund_word_is_stripped(expenses_client):
-    rows = [stub("Tết", created=1), stub("Quỹ khẩn cấp", created=2), stub("Emergency", created=3)]
-    find = goals().find_goals
-    assert find(rows, "tet") == [rows[0]]
-    assert find(rows, "quỹ khẩn cấp") == [rows[1]]
-    assert find(rows, "Quy khan cap") == [rows[1]]
-    assert find(rows, rows[1].id) == [rows[1]]
-    # The model passes the name without the word fund; the server no longer strips it (the owner's ruling).
-    assert find(rows, "quỹ Tết") == []
-    assert find(rows, "khan cap") == []
-    assert find(rows, "emergency fund") == []
-    assert find(rows, "Laptop") == []
-
-
 async def make_account(c, currency="VND", kind="asset", name="VCB", balance="3000000") -> str:
     row = await accounts().create_account(
         c,
