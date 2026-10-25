@@ -44,6 +44,25 @@ def fold(text: str) -> str:
     return " ".join("".join(c for c in folded if not unicodedata.combining(c)).split())
 
 
+def _plain(text: str) -> str:
+    return " ".join(unicodedata.normalize("NFC", text).casefold().split())
+
+
+def same_name(asked: str, stored: str) -> bool:
+    """The create-time twin guards' compare: is `asked` the name `stored` already holds?
+
+    Exact after NFC, case and spacing. Only a name typed with no Vietnamese marks at all ("dau phu") also finds its
+    accented twin ("Đậu phụ"): marks tell words apart ("Bò" beef, "Bơ" butter), so a marked name never matches another
+    mark. A property of the name's characters, not a word list.
+    """
+    if _plain(asked) == _plain(stored):
+        return True
+    bare = unicodedata.normalize("NFKD", asked.casefold())
+    if "đ" in bare or any(unicodedata.combining(c) for c in bare):
+        return False
+    return fold(asked) == fold(stored)
+
+
 def not_found(entity: str, candidates: list[dict], *, total: int | None = None, hint: str | None = None) -> dict:
     """The answer to an id that is no row of the user's. Each candidate is `{"id", "name", ...}` with the extras the
     entity's list tool shows; `total` is added only when the user has more rows than are listed."""

@@ -1224,6 +1224,16 @@ async def test_goal_create_answers_exists_for_an_accent_twin_and_creates_nothing
     assert len((await t.expenses_goals(c))["goals"]) == 1
 
 
+async def test_goal_create_makes_a_second_fund_for_a_different_marked_name(expenses_client, expenses_user, monkeypatch):
+    t = tools()
+    fixed_today(monkeypatch)
+    c = ctx(expenses_user)
+    await _fund(c, "Quỹ Bơ")
+    out = await t.expenses_goal_create(c, "Quỹ Bò", Decimal("1"), currency="VND")
+    assert out.get("error") is None
+    assert len((await t.expenses_goals(c))["goals"]) == 2
+
+
 async def test_goal_update_keeps_the_funds_emoji(expenses_client, expenses_user, monkeypatch):
     t = tools()
     fixed_today(monkeypatch)

@@ -122,6 +122,16 @@ async def test_an_accent_twin_is_already_listed(tools, shopping_user):
     assert result.payload["already_listed"] == [{"id": tofu, "name": "Đậu phụ", "quantity": None}]
 
 
+async def test_a_marked_name_is_not_another_marked_word_already_listed(tools, shopping_user):
+    # Bơ (butter) is bought; Bò (beef) is a new item, not a restore of the butter.
+    c = ctx(shopping_user)
+    butter = (await add(tools, c, thing("Bơ"))).payload["added"][0]["id"]
+    await tools.shopping_check(c, item_ids=[butter])
+    result = await add(tools, c, thing("Bò"))
+    assert [a["name"] for a in result.payload["added"]] == ["Bò"] and result.payload["restored"] == []
+    assert sorted(await stored(shopping_user)) == ["Bò", "Bơ"]
+
+
 async def test_add_keeps_a_quantity_that_is_not_in_the_message(tools, shopping_user):
     # Contract v2 §3.4: no evidence check reads the message; the description says never make one up.
     result = await add(

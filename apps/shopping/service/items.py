@@ -1,4 +1,4 @@
-from server.sdk import AppContext, fold
+from server.sdk import AppContext, same_name
 
 from .models import ShoppingItem, ShoppingItemIn
 
@@ -8,11 +8,11 @@ SHOPPING_CAP = 300
 OUTCOMES = ("added", "already_listed", "restored")
 
 
-def _key(name: str) -> str:
-    # The duplicate rule (spec section 4.1; tool contract v2 §3.3): the SDK's fold, in Python, over the loaded list,
-    # so "dau phu" is the "Đậu phụ" already listed. No normalised column, no unique index, no collation; a concurrent
-    # duplicate is acceptable.
-    return fold(name)
+def _find(rows: list[ShoppingItem], name: str) -> ShoppingItem | None:
+    # The duplicate rule (spec section 4.1; tool contract v2 §3.3): the SDK's same_name, in Python, over the loaded
+    # list, so "dau phu" is the "Đậu phụ" already listed but "Bò" is not "Bơ". No normalised column, no unique index,
+    # no collation; a concurrent duplicate is acceptable.
+    return next((row for row in rows if same_name(name, row.name)), None)
 
 
 async def all_items(ctx: AppContext) -> list[ShoppingItem]:
@@ -28,22 +28,20 @@ async def add_items(ctx: AppContext, wanted: list[ShoppingItemIn]) -> list[tuple
     twice in one add is one item, as first spelt.
     """
     rows = await all_items(ctx)
-    listed: dict[str, ShoppingItem] = {}
-    for row in rows:
-        # A duplicate already stored (a race, a rename) is settled in favour of the one still to buy.
-        if not row.checked or _key(row.name) not in listed:
-            listed[_key(row.name)] = row
-    asked: dict[str, ShoppingItemIn] = {}
+    # A duplicate already stored (a race, a rename) is settled in favour of the one still to buy.
+    listed = sorted(rows, key=lambda row: row.checked)
+    asked: list[ShoppingItemIn] = []
     for item in wanted:
-        asked.setdefault(_key(item.name), item)
+        if not any(same_name(item.name, other.name) for other in asked):
+            asked.append(item)
     # ponytail: read then insert, so two racing adds can pass the cap by one batch; a counter
     # document with a conditional increment if that ever matters.
-    if len(rows) + sum(key not in listed for key in asked) > SHOPPING_CAP:
+    if len(rows) + sum(_find(listed, item.name) is None for item in asked) > SHOPPING_CAP:
         return None
     repo = ctx.repo(ShoppingItem)
     done: list[tuple[str, ShoppingItem]] = []
-    for key, item in asked.items():
-        found = listed.get(key)
+    for item in asked:
+        found = _find(listed, item.name)
         if found is not None and not found.checked:
             done.append(("already_listed", found))
             continue

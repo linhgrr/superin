@@ -125,6 +125,13 @@ async def test_create_finds_doc_sach_as_doc_sach(tools, habits_user):
     assert [h["name"] for h in await tools.habits_list(c)] == ["Đọc sách", "Đọc báo"]
 
 
+async def test_create_keeps_two_marked_words_apart(tools, habits_user):
+    c = ctx(habits_user)
+    await tools.habits_create(c, name="Ăn cá")
+    assert (await tools.habits_create(c, name="Ăn cà"))["created"] is True
+    assert [h["name"] for h in await tools.habits_list(c)] == ["Ăn cá", "Ăn cà"]
+
+
 async def test_fifty_habits_is_the_limit_for_create(tools, habits_user):
     repo = AppContext(user_id=habits_user).repo(models().Habit)
     for i in range(50):

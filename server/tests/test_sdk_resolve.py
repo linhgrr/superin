@@ -2,7 +2,7 @@
 
 import pytest
 
-from server.sdk import HINTS, NEWEST_CANDIDATES, exists, fold, not_found
+from server.sdk import HINTS, NEWEST_CANDIDATES, exists, fold, not_found, same_name
 
 ENTITIES = {"category", "account", "fund", "loan", "habit", "expense", "item", "task", "entry", "note", "reminder"}
 
@@ -48,3 +48,13 @@ def test_exists_carries_the_rows_id_and_its_extras():
     assert (out["error"], out["entity"], out["id"], out["target"]) == ("exists", "fund", "a" * 24, "10000000")
     assert out["hint"].isascii()
     assert exists("fund", row, hint="Ask first.")["hint"] == "Ask first."
+
+
+def test_same_name_never_merges_two_marked_words_and_finds_a_bare_name_s_marked_twin():
+    # Marks tell Vietnamese words apart: Bò (beef) is not Bơ (butter).
+    assert not same_name("Bò", "Bơ") and not same_name("Cá", "Cà") and not same_name("Dưa", "Dừa")
+    # A name typed with no marks at all still finds its marked twin.
+    assert same_name("dau phu", "Đậu phụ") and same_name("ca", "Cá")
+    assert same_name("Đậu Phụ ", "đậu phụ") and same_name("Đậu  phụ", "đậu phụ")
+    # The d-stroke is a mark: "Đường" is not "Dương", but the bare "duong" finds either.
+    assert not same_name("Đường", "Dương") and same_name("duong", "Dương")

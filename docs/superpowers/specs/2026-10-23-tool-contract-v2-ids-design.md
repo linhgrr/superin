@@ -160,12 +160,12 @@ These tools answer `not_found(entity, the 20 newest rows (plan: expenses 15, tas
 
 ### 3.3 Create-time duplicate guards (the safety net)
 
-All three guards fold through the SDK `fold`.
+All three guards compare through the SDK `same_name(asked, stored)`, not through `fold` directly. Vietnamese marks tell words apart ("Bò" beef and "Bơ" butter, "Cá" and "Cà", "Dưa" and "Dừa", "Đường" and "Dương" all fold to one key), so a bare fold would merge two different items and restore the wrong one. `same_name` compares exactly after NFC, case and spacing; only when the asked name carries no mark at all (no combining mark in its NFKD form and no đ) does it fall back to `fold(asked) == fold(stored)`. So "dau phu" still finds "Đậu phụ", and "Bò" never finds "Bơ". It is a property of the name's characters, not a word list. `fold` itself stays for search (`q`).
 
 | Guard | Which create | Answer on a duplicate |
 |---|---|---|
-| Habits `named()` | `habits.create` only | Unchanged: the existing row with `created: false`. That is a successful, harmless outcome, and it now catches "doc sach" against "Đọc sách". |
-| Shopping `_key` | `shopping.add` | Unchanged: the item lands in `already_listed` or `restored`. |
+| Habits `named()` | `habits.create` only | Unchanged: the existing row with `created: false`. That is a successful, harmless outcome, and it still catches "doc sach" against "Đọc sách" but keeps "Ăn cà" apart from "Ăn cá". |
+| Shopping `_find` | `shopping.add` | Unchanged: the item lands in `already_listed` or `restored`. |
 | Expenses `goal_create` twin | `goal_create` | `exists("fund", row)`. |
 
 `named()` is deleted from every other path.

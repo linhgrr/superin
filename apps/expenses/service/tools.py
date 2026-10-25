@@ -3,7 +3,7 @@ from decimal import Decimal
 from typing import Literal
 from zoneinfo import ZoneInfo
 
-from server.sdk import AppContext, AppError, exists, fold, not_found, tool
+from server.sdk import AppContext, AppError, exists, not_found, same_name, tool
 
 from .accounts import ACCOUNT_TYPES, create_account, set_balance, to_account_out, user_accounts
 from .budgets import active_limits, versions, write_limits
@@ -1028,7 +1028,7 @@ async def expenses_goal_create(
     account_id: str | None = None,
 ) -> dict:
     rows = await user_goals(ctx)
-    twin = next((r for r in rows if fold(r.name) == fold(name)), None)
+    twin = next((r for r in rows if same_name(name, r.name)), None)
     if twin is not None:
         # The create guard (tool contract v2 §3.3): money would split across two funds. Names are unique to the chat
         # only: the model offers goal_update, and the Funds screen can still make a twin.
