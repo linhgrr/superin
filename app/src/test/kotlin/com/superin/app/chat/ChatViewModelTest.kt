@@ -156,6 +156,7 @@ private class AttemptsChatApi(vararg attempts: Attempt) : ChatApi {
 
 private fun toolStarted(tool: String) = ChatEvent(type = ChatEvent.Type.tool_started, tool = tool)
 private fun toolFinished(tool: String) = ChatEvent(type = ChatEvent.Type.tool_finished, tool = tool, ok = true)
+private fun toolMissed(tool: String) = ChatEvent(type = ChatEvent.Type.tool_finished, tool = tool, ok = false)
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ChatViewModelTest {
@@ -706,7 +707,12 @@ class ChatViewModelTest {
         val first = resolveStep(steps, "todo.add", ok = true)
 
         assertEquals(listOf(true, null), first.map { it.ok })
-        assertEquals(listOf(true, false), resolveStep(first, "todo.add", ok = false).map { it.ok })
+
+        // A failure is a miss while the turn streams: still drawn running, red only once the turn ends.
+        val second = resolveStep(first, "todo.add", ok = false)
+        assertEquals(listOf(true, null), second.map { it.ok })
+        assertTrue(second[1].missed)
+        assertEquals(listOf(true, false), failUnresolvedSteps(second).map { it.ok })
     }
 
     @Test
@@ -715,6 +721,43 @@ class ChatViewModelTest {
 
         assertEquals(steps, resolveStep(steps, "notes_add", ok = true))
     }
+
+    @Test
+    fun `a miss the same tool corrects is one row, and an uncorrected one turns red when the turn ends`() =
+        runTest(dispatcher) {
+            val gate = CompletableDeferred<Unit>()
+            val api = FakeChatApi(
+                listOf(toolStarted("expenses.goal_add"), toolMissed("expenses.goal_add")),
+                hang = gate,
+                tail = listOf(
+                    toolStarted("expenses.goal_add"),
+                    toolFinished("expenses.goal_add"),
+                    toolStarted("expenses.log"),
+                    toolMissed("expenses.log"),
+                    text("Quỹ nào?"),
+                    done("m", "c"),
+                ),
+            )
+            val vm = ChatViewModel(api)
+
+            vm.send("de danh 2tr")
+            advanceUntilIdle()
+            // While the turn streams, a miss is drawn running, never red.
+            assertEquals(listOf<Boolean?>(null), vm.state.value.messages.last().steps.map { it.ok })
+
+            gate.complete(Unit)
+            advanceUntilIdle()
+            val live = vm.state.value.messages.last().steps
+            assertEquals(listOf("expenses.goal_add" to true, "expenses.log" to false), live.map { it.tool to it.ok })
+
+            // A reopened conversation draws the same rows from the stored calls.
+            val stored = listOf(
+                ToolCallOut(tool = "expenses.goal_add", ok = false),
+                ToolCallOut(tool = "expenses.goal_add", ok = true),
+                ToolCallOut(tool = "expenses.log", ok = false),
+            )
+            assertEquals(live, stepsOf(stored))
+        }
 
     @Test
     fun `a message is stamped with the clock the view model was given`() = runTest(dispatcher) {

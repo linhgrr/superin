@@ -8,7 +8,14 @@ import { canSnapshot, deleteSnapshot, readSnapshot, snapshotEpoch, writeSnapshot
 import type { UserMessage } from "@/platform/userMessage";
 import type { ChatApi, ReportReason } from "./chatApi";
 import {
-  INITIAL_CHAT_STATE, failUnresolvedSteps, chatErrorMessage, joinReplyChunk, resolveStep, toChatMessage, toRows,
+  INITIAL_CHAT_STATE,
+  failUnresolvedSteps,
+  chatErrorMessage,
+  joinReplyChunk,
+  resolveStep,
+  startStep,
+  toChatMessage,
+  toRows,
   type ChatHistoryContent, type ChatMessage, type ChatUiState,
 } from "./chatLogic";
 
@@ -207,7 +214,7 @@ export class ChatController {
           break;
         case "tool_started": {
           const tool = event.tool;
-          if (tool) this.updateReply(this.replyBubble(turn), (m) => ({ ...m, steps: [...m.steps, { tool, ok: null }] }));
+          if (tool) this.updateReply(this.replyBubble(turn), (m) => ({ ...m, steps: startStep(m.steps, tool) }));
           break;
         }
         case "tool_finished": {

@@ -5,18 +5,34 @@ import type { UserMessage } from "@/platform/userMessage";
 
 type S = components["schemas"];
 export type ChatCard = S["ChatCard"];
-/** One tool call inside a turn; `ok === null` while it is still running (ChatViewModel.kt ToolStep). */
-export type ToolStep = { tool: string; ok: boolean | null };
+/**
+ * One tool call inside a turn; `ok === null` while it is still running (ChatViewModel.kt ToolStep). `missed` marks a
+ * call that answered an error while its turn still streams (tool contract v2 §1.3): it keeps `ok === null`, so the
+ * trace draws it running, until a later call of the same tool adopts the row or the turn ends red.
+ */
+export type ToolStep = { tool: string; ok: boolean | null; missed?: true };
+
+/** A `tool_started`: adopts the same tool's latest missed row in place (a miss and its correction are one row). */
+export function startStep(steps: ToolStep[], tool: string): ToolStep[] {
+  const i = steps.findLastIndex((s) => s.tool === tool && s.missed === true);
+  return i < 0 ? [...steps, { tool, ok: null }] : steps.map((s, j) => (j === i ? { tool, ok: null } : s));
+}
 
 /** Resolves the oldest still-running call of `tool`, so interleaved tools cannot resolve the wrong one. */
 export function resolveStep(steps: ToolStep[], tool: string, ok: boolean): ToolStep[] {
-  const i = steps.findIndex((s) => s.tool === tool && s.ok === null);
-  return i < 0 ? steps : steps.map((s, j) => (j === i ? { ...s, ok } : s));
+  const i = steps.findIndex((s) => s.tool === tool && s.ok === null && !s.missed);
+  if (i < 0) return steps;
+  const resolved: ToolStep = ok ? { tool, ok: true } : { tool, ok: null, missed: true };
+  return steps.map((s, j) => (j === i ? resolved : s));
 }
 
-/** A stream can die between `tool_started` and `tool_finished`; a spinner that lies is worse than an error. */
+/** The turn is over: a running call, or a miss nothing corrected, is failed. A spinner that lies is worse. */
 export const failUnresolvedSteps = (steps: ToolStep[]): ToolStep[] =>
-  steps.map((s) => (s.ok === null ? { ...s, ok: false } : s));
+  steps.map((s) => (s.ok === null ? { tool: s.tool, ok: false } : s));
+
+/** A stored turn's calls replayed through the live rules, so a reopened conversation shows the rows it streamed. */
+export const stepsOf = (calls: S["ToolCallOut"][]): ToolStep[] =>
+  failUnresolvedSteps(calls.reduce<ToolStep[]>((steps, c) => resolveStep(startStep(steps, c.tool), c.tool, c.ok), []));
 
 /** The backend emits one whole response per round, so rounds join as paragraphs. */
 export const joinReplyChunk = (existing: string, chunk: string): string =>
@@ -54,7 +70,7 @@ export const toChatMessage = (m: S["MessageOut"]): ChatMessage => ({
   displayKey: m.id,
   at: serverTimeMillis(m.created_at),
   cards: m.cards ?? [],
-  steps: (m.tool_calls ?? []).map((c) => ({ tool: c.tool, ok: c.ok })),
+  steps: stepsOf(m.tool_calls ?? []),
   suggestedApps: m.suggested_apps ?? [],
 });
 

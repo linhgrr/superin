@@ -5,7 +5,7 @@ import { memSnapshots, setOnline } from "@/platform/fakeHttp";
 import { OFFLINE_WRITE } from "@/platform/online";
 import type { ChatApi } from "./chatApi";
 import { ChatController } from "./ChatController";
-import { INITIAL_CHAT_STATE } from "./chatLogic";
+import { INITIAL_CHAT_STATE, stepsOf } from "./chatLogic";
 import type { ChatEvent } from "./sse";
 
 type Script = (message: string, conversationId: string | null, key: string) => AsyncIterable<ChatEvent>;
@@ -129,6 +129,37 @@ test("a stream that ends mid-tool does not leave a step spinning forever", async
   await flush();
   expect(c.getState().messages[1].steps).toEqual([{ tool: "todo.add", ok: false }]);
   expect(c.getState().error?.key).toBe("chat_error_llm_unavailable");
+});
+
+test("a miss the same tool corrects is one row, and an uncorrected one turns red when the turn ends", async () => {
+  const resume = Promise.withResolvers<void>();
+  const c = make(fakeApi(async function* () {
+    yield { type: "tool_started", tool: "expenses.goal_add" } as ChatEvent;
+    yield { type: "tool_finished", tool: "expenses.goal_add", ok: false } as ChatEvent;
+    await resume.promise;
+    yield { type: "tool_started", tool: "expenses.goal_add" } as ChatEvent;
+    yield { type: "tool_finished", tool: "expenses.goal_add", ok: true } as ChatEvent;
+    yield { type: "tool_started", tool: "expenses.log" } as ChatEvent;
+    yield { type: "tool_finished", tool: "expenses.log", ok: false } as ChatEvent;
+    yield text("Quỹ nào?");
+    yield done("m", "c");
+  }));
+  c.send("de danh 2tr");
+  await flush();
+  // While the turn streams, a miss is drawn running, never red.
+  expect(c.getState().messages[1].steps.map((s) => s.ok)).toEqual([null]);
+
+  resume.resolve();
+  await flush();
+  const live = c.getState().messages[1].steps;
+  expect(live).toEqual([{ tool: "expenses.goal_add", ok: true }, { tool: "expenses.log", ok: false }]);
+  // A reopened conversation draws the same rows from the stored calls.
+  const stored = [
+    { tool: "expenses.goal_add", ok: false },
+    { tool: "expenses.goal_add", ok: true },
+    { tool: "expenses.log", ok: false },
+  ];
+  expect(stepsOf(stored)).toEqual(live);
 });
 
 test("an app suggestion lands on the reply once, however often it repeats", async () => {
