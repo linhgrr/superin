@@ -83,7 +83,8 @@ _CATEGORY = (
     " that row's key. The user may have renamed a category or made their own, so when the words name no usual"
     " category, read expenses.categories before asking anything. When none fits, ask the user whether to create one"
     " -- never create one they did not ask for."
-    " The result not_found lists the user's categories as candidates."
+    " An unknown category key answers not_found with entity category; each candidate's id is the category key: pick"
+    " one and call again with it as category."
 )
 
 _NOT_A_BALANCE = " A remaining balance is not an expense; use expenses.balance_set."
@@ -243,7 +244,8 @@ async def _fund_miss(ctx: AppContext) -> dict:
 @tool(
     "expenses.log",
     "Log one expense the user made, optionally paid from a fund. Returns the expense and a card. amount is a decimal"
-    ' string such as "14.50".'
+    ' string greater than 0 with at most 2 decimals, such as "14.50". A not_found result has an entity field:'
+    " category or fund."
     + _CURRENCY
     + _DAY
     + _CATEGORY
@@ -295,8 +297,9 @@ async def expenses_log(
 
 @tool(
     "expenses.list",
-    "List the user's expenses, newest day first. category narrows it to one category, by its key."
-    " limit is capped at 50." + _MONTH,
+    "List the user's expenses, newest day first. Each row has its id, which expenses.update and expenses.delete"
+    " need. category narrows it to one category, by its key; an unknown category answers not_found instead of a"
+    " list. limit is capped at 50." + _MONTH,
     read_only=True,
 )
 async def expenses_list(
@@ -342,11 +345,10 @@ async def expenses_summary(ctx: AppContext, month: Month | None = None) -> dict:
 
 @tool(
     "expenses.update",
-    "Correct a logged expense by its id (from expenses.list): any of amount (a decimal string), currency (ISO 4217),"
-    " title, category, spent_on (YYYY-MM-DD). Leave out what stays the same. Returns the updated expense and a card."
-    + _CATEGORY
-    + _KEEPS_FUND
-    + _EXPENSE_MISS,
+    "Correct a logged expense by its id (from expenses.list): any of amount (a decimal string greater than"
+    " 0 with at most 2 decimals), currency (ISO 4217), title, category, spent_on (YYYY-MM-DD, not in the future)."
+    " Leave out what stays the same. Returns the updated expense and a card. currency only relabels the stored"
+    " amount; it never converts it." + _CATEGORY + _KEEPS_FUND + _EXPENSE_MISS,
 )
 async def expenses_update(
     ctx: AppContext,
@@ -511,7 +513,9 @@ async def expenses_budget(ctx: AppContext, currency: Currency | None = None, mon
 @tool(
     "expenses.budget_set",
     "Set the user's budget in one currency. limits maps every category's key to its monthly limit, a"
-    ' decimal string such as "3000000".' + _BUDGET + " If any category is missing, nothing is saved and the"
+    ' decimal string from 0, at most 2 decimals, such as "3000000".'
+    + _BUDGET
+    + " If any category is missing, nothing is saved and the"
     " result is confirm_suggestions with a suggested limit for each missing one: tell the user those numbers,"
     " apply what they change, then call again with every category. Never fill them in without the user." + _MONTH,
 )
@@ -568,10 +572,15 @@ async def expenses_budget_off(ctx: AppContext, currency: Currency, month: Month 
 
 _ACCOUNT = (
     " kind is asset (cash, a bank or e-wallet balance, savings, investments, property) or debt (a credit card, a"
-    " loan). type is one of that kind's types; leave it out when unsure. balance is a decimal string such as"
-    ' "12000000", at least 0; a debt\'s balance is what is owed.'
+    " loan). type is optional, so leave it out when unsure: for an asset use cash, bank, ewallet,"
+    " savings, investment, property or other; for a debt use credit_card, loan or other. A type of the other kind"
+    " answers bad_account_type with the valid types. balance is a decimal string such as"
+    ' "12000000", from 0 up to 9999999999999 with at most 2 decimals; a debt\'s balance is what is owed.'
 )
-_AS_OF = " as_of is the user's local date the balance is from, YYYY-MM-DD; never a future date; leave it out for today."
+_AS_OF = (
+    " as_of is the user's local date the balance is from, YYYY-MM-DD; never a future date, not before 2000-01-01;"
+    " leave it out for today."
+)
 _BALANCE = (
     " Use this, never expenses.log, when the user says what an account holds or owes now: a balance is not an"
     ' expense. "VCB con 12tr", "so du Momo 750k", "my balance is", "I have $500 in Chase now" all set a balance.'
@@ -743,7 +752,7 @@ async def expenses_account_create(
     "expenses.balance_set",
     "Set an existing account's balance as of a day; use expenses.account_create for a new account. account_id is the"
     " account's id from expenses.accounts: match the user's words to an account name yourself. balance is a decimal"
-    " string, at least 0, in the account's currency."
+    " string from 0 up to 9999999999999 with at most 2 decimals, in the account's currency."
     + _BALANCE
     + _AS_OF
     + " Returns the account with its new balance and a net worth card. The result not_found lists the user's accounts"
@@ -772,12 +781,14 @@ async def expenses_balance_set(ctx: AppContext, account_id: str, balance: Balanc
 
 
 # Loans (spec §5.1). ASCII only, as every description here: the Vietnamese phrases are written unaccented.
-_LOAN_DATE = " date is the user's local date, YYYY-MM-DD; never a future date; leave it out for today."
+_LOAN_DATE = (
+    " date is the user's local date, YYYY-MM-DD; never a future date, not before 2000-01-01; leave it out for today."
+)
 _LEND = (
     "Record money the user lent to a person or borrowed from one. It is not an expense, and it moves no account's"
     ' balance. direction is lent when the person owes the user ("cho Nam muon 500k", "Nam no toi 500k", "I lent Sam'
     ' $50") and borrowed when the user owes the person ("muon Lan 2tr", "I borrowed $200 from Sam"). person is the'
-    ' name as the user said it. amount is a decimal string such as "500000".'
+    ' name as the user said it. amount is a decimal string greater than 0, at most 2 decimals, such as "500000".'
     + _LOAN_DATE
     + " due is the day the user said it is to be paid back, YYYY-MM-DD; leave it out when they named none. note is"
     " anything else they said about it; leave it out when there is nothing."
@@ -786,7 +797,8 @@ _REPAY = (
     "Record that a loan was paid back, in part or in full: the person paid the user back, or the user paid the"
     ' person back ("Nam tra 200k roi", "da tra Lan 1tr", "Sam paid me back $50"). loan_id is the loan\'s id from'
     " expenses.loans: match the person the user named to a loan yourself. When two or more open loans fit, do not"
-    " call this tool: ask which one and wait for the answer; never guess. amount is a decimal string in the loan's"
+    " call this tool: ask which one and wait for the answer; never guess. amount is a decimal string greater"
+    " than 0, at most 2 decimals, in the loan's"
     " currency; leave it out when everything that remains was paid."
     + _LOAN_DATE
     + " Returns the loan and a card. The result not_found lists the open loans as candidates: pick the one the user"
@@ -928,7 +940,8 @@ _GOAL_CREATE = (
     " was not found. Returns the fund and"
     " a card. It is not an expense, and it moves no account's balance. name is the fund's name without the word fund"
     " (quy). target is a"
-    ' decimal string such as "20000000". due is the day they want it by, YYYY-MM-DD; leave it out when they named'
+    ' decimal string greater than 0, at most 2 decimals, such as "20000000".'
+    " due is the day they want it by, YYYY-MM-DD; leave it out when they named"
     " none. account_id links the fund to one of the user's asset accounts, by its id from expenses.accounts, so the"
     " fund's progress is that account's balance; leave it out unless the user asked for it. With an account, the fund"
     " is in the account's currency; a different currency answers goal_account."
@@ -943,8 +956,10 @@ _GOAL_ADD = (
     ' ("de danh 2tr cho quy Tet", "bo 500k vao quy khan cap", "put $100 in my laptop fund"); a negative one takes it'
     ' out ("rut 500k tu quy khan cap", "take $50 out of the trip fund"). It is not an expense, and it moves no'
     " account's balance. goal_id is the id from expenses.goals: match the user's words to a fund name yourself."
-    ' amount is a decimal string in the fund\'s currency, such as "2000000" or "-500000". date is the user\'s local'
-    " date, YYYY-MM-DD; never a future date; leave it out for today. note is anything else they said about it; leave"
+    ' amount is a nonzero decimal string with at most 2 decimals, in the fund\'s currency, such as "2000000" or'
+    ' "-500000"; negative takes money out. date is the user\'s local'
+    " date, YYYY-MM-DD; never a future date, not before 2000-01-01; leave it out for today. note is anything"
+    " else they said about it; leave"
     " it out when there is nothing. Returns the fund and a card. When no fund fits the user's words, call no other"
     " tool: name the funds they have and ask whether to create one; never call expenses.goal_create in the same turn."
     " The result not_found lists every fund as candidates: pick the one the user meant and call again with its id, or"
@@ -961,14 +976,16 @@ _GOAL_UPDATE = (
     " a card. Its pace is how much to save a month; quote it as given, in the fund's currency, and never convert it"
     " to other units."
     " goal_id is the id from expenses.goals: match the user's words to a fund name yourself."
-    ' target is a decimal string such as "15000000", in the fund\'s currency; leave it out to keep'
+    ' target is a decimal string greater than 0, at most 2 decimals, such as "15000000", in the fund\'s currency;'
+    " leave it out to keep"
     " it. due may be any day, past or future; leave it out to keep it, and never pass it with clear_due. The result"
     " not_found lists every fund as candidates: pick the one the user meant and call again with its id, or ask them."
     " The result goal_account means the fund's linked account is gone or changed: tell the user to fix the link on"
     " the Funds screen."
 )
 _GOALS = (
-    "The user's funds and savings goals: each fund's progress toward its target, its due date, how much to save each"
+    "The user's funds and savings goals, each with its id, which expenses.goal_add and expenses.goal_update need:"
+    " each fund's progress toward its target, its due date, how much to save each"
     " month to make it in time (pace; quote it as given, in the fund's currency, and never convert it to other"
     " units), how many months it is overdue, whether it is reached, and the account it"
     ' follows. Use it for "tiet kiem duoc bao nhieu roi", "quy Tet duoc bao nhieu roi", "how much have I saved".'
@@ -1146,7 +1163,7 @@ _INCOME = (
     "Log money the user received: a salary, a bonus, freelance pay, money given to them"
     ' ("nhan luong 20tr", "duoc thuong 5tr", "got paid $3000"). It is not an expense, and it moves no account\'s'
     ' balance. title is what it was, in the user\'s words ("Luong", "Thuong", "Freelance"). amount is a decimal'
-    ' string such as "20000000".'
+    ' string greater than 0, at most 2 decimals, such as "20000000".'
     + _LOAN_DATE
     + ' A person paying the user back ("Nam tra to 500k") is not an income; use expenses.repay. A balance'
     ' ("VCB con 30tr") is not an income; use expenses.balance_set. Money taken out of a fund is not an income; use'

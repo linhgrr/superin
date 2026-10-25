@@ -109,7 +109,8 @@ async def _miss(ctx: AppContext) -> dict:
 @tool(
     "notes.search",
     "Search the user's notes by words in the title or body. "
-    f"Returns at most {SEARCH_LIMIT} notes, newest first, with the body shortened.",
+    f"Returns at most {SEARCH_LIMIT} notes, newest first, with the body shortened. Each row has its id, which"
+    " notes.update and notes.delete need.",
     read_only=True,
 )
 async def notes_search(ctx: AppContext, q: NoteQuery) -> list[dict]:
@@ -128,7 +129,8 @@ async def notes_search(ctx: AppContext, q: NoteQuery) -> list[dict]:
 
 @tool(
     "notes.list",
-    f"List the user's {SEARCH_LIMIT} most recently edited notes, newest first, with the body shortened;"
+    f"List the user's {SEARCH_LIMIT} most recently edited notes, newest first, with the body shortened. Each row"
+    " has its id, which notes.update and notes.delete need;"
     " tag narrows it to notes with that tag. To find a note by its words, use notes.search.",
     read_only=True,
 )

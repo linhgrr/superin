@@ -88,7 +88,8 @@ async def journal_write(ctx: AppContext, text: EntryText, mood: Mood, day: date 
 
 @tool(
     "journal.list",
-    "List the user's journal entries, newest first, each text cut to 200 characters. limit is capped at 20." + _MONTH,
+    "List the user's journal entries, newest first, each text cut to 200 characters. Each row has its id, which"
+    " journal.update and journal.delete need. limit is capped at 20." + _MONTH,
     read_only=True,
 )
 async def journal_list(ctx: AppContext, month: Month | None = None, limit: int = 10) -> list[dict] | dict:

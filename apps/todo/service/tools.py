@@ -6,8 +6,9 @@ from .models import TaskTitle, TodoTask, to_out
 from .schedule import drop_due_schedule, sync_due_schedule
 
 _DUE = (
-    " due_at is the user's local date-time as ISO 8601 without an offset, such as 2026-10-26T09:00, as on their"
-    " clock; results echo it as due_local."
+    " due_at is the user's local date-time as ISO 8601 with no offset and no Z, such as 2026-10-26T09:00, as on"
+    " their clock; a trailing Z or +hh:mm is read as that exact instant and shifts the deadline. Results echo it as"
+    " due_local."
 )
 _MISS = (
     " The result not_found lists the newest tasks as candidates: pick the one the user meant and call again with its"
@@ -68,7 +69,8 @@ async def todo_add(ctx: AppContext, title: TaskTitle, due_at: UtcMillis | None =
 
 @tool(
     "todo.list",
-    "List the user's tasks, newest first. Returns only unfinished tasks unless include_done is true."
+    "List the user's tasks, newest first. Each row has its id, which todo.update and todo.delete need. Returns"
+    " only unfinished tasks unless include_done is true."
     " limit is capped at 50. due_before (the user's local date-time) returns only tasks with a deadline"
     " before it, soonest first, overdue included: use it for what is due today, this week or overdue.",
     read_only=True,

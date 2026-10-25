@@ -98,7 +98,11 @@ async def reminders_add(
     return out
 
 
-@tool("reminders.list", "List the user's reminders with their next fire time.", read_only=True)
+@tool(
+    "reminders.list",
+    "List the user's reminders with their next fire time. Each row has its id, which reminders.delete needs.",
+    read_only=True,
+)
 async def reminders_list(ctx: AppContext) -> list[dict]:
     return [_result(ctx, schedule) for schedule in await ctx.schedules()]
 
