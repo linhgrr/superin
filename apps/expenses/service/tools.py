@@ -624,11 +624,12 @@ async def _card_after_write(ctx: AppContext, row: ExpenseAccount, event: str) ->
 
 @tool(
     "expenses.net_worth",
-    "Read the user's net worth per currency (use expenses.accounts instead for just the account list and ids): what"
-    " their asset accounts hold minus what their debt accounts owe, plus what"
-    " people still owe the user (lent) and minus what the user still owes people (borrowed); loans lists the open"
-    " ones. Also each account's balance and the day it is from, and the change since the end of last month."
-    " Balances are only what the user set; nothing else moves them. currency picks which currency the card shows.",
+    "Read the user's net worth per currency: what their asset accounts hold minus what their debt accounts owe, plus"
+    " what people still owe the user (lent) and minus what the user still owes people (borrowed); loans lists the"
+    " open ones. Each account row has id, name, kind, type, balance and the day the balance is from (its currency is"
+    " the group's); use expenses.accounts for a plain account list. Also the change since the end of last month."
+    " Balances are only what the user set; nothing else moves them. currency (ISO 4217) picks which currency the"
+    " card shows.",
     read_only=True,
 )
 async def expenses_net_worth(ctx: AppContext, currency: Currency | None = None) -> dict:
@@ -706,12 +707,14 @@ async def expenses_account_create(
 
 @tool(
     "expenses.balance_set",
-    "Set an account's balance as of a day; the amount is in the account's currency." + _BALANCE + " account_id is the"
-    " account's id from expenses.accounts: match the user's words to an account name yourself. Returns the account"
-    " with its new balance and a net worth card. The result not_found"
-    " lists the user's accounts as candidates: pick the one the user meant and call again with its id, or ask them"
-    " whether to add it with expenses.account_create -- never create one unasked. balance is a decimal string, at"
-    " least 0." + _AS_OF,
+    "Set an existing account's balance as of a day; use expenses.account_create for a new account. account_id is the"
+    " account's id from expenses.accounts: match the user's words to an account name yourself. balance is a decimal"
+    " string, at least 0, in the account's currency."
+    + _BALANCE
+    + _AS_OF
+    + " Returns the account with its new balance and a net worth card. The result not_found lists the user's accounts"
+    " as candidates: pick the one the user meant and call again with its id, or ask them whether to add it with"
+    " expenses.account_create; never create one unasked.",
 )
 async def expenses_balance_set(ctx: AppContext, account_id: str, balance: Balance, as_of: date | None = None) -> dict:
     row = await ctx.repo(ExpenseAccount).get(account_id)
@@ -880,15 +883,17 @@ async def expenses_loans(ctx: AppContext, person: LoanPerson | None = None, incl
 
 # Funds (spec §5.1). ASCII only, as every description here: the Vietnamese phrases are written unaccented.
 _GOAL_CREATE = (
-    "Create a fund (a savings goal) the user saves toward; to change one use expenses.goal_update. Returns the fund"
-    " and a card. A fund has a target amount and, if they said one, the day they want it by"
+    "Create a fund (a savings goal) the user saves toward; to change one use expenses.goal_update. A fund has a"
+    " target amount and, if they said one, the day they want it by"
     ' ("tao quy mua laptop 20tr", "lap quy Tet 10tr", "start an emergency fund of $3000"). Only when the user asked'
-    " for a fund or agreed to one you proposed; never create one because a name was not found. It is not an"
-    " expense, and it moves no account's balance. name is the fund's name without the word fund (quy). target is a"
+    " for a fund or agreed to one you proposed; never create one because a name was not found. Returns the fund and"
+    " a card. It is not an expense, and it moves no account's balance. name is the fund's name without the word fund"
+    " (quy). target is a"
     ' decimal string such as "20000000". due is the day they want it by, YYYY-MM-DD; leave it out when they named'
     " none. account_id links the fund to one of the user's asset accounts, by its id from expenses.accounts, so the"
     " fund's progress is that account's balance; leave it out unless the user asked for it. With an account, the fund"
-    " is in the account's currency. The result not_found lists the asset accounts as candidates: pick the one the user"
+    " is in the account's currency; a different currency answers goal_account."
+    " The result not_found lists the asset accounts as candidates: pick the one the user"
     " meant and call again with its id. goal_exists means the user already has a fund with that name: offer to change"
     " it with expenses.goal_update instead of creating another. A second fund with the same name is made on the Funds"
     " screen. The result's pace is how much to save a month; quote it as given, in the fund's currency, and never"
