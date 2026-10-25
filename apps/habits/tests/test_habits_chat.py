@@ -6,6 +6,7 @@ provider is contacted. Habits is free, so there is no entitlement to grant. The 
 a zone, because a check-in needs the user's local today.
 """
 
+import json
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -25,7 +26,7 @@ NAME = "Drink 8 glasses of water"
 
 @pytest.fixture
 async def chat_client(clean_db):
-    """This plugin loaded for real and installed, with a model scripted to call its check-in.
+    """This plugin loaded for real and installed, with a model scripted to create a habit, then check it in.
 
     Yields `(client, offered)`; `offered` collects the tool names put in front of the model per round.
     """
@@ -33,12 +34,16 @@ async def chat_client(clean_db):
 
     async def check_in_then_answer(messages, info):
         offered.append([t.name for t in info.function_tools])
-        answered = any(
-            isinstance(part, ToolReturnPart) for message in messages for part in getattr(message, "parts", [])
-        )
-        if answered:
-            return ModelResponse(parts=[TextPart("Logged.")])
-        return ModelResponse(parts=[ToolCallPart(wire_name("habits.check_in"), {"name": NAME})])
+        returns = [
+            part for message in messages for part in getattr(message, "parts", []) if isinstance(part, ToolReturnPart)
+        ]
+        if not returns:
+            # check_in takes an id only (tool contract v2 §3.1): a new habit is created first.
+            return ModelResponse(parts=[ToolCallPart(wire_name("habits.create"), {"name": NAME})])
+        if len(returns) == 1:
+            habit_id = json.loads(returns[0].content)["id"]
+            return ModelResponse(parts=[ToolCallPart(wire_name("habits.check_in"), {"habit_id": habit_id})])
+        return ModelResponse(parts=[TextPart("Logged.")])
 
     app = create_app(settings=make_settings())
     app.state.model = FunctionModel(check_in_then_answer)
@@ -63,8 +68,8 @@ async def test_a_chat_turn_checks_in_a_real_habit_through_the_plugin(chat_client
     assert offered and wire_name("habits.check_in") in offered[0]
 
     cards = [e["card"] for e in events if e["type"] == "card"]
-    assert len(cards) == 1
-    card = cards[0]
+    assert [c["params"]["event"] for c in cards] == ["created", "checked_in"]
+    card = cards[1]
     assert card["app_id"] == "habits" and card["title"] == NAME and card["id"] is not None
     today = datetime.now(ZoneInfo(ZONE)).date().isoformat()
     assert card["params"] | {"habitId": "-"} == {

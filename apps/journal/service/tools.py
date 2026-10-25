@@ -1,7 +1,7 @@
 from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from server.sdk import AppContext, tool
+from server.sdk import NEWEST_CANDIDATES, AppContext, not_found, tool
 
 from .entries import insert_entry, month_entries, month_of, update_entry
 from .models import Entry, EntryText, Month, Mood, to_out
@@ -42,6 +42,20 @@ def _cut(text: str, limit: int) -> str:
 
 def _row(entry: Entry) -> dict:
     return to_out(entry).model_dump(mode="json")
+
+
+def _candidate(entry: Entry) -> dict:
+    # A large entity's candidate (tool contract v2 §1.1): journal.list's row, its excerpt under name. One row at every
+    # field's cap is LIST_CAP's 375 characters, so 20 of them with the miss's envelope stay inside the result cap.
+    row = _row(entry)
+    return {"id": row.pop("id"), "name": _cut(row.pop("text"), EXCERPT_CHARS), **row}
+
+
+async def _miss(ctx: AppContext) -> dict:
+    """An entry id that is no entry of the user's: the newest entries in any month, in journal.list's order."""
+    repo = ctx.repo(Entry)
+    rows = await repo.find().sort("-day", "-created_at", "-_id").limit(NEWEST_CANDIDATES).to_list()
+    return not_found("entry", [_candidate(e) for e in rows], total=await repo.count())
 
 
 def _card(entry: Entry, event: str) -> dict:
@@ -90,7 +104,8 @@ async def journal_list(ctx: AppContext, month: Month | None = None, limit: int =
 @tool(
     "journal.update",
     "Change a journal entry by its id (from journal.list): any of text, mood, day. Leave out what stays"
-    " the same." + _TEXT + _DAY,
+    " the same. Returns the updated entry. The result not_found lists the newest entries as candidates: pick the one"
+    " the user meant and call again with its id, or ask them." + _TEXT + _DAY,
 )
 async def journal_update(
     ctx: AppContext,
@@ -104,15 +119,19 @@ async def journal_update(
     given = {"text": text, "mood": mood, "day": day}
     entry = await update_entry(ctx, entry_id, {k: v for k, v in given.items() if v is not None})
     if entry is None:
-        return {"error": "not_found"}
+        return await _miss(ctx)
     return _row(entry) | {"display": _card(entry, "updated")}
 
 
-@tool("journal.delete", "Delete a journal entry by its id (from journal.list).")
+@tool(
+    "journal.delete",
+    "Delete a journal entry by its id (from journal.list). Returns the deleted id. The result not_found lists the"
+    " newest entries as candidates: pick the one the user meant, or ask them.",
+)
 async def journal_delete(ctx: AppContext, entry_id: str) -> dict:
     deleted = await ctx.repo(Entry).delete(entry_id)
     if deleted is None:
-        return {"error": "not_found"}
+        return await _miss(ctx)
     # The stored id, whatever spelling of it the model passed.
     return {"deleted": str(deleted.id)}
 

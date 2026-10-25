@@ -1,4 +1,4 @@
-from server.sdk import AppContext
+from server.sdk import AppContext, fold
 
 from .models import ShoppingItem, ShoppingItemIn
 
@@ -9,9 +9,10 @@ OUTCOMES = ("added", "already_listed", "restored")
 
 
 def _key(name: str) -> str:
-    # The duplicate rule (spec section 4.1): casefold-exact, in Python, over the loaded list. No
-    # normalised column, no unique index, no collation; a concurrent duplicate is acceptable.
-    return name.casefold().strip()
+    # The duplicate rule (spec section 4.1; tool contract v2 §3.3): the SDK's fold, in Python, over the loaded list,
+    # so "dau phu" is the "Đậu phụ" already listed. No normalised column, no unique index, no collation; a concurrent
+    # duplicate is acceptable.
+    return fold(name)
 
 
 async def all_items(ctx: AppContext) -> list[ShoppingItem]:

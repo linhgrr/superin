@@ -1,4 +1,4 @@
-from server.sdk import AppContext, tool
+from server.sdk import NEWEST_CANDIDATES, AppContext, not_found, tool
 
 from .items import OUTCOMES, add_items, all_items, clear_checked
 from .models import AISLES, AddItems, ItemIds, ShoppingItem
@@ -69,29 +69,50 @@ async def shopping_list(ctx: AppContext, include_checked: bool = False) -> dict:
     return {"aisles": aisles, "more": max(0, len(rows) - LIST_CAP)}
 
 
-def _report(key: str, results: list[tuple[str, ShoppingItem | None]]) -> dict:
-    # Per id, never one error for the batch: "got the milk and the eggs" with one stale id still
-    # ticks the other. An unknown id is not_found, as spec section 1.4 has it, per item.
-    return {
-        key: [_row(item) for _, item in results if item is not None],
-        "not_found": [item_id for item_id, item in results if item is None],
-    }
+async def _to_buy(ctx: AppContext) -> tuple[list[dict], int]:
+    """A miss's candidates (tool contract v2 §3.2): the newest items still to buy, as shopping.list shows them, and
+    how many there are."""
+    rows = [i for i in await all_items(ctx) if not i.checked]
+    return [_row(i) | {"checked": False} for i in rows[::-1][:NEWEST_CANDIDATES]], len(rows)
+
+
+async def _report(ctx: AppContext, key: str, results: list[tuple[str, ShoppingItem | None]]) -> dict:
+    # Per id, never one error for the batch: "got the milk and the eggs" with one stale id still ticks the other.
+    done = [_row(item) for _, item in results if item is not None]
+    missed = [item_id for item_id, item in results if item is None]
+    if not missed:
+        return {key: done, "not_found": []}
+    # Read after the write (plan ruling 10), so an item this call just ticked is not offered again.
+    candidates, total = await _to_buy(ctx)
+    miss = not_found("item", candidates, total=total)
+    if not done:
+        # Nothing was written: the platform's miss, with the ids that missed.
+        return miss | {"ids": missed}
+    return {key: done, "not_found": missed} | {k: v for k, v in miss.items() if k in ("candidates", "hint", "total")}
+
+
+_STALE = (
+    " Ids that match no item come back in not_found, with candidates (the newest items still to buy) and a hint:"
+    " match the user's words to a candidate's name yourself and call again with its id, or ask them. When no id"
+    " matches, nothing changed: the result is the not_found error, with the missed ids under ids."
+)
 
 
 @tool(
     "shopping.check",
     "Tick items off the shopping list as bought, by their ids (from shopping.list); checked=false puts"
-    " them back on the list to buy.",
+    " them back on the list to buy." + _STALE,
 )
 async def shopping_check(ctx: AppContext, item_ids: ItemIds, checked: bool = True) -> dict:
     repo = ctx.repo(ShoppingItem)
-    return _report("updated", [(i, await repo.update(i, {"checked": checked})) for i in dict.fromkeys(item_ids)])
+    results = [(i, await repo.update(i, {"checked": checked})) for i in dict.fromkeys(item_ids)]
+    return await _report(ctx, "updated", results)
 
 
-@tool("shopping.remove", "Remove items from the shopping list, by their ids (from shopping.list).")
+@tool("shopping.remove", "Remove items from the shopping list, by their ids (from shopping.list)." + _STALE)
 async def shopping_remove(ctx: AppContext, item_ids: ItemIds) -> dict:
     repo = ctx.repo(ShoppingItem)
-    return _report("removed", [(i, await repo.delete(i)) for i in dict.fromkeys(item_ids)])
+    return await _report(ctx, "removed", [(i, await repo.delete(i)) for i in dict.fromkeys(item_ids)])
 
 
 @tool("shopping.clear_checked", "Remove every bought (checked) item from the shopping list. Returns how many.")

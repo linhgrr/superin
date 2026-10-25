@@ -4,7 +4,7 @@ from datetime import UTC, date, datetime
 import pytest
 
 from server.agent.dispatch import dispatch
-from server.sdk import AppContext
+from server.sdk import HINTS, AppContext, not_found
 
 ZONE = "Asia/Ho_Chi_Minh"
 RUN = "Finished the project and went for a run."
@@ -148,20 +148,30 @@ async def test_update_changes_fields_and_cards_updated(journal_client, journal_u
     assert card["params"]["event"] == "updated" and card["params"]["mood"] == "great"
 
 
-async def test_update_and_delete_unknown_ids_say_not_found(journal_client, journal_user):
+async def test_an_entry_miss_lists_the_newest_entries_with_a_total(journal_client, journal_user):
     t = tools()
     c = ctx(journal_user)
-    assert await t.journal_update(c, "0" * 24, mood="bad") == {"error": "not_found"}
-    assert await t.journal_update(c, "garbage", mood="bad") == {"error": "not_found"}
-    assert await t.journal_delete(c, "0" * 24) == {"error": "not_found"}
+    assert await t.journal_update(c, "0" * 24, mood="bad") == not_found("entry", [])
+    # September, so that no day is in the future whenever this runs.
+    for i in range(1, 23):
+        await t.journal_write(c, f"day {i}", "okay", date(2026, 9, i))
+    for wrong in ("0" * 24, "garbage"):
+        out = await t.journal_update(c, wrong, mood="bad")
+        assert (out["error"], out["entity"], out["total"], out["hint"]) == ("not_found", "entry", 22, HINTS["entry"])
+        # journal.list's order across every month; the text is the candidate's name.
+        assert [r["name"] for r in out["candidates"]] == [f"day {i}" for i in range(22, 2, -1)]
+    gone = await t.journal_delete(c, "0" * 24)
+    assert set(gone["candidates"][0]) == {"id", "name", "mood", "day", "created_at", "updated_at"}
+    assert gone["candidates"][0]["day"] == "2026-09-22"
+    assert {r["mood"] for r in gone["candidates"]} == {"okay"}
 
 
 async def test_another_users_tools_cannot_touch_my_entry(journal_client, journal_user):
     t = tools()
     saved = await t.journal_write(ctx(journal_user), RUN, "good", date(2026, 10, 5))
     other = ctx("someone-else")
-    assert await t.journal_update(other, saved["id"], mood="bad") == {"error": "not_found"}
-    assert await t.journal_delete(other, saved["id"]) == {"error": "not_found"}
+    assert await t.journal_update(other, saved["id"], mood="bad") == not_found("entry", [])
+    assert await t.journal_delete(other, saved["id"]) == not_found("entry", [])
     assert await t.journal_list(other, month="2026-10") == []
 
 
