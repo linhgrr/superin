@@ -99,7 +99,7 @@ _FUND = (
     " out otherwise -- never guess one. Such an expense stays out of the month's budget. The result not_found lists"
     " every fund as candidates and logs nothing: pick the one the user meant and call again, or ask them which one,"
     " or whether to log it without a fund. The result bad_fund means that fund is in another currency than the"
-    " expense: ask the user which they meant."
+    " expense and nothing was logged: ask whether to log it without a fund, or in the fund's currency."
 )
 _KEEPS_FUND = (
     " An expense paid from a fund keeps it; the result bad_fund means that fund is in another currency, so the"
@@ -219,7 +219,8 @@ async def _fund_miss(ctx: AppContext) -> dict:
 
 @tool(
     "expenses.log",
-    'Log one expense the user made. amount is a decimal string such as "14.50".'
+    "Log one expense the user made, optionally paid from a fund. Returns the expense and a card. amount is a decimal"
+    ' string such as "14.50".'
     + _CURRENCY
     + _DAY
     + _CATEGORY
@@ -761,12 +762,13 @@ _REPAY = (
     + _LOAN_DATE
     + " Returns the loan and a card. The result not_found lists the open loans as candidates: pick the one the user"
     " meant and call again with its id, or ask them whether to record a new one with expenses.lend. The result"
-    " repay_over gives what remains: tell the user, never record more."
+    " repay_over gives what remains: tell the user, never record more. A settled loan's id answers repay_over with"
+    " remaining 0."
 )
 _LOANS = (
-    "List the user's loans, with the id expenses.repay needs: what each person owes the user (lent) and what the user"
-    " owes each person (borrowed), what remains of each, its repayments and its due date. Open loans only, unless"
-    " include_settled."
+    "List the user's loans with their ids; call before expenses.repay. Returns each loan with its id, person,"
+    " direction (lent: they owe the user, borrowed: the user owes them), what remains, its repayments and its due"
+    " date. Open loans only, unless include_settled."
 )
 
 
@@ -924,8 +926,8 @@ _GOAL_UPDATE = (
     "Change one of the user's funds: its target amount, or the day they want it by (due, YYYY-MM-DD), or clear_due to"
     ' remove the date ("dat han quy Mua nha 23/10/2030", "doi muc tieu quy Tet thanh 15tr"). It never renames or'
     " deletes a fund: the user does that on the Funds screen, which the card's Open button opens. Returns the fund and"
-    " a card; the result's pace is how much to save a month; quote it as given, in the fund's currency, and never"
-    " convert it to other units."
+    " a card. Its pace is how much to save a month; quote it as given, in the fund's currency, and never convert it"
+    " to other units."
     " goal_id is the id from expenses.goals: match the user's words to a fund name yourself."
     ' target is a decimal string such as "15000000", in the fund\'s currency; leave it out to keep'
     " it. due may be any day, past or future; leave it out to keep it, and never pass it with clear_due. The result"
