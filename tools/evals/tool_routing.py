@@ -484,7 +484,7 @@ CASES = [
     # and the key is the one right answer.
     Case(
         "vi-category/renamed-default",
-        "thu cung 200k",
+        "chi 200k cho thu cung",
         "expenses.log",
         (*_NOT_AN_EXPENSE, "expenses.category_create"),
         lambda s: s.only_added("200000", "VND") and s.added_in == ["health"],

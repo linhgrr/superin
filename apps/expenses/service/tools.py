@@ -80,8 +80,9 @@ _MONTH = " month is YYYY-MM and defaults to the user's current month."
 
 _CATEGORY = (
     " category is its key from expenses.categories: match the user's words to a category name yourself, then pass"
-    " that row's key. The user may have renamed a category or made their own, so when the words name no usual"
-    " category, read expenses.categories before asking anything. When none fits, ask the user whether to create one"
+    " that row's key. The user may have renamed a category or made their own, so read expenses.categories once in"
+    " the conversation before the first category you pass, and match against its names, not the usual ones. When"
+    " none fits, ask the user whether to create one"
     " -- never create one they did not ask for."
     " An unknown category key answers not_found with entity category; each candidate's id is the category key: pick"
     " one and call again with it as category."
@@ -687,7 +688,8 @@ async def expenses_net_worth(ctx: AppContext, currency: Currency | None = None) 
     "expenses.accounts",
     "List the user's accounts with their ids; call it to get an id for expenses.balance_set or expenses.goal_create."
     " Assets first then debts, each oldest first. Returns accounts: id, name, kind, type, currency and balance (a"
-    " decimal string in the account's currency).",
+    " decimal string in the account's currency). When none is the account the user named, call no other tool: name"
+    " the accounts they have and ask whether to add it; never call expenses.account_create in the same turn.",
     read_only=True,
 )
 async def expenses_accounts(ctx: AppContext) -> dict:
@@ -709,7 +711,10 @@ async def expenses_accounts(ctx: AppContext) -> dict:
 @tool(
     "expenses.account_create",
     "Add an account the user keeps a balance for, with its balance now. Only when the user asked for a new account"
-    " or agreed to one you proposed; never create one because a name was not found." + _ACCOUNT + _AS_OF + _CURRENCY,
+    " or agreed to one you proposed in an earlier turn; never create one because a name was not found."
+    + _ACCOUNT
+    + _AS_OF
+    + _CURRENCY,
 )
 async def expenses_account_create(
     ctx: AppContext,
@@ -757,7 +762,8 @@ async def expenses_account_create(
     + _AS_OF
     + " Returns the account with its new balance and a net worth card. The result not_found lists the user's accounts"
     " as candidates: pick the one the user meant and call again with its id, or ask them whether to add it with"
-    " expenses.account_create; never create one unasked.",
+    " expenses.account_create; never create one unasked. When no account fits the user's words, call no other tool:"
+    " ask whether to add it.",
 )
 async def expenses_balance_set(ctx: AppContext, account_id: str, balance: Balance, as_of: date | None = None) -> dict:
     row = await ctx.repo(ExpenseAccount).get(account_id)
