@@ -55,8 +55,10 @@ async def _miss(ctx: AppContext) -> dict:
 
 @tool(
     "habits.list",
-    "List the user's habits: id, name, streak (consecutive days; still alive when the last check-in was"
-    " yesterday), checked_today, and week (the last 7 days, oldest first, true where checked in).",
+    "List the user's habits with their ids; call it first whenever the user says they did something that may be"
+    " one of their habits, before asking them anything. Returns each habit's id, name, streak (consecutive days;"
+    " still alive when the last check-in was yesterday), checked_today, and week (the last 7 days, oldest first,"
+    " true where checked in).",
     read_only=True,
 )
 async def habits_list(ctx: AppContext) -> list[dict] | dict:
@@ -90,10 +92,12 @@ async def habits_create(ctx: AppContext, name: HabitName) -> dict:
 @tool(
     "habits.check_in",
     "Record that the user did a habit today or on a recent day. habit_id is the id from habits.list: match the"
-    " user's words to a habit yourself, by meaning. To start tracking something new, call habits.create first; it"
-    " returns the id. Returns the habit with its new streak and week. The result not_found lists every habit as"
-    " candidates: pick the one the user meant and call again with its id, or ask them. A second check-in on the"
-    " same day changes nothing." + _DAY,
+    " user's words to a habit yourself, by meaning. When the user says they did something ('hom nay doc sach roi',"
+    " 'ran 5k today') and a habit fits, check it in: do not ask whether to record it. When none fits, ask whether"
+    " to start tracking it; to start tracking something new, call habits.create first; it returns the id. Returns"
+    " the habit with its new streak and week. The result not_found lists every habit as candidates: pick the one"
+    " the user meant and call again with its id, or ask them. A second check-in on the same day changes nothing."
+    + _DAY,
 )
 async def habits_check_in(ctx: AppContext, habit_id: str, day: date | None = None) -> dict:
     today = _today(ctx)
