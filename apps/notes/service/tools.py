@@ -1,6 +1,6 @@
 from pydantic import TypeAdapter, ValidationError
 
-from server.sdk import AppContext, tool, utc_now
+from server.sdk import AppContext, not_found, tool, utc_now
 
 from .models import Note, NoteBody, NoteQuery, NoteTags, NoteTitle, to_out
 
@@ -91,6 +91,21 @@ def _rows(notes: list[Note]) -> list[dict]:
     return [to_out(note).model_dump(mode="json") | {"body": _excerpt(note.body)} for note in notes]
 
 
+_MISS = (
+    " The result not_found lists the newest notes as candidates: pick the one the user meant and call again with its"
+    " id, or ask them."
+)
+
+
+async def _miss(ctx: AppContext) -> dict:
+    """A note id that is no note of the user's: notes.list's rows, SEARCH_LIMIT of them for SEARCH_LIMIT's reason
+    (plan ruling 4), the title under name."""
+    repo = ctx.repo(Note)
+    rows = _rows(await repo.find().sort("-updated_at", "-_id").limit(SEARCH_LIMIT).to_list())
+    candidates = [{"id": r.pop("id"), "name": r.pop("title"), **r} for r in rows]
+    return not_found("note", candidates, total=await repo.count())
+
+
 @tool(
     "notes.search",
     "Search the user's notes by words in the title or body. "
@@ -125,7 +140,8 @@ async def notes_list(ctx: AppContext, tag: str | None = None) -> list[dict]:
 @tool(
     "notes.update",
     "Change a note by its id (from notes.list or notes.search): a new title, a new set of tags, or"
-    " append, which adds text to the end of the body on a new line. Leave out what stays the same.",
+    " append, which adds text to the end of the body on a new line. Leave out what stays the same."
+    " Returns the updated note and a card." + _MISS,
 )
 async def notes_update(
     ctx: AppContext,
@@ -141,7 +157,7 @@ async def notes_update(
     repo = ctx.repo(Note)
     note = await repo.get(note_id)
     if note is None:
-        return {"error": "not_found"}
+        return await _miss(ctx)
     fields: dict = {"updated_at": utc_now()}  # bumped on every edit, as update_note does
     if title is not None:
         fields["title"] = title
@@ -155,15 +171,19 @@ async def notes_update(
             return {"error": "too_long"}
     updated = await repo.update(note_id, fields)
     if updated is None:  # deleted while this ran
-        return {"error": "not_found"}
+        return await _miss(ctx)
     return _rows([updated])[0] | {"display": _display(updated)}
 
 
-@tool("notes.delete", "Delete a note by its id (from notes.list or notes.search). Only when the user asks.")
+@tool(
+    "notes.delete",
+    "Delete a note by its id (from notes.list or notes.search). Only when the user asks. Returns the deleted id."
+    + _MISS,
+)
 async def notes_delete(ctx: AppContext, note_id: str) -> dict:
     deleted = await ctx.repo(Note).delete(note_id)
     if deleted is None:
-        return {"error": "not_found"}
+        return await _miss(ctx)
     return {"deleted": str(deleted.id)}
 
 

@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 
 from pydantic import ValidationError
 
-from server.sdk import AppContext, AppError, Repeat, Schedule, as_utc, tool, utc_now
+from server.sdk import AppContext, AppError, Repeat, Schedule, as_utc, not_found, tool, utc_now
 
 from .models import REMINDER_TYPE, ReminderText, to_out
 
@@ -103,10 +103,28 @@ async def reminders_list(ctx: AppContext) -> list[dict]:
     return [_result(ctx, schedule) for schedule in await ctx.schedules()]
 
 
-@tool("reminders.delete", "Delete one reminder by its id (from reminders.list).")
+# A miss's candidates (tool contract v2 section 1.1, plan ruling 4): 10, not 20. One reminder row at every field's cap
+# (a 200-character text, a weekly repeat, a long zone name) serializes to about 600 characters.
+MISS_ROWS = 10
+
+
+async def _miss(ctx: AppContext) -> dict:
+    """A reminder id that is no reminder of the user's: reminders.list's first rows, next to fire first, the text
+    under name. A schedule carries no creation time a tool can read (plan ruling 5)."""
+    schedules = await ctx.schedules()
+    rows = [_result(ctx, s) for s in schedules[:MISS_ROWS]]
+    candidates = [{"id": r.pop("id"), "name": r.pop("text"), **r} for r in rows]
+    return not_found("reminder", candidates, total=len(schedules))
+
+
+@tool(
+    "reminders.delete",
+    "Delete one reminder by its id (from reminders.list). Returns the deleted id. The result not_found lists the"
+    " reminders as candidates: pick the one the user meant and call again with its id, or ask them.",
+)
 async def reminders_delete(ctx: AppContext, reminder_id: str) -> dict:
     if not await ctx.unschedule(reminder_id):
-        return {"error": "not_found"}
+        return await _miss(ctx)
     return {"deleted": reminder_id}
 
 

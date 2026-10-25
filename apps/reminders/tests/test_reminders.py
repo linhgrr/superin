@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 from server import schedules
 from server.models import ScheduledJob
 from server.schedules import fire_due
-from server.sdk import AppContext, utc_now
+from server.sdk import HINTS, AppContext, not_found, utc_now
 from server.tests.conftest import auth_headers
 
 BASE = "/v1/apps/reminders/reminders"
@@ -121,7 +121,20 @@ async def test_the_tool_lists_and_deletes(reminders_app):
     listed = await tools.reminders_list(_ctx())
     assert [item["id"] for item in listed] == [added["id"]]
     assert await tools.reminders_delete(_ctx(), reminder_id=added["id"]) == {"deleted": added["id"]}
-    assert await tools.reminders_delete(_ctx(), reminder_id=added["id"]) == {"error": "not_found"}
+    assert await tools.reminders_delete(_ctx(), reminder_id=added["id"]) == not_found("reminder", [])
+
+
+async def test_a_reminder_miss_lists_the_reminders_next_to_fire_with_a_total(reminders_app):
+    tools = _tools()
+    for n in range(11):
+        await tools.reminders_add(_ctx(), text=f"r {n}", time=f"{7 + n:02d}:00", every="day")
+    out = await tools.reminders_delete(_ctx(), reminder_id="0" * 24)
+    assert (out["error"], out["entity"], out["total"], out["hint"]) == ("not_found", "reminder", 11, HINTS["reminder"])
+    # reminders.list's first 10 (plan ruling 4), in its order, the text under name.
+    listed = await tools.reminders_list(_ctx())
+    assert out["candidates"] == [{"id": r.pop("id"), "name": r.pop("text"), **r} for r in listed[:10]]
+    assert len(await tools.reminders_list(_ctx())) == 11
+    assert "not_found lists the reminders" in tools.reminders_delete.__tool__.description
 
 
 async def test_a_due_reminder_is_pushed_with_its_text(reminders_client, reminders_app):

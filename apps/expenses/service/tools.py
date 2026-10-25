@@ -155,6 +155,27 @@ def _row(expense: Expense, names: dict[str, str]) -> dict:
     return to_out(expense, names).model_dump(mode="json")
 
 
+# A miss's candidates (tool contract v2 section 1.1, plan ruling 4): 15, not 20. One row at every field's cap
+# serializes to 428 characters, so 20 with the envelope would pass dispatch's 8,000 and cut the JSON mid-string.
+MISS_ROWS = 15
+_EXPENSE_MISS = (
+    " The result not_found lists the newest expenses as candidates: pick the one the user meant and call again with"
+    " its id, or ask them."
+)
+
+
+async def _expense_miss(ctx: AppContext) -> dict:
+    """An expense id that is no expense of the user's: the newest, in expenses.list's order, the title under name."""
+    repo = ctx.repo(Expense)
+    rows = await repo.find().sort("-spent_on", "-_id").limit(MISS_ROWS).to_list()
+    names = await fund_names(ctx)
+    candidates = []
+    for expense in rows:
+        row = _row(expense, names)
+        candidates.append({"id": row.pop("id"), "name": row.pop("title"), **row})
+    return not_found("expense", candidates, total=await repo.count())
+
+
 async def _card(ctx: AppContext, expense: Expense, event: str, category: ExpenseCategory | None) -> dict:
     # Plugin-owned keys, read only by Expenses' own ChatCard (apps/expenses/ui). Data and
     # codes, never prose: the client words "This month on food" in the user's language.
@@ -319,8 +340,11 @@ async def expenses_summary(ctx: AppContext, month: Month | None = None) -> dict:
 
 @tool(
     "expenses.update",
-    "Change an expense by its id (from expenses.list): any of amount, currency, title, category, spent_on."
-    " Leave out what stays the same." + _CATEGORY + _KEEPS_FUND,
+    "Correct a logged expense by its id (from expenses.list): any of amount (a decimal string), currency (ISO 4217),"
+    " title, category, spent_on (YYYY-MM-DD). Leave out what stays the same. Returns the updated expense and a card."
+    + _CATEGORY
+    + _KEEPS_FUND
+    + _EXPENSE_MISS,
 )
 async def expenses_update(
     ctx: AppContext,
@@ -343,7 +367,7 @@ async def expenses_update(
         # Its fund must be in the new currency (spec §1.2, ruling 3): the same check as the PATCH.
         before = await repo.get(expense_id)
         if before is None:
-            return {"error": "not_found"}
+            return await _expense_miss(ctx)
         try:
             await check_expense_fund(ctx, before, before.fund, currency)
         except AppError as e:
@@ -352,16 +376,19 @@ async def expenses_update(
     fields = {k: v for k, v in given.items() if v is not None}
     expense = await repo.update(expense_id, to_mongo(fields)) if fields else await repo.get(expense_id)
     if expense is None:
-        return {"error": "not_found"}
+        return await _expense_miss(ctx)
     out = _row(expense, await fund_names(ctx))
     out["display"] = await _card(ctx, expense, "updated", find_category(await user_categories(ctx), expense.category))
     return out
 
 
-@tool("expenses.delete", "Delete an expense by its id (from expenses.list).")
+@tool(
+    "expenses.delete",
+    "Remove one logged expense by its id (from expenses.list). Returns the deleted id." + _EXPENSE_MISS,
+)
 async def expenses_delete(ctx: AppContext, expense_id: str) -> dict:
     if await ctx.repo(Expense).delete(expense_id) is None:
-        return {"error": "not_found"}
+        return await _expense_miss(ctx)
     return {"deleted": expense_id}
 
 

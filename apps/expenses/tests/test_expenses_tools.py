@@ -101,20 +101,35 @@ async def test_update_changes_fields_and_cards_updated(expenses_client, expenses
     assert card["params"]["event"] == "updated" and card["params"]["monthTotal"] == "15.75"
 
 
-async def test_update_and_delete_unknown_ids_say_not_found(expenses_client, expenses_user):
+async def test_an_expense_miss_lists_the_newest_expenses_with_a_total(expenses_client, expenses_user):
     t = tools()
     c = ctx(expenses_user)
-    assert await t.expenses_update(c, "0" * 24, title="x") == {"error": "not_found"}
-    assert await t.expenses_update(c, "garbage", title="x") == {"error": "not_found"}
-    assert await t.expenses_delete(c, "0" * 24) == {"error": "not_found"}
+    assert await t.expenses_update(c, "0" * 24, title="x") == not_found("expense", [])
+    for d in range(1, 18):
+        await t.expenses_log(c, Decimal("1"), f"day {d}", "food", "VND", date(2026, 9, d))
+    for out in (
+        await t.expenses_update(c, "0" * 24, title="x"),
+        await t.expenses_update(c, "garbage", currency="USD"),
+        await t.expenses_delete(c, "0" * 24),
+    ):
+        assert (out["error"], out["entity"], out["total"]) == ("not_found", "expense", 17)
+        assert out["hint"] == HINTS["expense"]
+        # expenses.list's order; 15, not 20, so the worst-case rows fit the result cap (plan ruling 4).
+        assert [r["name"] for r in out["candidates"]] == [f"day {d}" for d in range(17, 2, -1)]
+    first = out["candidates"][0]
+    extras = ["amount", "currency", "category", "spent_on", "created_at", "fund", "fund_name"]
+    assert list(first) == ["id", "name", *extras]
+    assert len(await t.expenses_list(c, month="2026-09", limit=50)) == 17
+    for fn in (t.expenses_update, t.expenses_delete):
+        assert "not_found lists the newest expenses" in fn.__tool__.description
 
 
 async def test_another_users_tools_cannot_touch_my_expense(expenses_client, expenses_user):
     t = tools()
     logged = await t.expenses_log(ctx(expenses_user), Decimal("14"), "Lunch", "food", "USD", date(2026, 10, 5))
     other = ctx("someone-else")
-    assert await t.expenses_update(other, logged["id"], title="x") == {"error": "not_found"}
-    assert await t.expenses_delete(other, logged["id"]) == {"error": "not_found"}
+    assert await t.expenses_update(other, logged["id"], title="x") == not_found("expense", [])
+    assert await t.expenses_delete(other, logged["id"]) == not_found("expense", [])
     assert await t.expenses_list(other, month="2026-10") == []
 
 

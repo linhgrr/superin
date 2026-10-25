@@ -1,11 +1,18 @@
 from zoneinfo import ZoneInfo
 
-from server.sdk import AppContext, UtcMillis, as_utc, tool
+from server.sdk import AppContext, UtcMillis, as_utc, not_found, tool
 
 from .models import TaskTitle, TodoTask, to_out
 from .schedule import drop_due_schedule, sync_due_schedule
 
 _DUE = " due_at is the user's local date-time, as on their clock; results echo it as due_local."
+_MISS = (
+    " The result not_found lists the newest tasks as candidates: pick the one the user meant and call again with its"
+    " id, or ask them."
+)
+# A miss's candidates (tool contract v2 section 1.1, plan ruling 4): 10, not 20. A title may be 500 characters, so one
+# row at every field's cap serializes to 679 characters and 20 would pass dispatch's 8,000-character cap.
+MISS_ROWS = 10
 
 
 def _out(ctx: AppContext, task: TodoTask) -> dict:
@@ -24,6 +31,18 @@ def _card(task: TodoTask, event: str) -> dict:
     if task.due_at is not None:
         params["dueAt"] = str(int(as_utc(task.due_at).timestamp() * 1000))
     return {"app_id": "todo", "title": task.title, "params": params}
+
+
+async def _miss(ctx: AppContext) -> dict:
+    """A task id that is no task of the user's: the newest tasks, done or not (todo.update can reopen one), each as
+    todo.list shows it with the title under name."""
+    repo = ctx.repo(TodoTask)
+    rows = await repo.find().sort("-created_at", "-_id").limit(MISS_ROWS).to_list()
+    candidates = []
+    for task in rows:
+        row = _out(ctx, task)
+        candidates.append({"id": row.pop("id"), "name": row.pop("title"), **row})
+    return not_found("task", candidates, total=await repo.count())
 
 
 @tool("todo.add", "Add a new task to the user's to-do list." + _DUE)
@@ -73,8 +92,8 @@ async def todo_list(
 
 @tool(
     "todo.update",
-    "Update a task by id: change its title, mark it done/undone, or set its deadline;"
-    " clear_due=true removes the deadline." + _DUE,
+    "Update a task by id (from todo.list): change its title, mark it done/undone, or set its deadline;"
+    " clear_due=true removes the deadline. Returns the updated task." + _DUE + _MISS,
 )
 async def todo_update(
     ctx: AppContext,
@@ -97,7 +116,7 @@ async def todo_update(
         fields["due_at"] = due_at
     task = await ctx.repo(TodoTask).update(task_id, fields) if fields else await ctx.repo(TodoTask).get(task_id)
     if task is None:
-        return {"error": "not_found"}
+        return await _miss(ctx)
     await sync_due_schedule(ctx, task)
     out = _out(ctx, task)
     # A card only when the call (un)did the task: a rename or a new deadline is not an
@@ -107,11 +126,15 @@ async def todo_update(
     return out
 
 
-@tool("todo.delete", "Delete a task by its id (from todo.list). To finish a task, use todo.update with done instead.")
+@tool(
+    "todo.delete",
+    "Delete a task by its id (from todo.list). To finish a task, use todo.update with done instead."
+    " Returns the deleted id." + _MISS,
+)
 async def todo_delete(ctx: AppContext, task_id: str) -> dict:
     task = await ctx.repo(TodoTask).delete(task_id)
     if task is None:
-        return {"error": "not_found"}
+        return await _miss(ctx)
     await drop_due_schedule(ctx, str(task.id))
     # The stored id, whatever spelling of it the model passed.
     return {"deleted": str(task.id)}
