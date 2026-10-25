@@ -96,18 +96,6 @@ async def test_check_type_holds_each_kinds_list(expenses_client):
     assert a.ACCOUNT_CAP == 30
 
 
-async def test_an_account_is_found_by_id_or_by_name_ignoring_case_accents_and_spacing(expenses_client, expenses_user):
-    a, c = accounts(), ctx(expenses_user)
-    await a.create_account(c, account_in(name="Ví  MoMo", type="ewallet"))
-    await a.create_account(c, account_in(name="Cash", type="cash"))
-    await a.create_account(c, account_in(name="Cash", type="cash", currency="USD", balance=Decimal("50")))
-    rows = await a.user_accounts(c)
-    assert [r.name for r in a.find_accounts(rows, "vi momo")] == ["Ví  MoMo"]
-    assert [r.currency for r in a.find_accounts(rows, " CASH ")] == ["VND", "USD"]
-    assert a.find_accounts(rows, str(rows[1].id)) == [rows[1]]
-    assert a.find_accounts(rows, "Techcombank") == []
-
-
 async def test_dates_are_bounded_below_and_above(expenses_client, expenses_user):
     a, c, t = accounts(), ctx(expenses_user), utc_today()
     with pytest.raises(AppError) as e:

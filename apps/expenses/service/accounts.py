@@ -7,7 +7,7 @@ from decimal import Decimal
 from pydantic import ValidationError
 from pymongo.errors import DuplicateKeyError
 
-from server.sdk import AppContext, AppError, fold
+from server.sdk import AppContext, AppError
 
 from .budgets import plain_amount
 from .models import (
@@ -88,16 +88,6 @@ async def find_account(ctx: AppContext, account_id: str) -> ExpenseAccount:
     if row is None:
         raise _not_found()
     return row
-
-
-def find_accounts(rows: list[ExpenseAccount], text: str) -> list[ExpenseAccount]:
-    """An id, else every account whose name matches ignoring case, accents and spacing (spec §5.1). Names are not
-    unique, so this may be several."""
-    by_id = [r for r in rows if str(r.id) == text]
-    if by_id:
-        return by_id
-    wanted = fold(text)
-    return [r for r in rows if fold(r.name) == wanted]
 
 
 async def _upsert_snapshot(ctx: AppContext, account_id: str, day: date, balance: Decimal) -> None:

@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 
 from server.sdk import AppContext, AppError, fold, not_found, tool
 
-from .accounts import ACCOUNT_TYPES, create_account, find_accounts, set_balance, to_account_out, user_accounts
+from .accounts import ACCOUNT_TYPES, create_account, set_balance, to_account_out, user_accounts
 from .budgets import active_limits, versions, write_limits
 from .categories import (
     DEFAULTS,
@@ -548,6 +548,24 @@ def _account_row(row: ExpenseAccount) -> dict:
     return to_account_out(row).model_dump(mode="json")
 
 
+def _account_candidate(row: ExpenseAccount) -> dict:
+    # An account candidate (tool contract v2 §1.1): what a miss lists to choose from.
+    return {
+        "id": str(row.id),
+        "name": row.name,
+        "kind": row.kind,
+        "currency": row.currency,
+        "balance": f"{row.balance:f}",
+    }
+
+
+# goal_create's account miss (tool contract v2 §2.2): the one non-search miss whose hint is not the entity's own.
+ASSETS_ONLY_HINT = (
+    "No asset account has that id; a fund links only to an asset account, never a debt. Pick the right one from"
+    " candidates and call again with its id; if none is what the user meant, ask them."
+)
+
+
 def _net_row(n: CurrencyNet) -> dict:
     f = n.figures
     return {
@@ -558,6 +576,7 @@ def _net_row(n: CurrencyNet) -> dict:
         "change_vs_last_month": None if f.change_vs_last_month is None else f"{f.change_vs_last_month:f}",
         "accounts": [
             {
+                "id": str(a.id),
                 "name": a.name,
                 "kind": a.kind,
                 "type": a.type,
@@ -605,7 +624,8 @@ async def _card_after_write(ctx: AppContext, row: ExpenseAccount, event: str) ->
 
 @tool(
     "expenses.net_worth",
-    "The user's net worth per currency: what their asset accounts hold minus what their debt accounts owe, plus what"
+    "Read the user's net worth per currency (use expenses.accounts instead for just the account list and ids): what"
+    " their asset accounts hold minus what their debt accounts owe, plus what"
     " people still owe the user (lent) and minus what the user still owes people (borrowed); loans lists the open"
     " ones. Also each account's balance and the day it is from, and the change since the end of last month."
     " Balances are only what the user set; nothing else moves them. currency picks which currency the card shows.",
@@ -617,6 +637,29 @@ async def expenses_net_worth(ctx: AppContext, currency: Currency | None = None) 
         return {"currencies": []}
     shown = next((n for n in nets if n.currency == currency), nets[0])
     return {"currencies": [_net_row(n) for n in nets], "display": _net_worth_card(shown, "net_worth", None)}
+
+
+@tool(
+    "expenses.accounts",
+    "List the user's accounts with their ids; call it to get an id for expenses.balance_set or expenses.goal_create."
+    " Assets first then debts, each oldest first. Returns accounts: id, name, kind, type, currency and balance (a"
+    " decimal string in the account's currency).",
+    read_only=True,
+)
+async def expenses_accounts(ctx: AppContext) -> dict:
+    return {
+        "accounts": [
+            {
+                "id": str(r.id),
+                "name": r.name,
+                "kind": r.kind,
+                "type": r.type,
+                "currency": r.currency,
+                "balance": f"{r.balance:f}",
+            }
+            for r in await user_accounts(ctx)
+        ]
+    }
 
 
 @tool(
@@ -663,37 +706,24 @@ async def expenses_account_create(
 
 @tool(
     "expenses.balance_set",
-    "Set an account's balance as of a day; the amount is in the account's currency." + _BALANCE + " account is the"
-    " account's name or its id. The result unknown_account lists the user's accounts: ask which one they meant, or"
-    " whether to add it with expenses.account_create -- never create one unasked. The result ambiguous_account lists"
-    " the matches with their ids: ask which one, then call again with its id. balance is a decimal string, at least"
-    " 0." + _AS_OF,
+    "Set an account's balance as of a day; the amount is in the account's currency." + _BALANCE + " account_id is the"
+    " account's id from expenses.accounts: match the user's words to an account name yourself. Returns the account"
+    " with its new balance and a net worth card. The result not_found"
+    " lists the user's accounts as candidates: pick the one the user meant and call again with its id, or ask them"
+    " whether to add it with expenses.account_create -- never create one unasked. balance is a decimal string, at"
+    " least 0." + _AS_OF,
 )
-async def expenses_balance_set(
-    ctx: AppContext, account: AccountName, balance: Balance, as_of: date | None = None
-) -> dict:
-    rows = await user_accounts(ctx)
-    found = find_accounts(rows, account)
-    if not found:
-        return {
-            "error": "unknown_account",
-            "accounts": [{"name": r.name, "kind": r.kind, "currency": r.currency} for r in rows],
-        }
-    if len(found) > 1:
-        return {
-            "error": "ambiguous_account",
-            "accounts": [
-                {"id": str(r.id), "name": r.name, "kind": r.kind, "currency": r.currency, "balance": f"{r.balance:f}"}
-                for r in found
-            ],
-        }
+async def expenses_balance_set(ctx: AppContext, account_id: str, balance: Balance, as_of: date | None = None) -> dict:
+    row = await ctx.repo(ExpenseAccount).get(account_id)
+    if row is None:
+        return not_found("account", [_account_candidate(r) for r in await user_accounts(ctx)])
     if as_of is not None and _is_future(ctx, as_of):
         return {"error": "future_date"}
     day = as_of or _today(ctx)
     if day is None:
         return {"error": "timezone_unknown"}
     try:
-        row = await set_balance(ctx, found[0], balance, day)
+        row = await set_balance(ctx, row, balance, day)
     except AppError as e:
         return _error(e)
     out = _account_row(row)
@@ -850,18 +880,19 @@ async def expenses_loans(ctx: AppContext, person: LoanPerson | None = None, incl
 
 # Funds (spec §5.1). ASCII only, as every description here: the Vietnamese phrases are written unaccented.
 _GOAL_CREATE = (
-    "Create a fund the user saves toward: a target amount and, if they said one, the day they want it by"
+    "Create a fund (a savings goal) the user saves toward; to change one use expenses.goal_update. Returns the fund"
+    " and a card. A fund has a target amount and, if they said one, the day they want it by"
     ' ("tao quy mua laptop 20tr", "lap quy Tet 10tr", "start an emergency fund of $3000"). Only when the user asked'
     " for a fund or agreed to one you proposed; never create one because a name was not found. It is not an"
     " expense, and it moves no account's balance. name is the fund's name without the word fund (quy). target is a"
     ' decimal string such as "20000000". due is the day they want it by, YYYY-MM-DD; leave it out when they named'
-    " none. account links the fund to one of the user's asset accounts, by its name or its id, so the fund's"
-    " progress is that account's balance; leave it out unless the user asked for it. With an account, the fund is in"
-    " the account's currency. The result unknown_account lists the asset accounts; ambiguous_account lists the"
-    " matches with their ids: ask which one, then call again with its id. goal_exists means the user already has a"
-    " fund with that name: offer to change it with expenses.goal_update instead of creating another. A second fund"
-    " with the same name is made on the Funds screen. The result's pace is how much to save a month; quote it as"
-    " given, in the fund's currency, and never convert it to other units."
+    " none. account_id links the fund to one of the user's asset accounts, by its id from expenses.accounts, so the"
+    " fund's progress is that account's balance; leave it out unless the user asked for it. With an account, the fund"
+    " is in the account's currency. The result not_found lists the asset accounts as candidates: pick the one the user"
+    " meant and call again with its id. goal_exists means the user already has a fund with that name: offer to change"
+    " it with expenses.goal_update instead of creating another. A second fund with the same name is made on the Funds"
+    " screen. The result's pace is how much to save a month; quote it as given, in the fund's currency, and never"
+    " convert it to other units."
 )
 _GOAL_ADD = (
     "Put money into one of the user's funds or take some out. A positive amount puts money in"
@@ -949,7 +980,7 @@ async def expenses_goal_create(
     target: Amount,
     currency: Currency | None = None,
     due: Day | None = None,
-    account: AccountName | None = None,
+    account_id: str | None = None,
 ) -> dict:
     rows = await user_goals(ctx)
     twin = next((r for r in rows if fold(r.name) == fold(name)), None)
@@ -957,21 +988,12 @@ async def expenses_goal_create(
         # Names are unique to the chat only: the model offers goal_update, the Funds screen can still make a twin.
         return {"error": "goal_exists", "goal": _goal_row(await _goal_now(ctx, twin))}
     linked = None
-    if account is not None:
-        # Asset accounts only (deviation 8): a debt is no fund.
-        assets = [r for r in await user_accounts(ctx) if r.kind == "asset"]
-        found = find_accounts(assets, account)
-        if not found:
-            return {"error": "unknown_account", "accounts": [{"name": r.name, "currency": r.currency} for r in assets]}
-        if len(found) > 1:
-            return {
-                "error": "ambiguous_account",
-                "accounts": [
-                    {"id": str(r.id), "name": r.name, "currency": r.currency, "balance": f"{r.balance:f}"}
-                    for r in found
-                ],
-            }
-        linked = found[0]
+    if account_id is not None:
+        # Asset accounts only (deviation 8): a debt is no fund, so its id misses like a name does.
+        linked = await ctx.repo(ExpenseAccount).get(account_id)
+        if linked is None or linked.kind != "asset":
+            assets = [r for r in await user_accounts(ctx) if r.kind == "asset"]
+            return not_found("account", [_account_candidate(r) for r in assets], hint=ASSETS_ONLY_HINT)
         # The account's currency, unless the model passed another, which create_goal then refuses (goal_account).
         code = currency or linked.currency
     else:
@@ -1163,6 +1185,7 @@ TOOLS = [
     expenses_budget_set,
     expenses_budget_off,
     expenses_net_worth,
+    expenses_accounts,
     expenses_account_create,
     expenses_balance_set,
     expenses_lend,

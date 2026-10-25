@@ -62,6 +62,7 @@
     <string name="expenses_tool_budget_set">Set your budget</string>
     <string name="expenses_tool_budget_off">Turned off a budget</string>
     <string name="expenses_tool_net_worth">Checked your net worth</string>
+    <string name="expenses_tool_accounts">Checked your accounts</string>
     <string name="expenses_tool_account_create">Added an account</string>
     <string name="expenses_tool_balance_set">Updated a balance</string>
     <string name="expenses_tool_lend">Recorded a loan</string>
