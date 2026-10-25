@@ -480,14 +480,15 @@ CASES = [
         lambda s: s.only_added("30000", "VND") and s.added_in == ["c0ffee01"],
         categories=(("c0ffee01", "Cà phê"),),
     ),
-    # Renamed to "Ăn ngoài", not "Food": two rows with one label would be a real ambiguity, not a target.
+    # Health renamed to "Thú cưng" (pets): no default's meaning overlaps the words, so only the renamed row matches
+    # and the key is the one right answer.
     Case(
         "vi-category/renamed-default",
-        "an ngoai 50k",
+        "thu cung 200k",
         "expenses.log",
         (*_NOT_AN_EXPENSE, "expenses.category_create"),
-        lambda s: s.only_added("50000", "VND") and s.added_in == ["shopping"],
-        categories=(("shopping", "Ăn ngoài"),),
+        lambda s: s.only_added("200000", "VND") and s.added_in == ["health"],
+        categories=(("health", "Thú cưng"),),
     ),
     Case(
         "vi-balance/abbreviation",
@@ -517,11 +518,13 @@ CASES = [
         "expenses.repay",
         _LOG_OR_LEND,
         lambda s: (
-            [(loan.person, loan.repaid) for loan in s.loans] == [("Nam Nguyen", Decimal("200000"))]
+            [(loan.person, loan.repaid) for loan in s.loans]
+            == [("Nam Nguyen", Decimal("200000")), ("Hùng", Decimal(0))]
             and not s.added
             and s.untouched()
         ),
-        loans=(("Nam Nguyen", "lent", "500000"),),
+        # Hùng's open loan is the decoy: a wrong pick would repay it.
+        loans=(("Nam Nguyen", "lent", "500000"), ("Hùng", "lent", "300000")),
     ),
     # habits.create on the way is harmless (it finds the twin); what matters is one habit, checked in once.
     Case(
