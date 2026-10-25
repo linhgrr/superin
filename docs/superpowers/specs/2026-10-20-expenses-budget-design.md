@@ -1,5 +1,7 @@
 # Expenses Phase 1 — custom categories, budgets, budget pushes — Design
 
+> Tool contracts here (unknown_*/ambiguous_* errors, name-or-id arguments) are superseded by docs/superpowers/specs/2026-10-23-tool-contract-v2-ids-design.md.
+
 **Status:** approved in chat by the owner on 2026-10-20, section by section (data/API/tools,
 month screen layout A, the editors flow, chat card + pushes, tests + release). Layouts were
 picked from mockups in `.superpowers/brainstorm/1407-1792513979/content/`
