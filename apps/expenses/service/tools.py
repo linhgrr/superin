@@ -80,7 +80,9 @@ _MONTH = " month is YYYY-MM and defaults to the user's current month."
 
 _CATEGORY = (
     " category is its key from expenses.categories: match the user's words to a category name yourself, then pass"
-    " that row's key. When none fits, ask the user whether to create one -- never create one they did not ask for."
+    " that row's key. The user may have renamed a category or made their own, so when the words name no usual"
+    " category, read expenses.categories before asking anything. When none fits, ask the user whether to create one"
+    " -- never create one they did not ask for."
     " The result not_found lists the user's categories as candidates."
 )
 
@@ -783,9 +785,9 @@ _LEND = (
 _REPAY = (
     "Record that a loan was paid back, in part or in full: the person paid the user back, or the user paid the"
     ' person back ("Nam tra 200k roi", "da tra Lan 1tr", "Sam paid me back $50"). loan_id is the loan\'s id from'
-    " expenses.loans: match the person the user named to a loan yourself; when two open loans fit, ask which one,"
-    " never guess. amount is a decimal string in the loan's currency; leave it out when everything that remains was"
-    " paid."
+    " expenses.loans: match the person the user named to a loan yourself. When two or more open loans fit, do not"
+    " call this tool: ask which one and wait for the answer; never guess. amount is a decimal string in the loan's"
+    " currency; leave it out when everything that remains was paid."
     + _LOAN_DATE
     + " Returns the loan and a card. The result not_found lists the open loans as candidates: pick the one the user"
     " meant and call again with its id, or ask them whether to record a new one with expenses.lend. The result"
@@ -922,7 +924,8 @@ _GOAL_CREATE = (
     "Create a fund (a savings goal) the user saves toward; to change one use expenses.goal_update. A fund has a"
     " target amount and, if they said one, the day they want it by"
     ' ("tao quy mua laptop 20tr", "lap quy Tet 10tr", "start an emergency fund of $3000"). Only when the user asked'
-    " for a fund or agreed to one you proposed; never create one because a name was not found. Returns the fund and"
+    " for a new fund or agreed to one you proposed in an earlier turn; never create one because a fund they named"
+    " was not found. Returns the fund and"
     " a card. It is not an expense, and it moves no account's balance. name is the fund's name without the word fund"
     " (quy). target is a"
     ' decimal string such as "20000000". due is the day they want it by, YYYY-MM-DD; leave it out when they named'
@@ -942,8 +945,10 @@ _GOAL_ADD = (
     " account's balance. goal_id is the id from expenses.goals: match the user's words to a fund name yourself."
     ' amount is a decimal string in the fund\'s currency, such as "2000000" or "-500000". date is the user\'s local'
     " date, YYYY-MM-DD; never a future date; leave it out for today. note is anything else they said about it; leave"
-    " it out when there is nothing. Returns the fund and a card. The result not_found lists every fund as candidates:"
-    " pick the one the user meant and call again with its id, or ask them -- never create one unasked. The result"
+    " it out when there is nothing. Returns the fund and a card. When no fund fits the user's words, call no other"
+    " tool: name the funds they have and ask whether to create one; never call expenses.goal_create in the same turn."
+    " The result not_found lists every fund as candidates: pick the one the user meant and call again with its id, or"
+    " ask them -- never create one unasked. The result"
     " linked_goal means the fund follows an account's balance: use expenses.balance_set on that account instead. The"
     " result goal_overdrawn gives what the fund holds: tell the user, never take out more."
     " Spending money from a fund is not taking it out: log the expense with expenses.log and its fund_id."
