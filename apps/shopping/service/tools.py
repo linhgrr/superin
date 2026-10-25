@@ -95,13 +95,16 @@ _STALE = (
     " Ids that match no item come back in not_found, with candidates (the newest items still to buy) and a hint:"
     " match the user's words to a candidate's name yourself and call again with its id, or ask them. When no id"
     " matches, nothing changed: the result is the not_found error, with the missed ids under ids."
+    " With checked=false the item to restore is a bought one: call shopping.list with include_checked=true to find"
+    " its id."
 )
 
 
 @tool(
     "shopping.check",
     "Tick items off the shopping list as bought, by their ids (from shopping.list); checked=false puts"
-    " them back on the list to buy." + _STALE,
+    " them back on the list to buy. Returns updated (id, name, quantity) and not_found (ids that matched nothing)."
+    + _STALE,
 )
 async def shopping_check(ctx: AppContext, item_ids: ItemIds, checked: bool = True) -> dict:
     repo = ctx.repo(ShoppingItem)
@@ -109,7 +112,11 @@ async def shopping_check(ctx: AppContext, item_ids: ItemIds, checked: bool = Tru
     return await _report(ctx, "updated", results)
 
 
-@tool("shopping.remove", "Remove items from the shopping list, by their ids (from shopping.list)." + _STALE)
+@tool(
+    "shopping.remove",
+    "Delete items from the shopping list for good, by their ids (from shopping.list), when the user no longer"
+    " wants them; use shopping.check for items bought. Returns removed and not_found." + _STALE,
+)
 async def shopping_remove(ctx: AppContext, item_ids: ItemIds) -> dict:
     repo = ctx.repo(ShoppingItem)
     return await _report(ctx, "removed", [(i, await repo.delete(i)) for i in dict.fromkeys(item_ids)])

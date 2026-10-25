@@ -103,9 +103,10 @@ async def journal_list(ctx: AppContext, month: Month | None = None, limit: int =
 
 @tool(
     "journal.update",
-    "Change a journal entry by its id (from journal.list): any of text, mood, day. Leave out what stays"
-    " the same. Returns the updated entry. The result not_found lists the newest entries as candidates: pick the one"
-    " the user meant and call again with its id, or ask them." + _TEXT + _DAY,
+    "Change an existing journal entry by its id (from journal.list): any of text, mood, day; to add a new entry"
+    " use journal.write. Leave out what stays the same. Returns the updated entry. not_found lists the newest"
+    " entries as candidates (name is the text excerpt): pick the one the user meant and call again with its id, or"
+    " ask them." + _TEXT + _DAY,
 )
 async def journal_update(
     ctx: AppContext,
@@ -125,8 +126,8 @@ async def journal_update(
 
 @tool(
     "journal.delete",
-    "Delete a journal entry by its id (from journal.list). Returns the deleted id. The result not_found lists the"
-    " newest entries as candidates: pick the one the user meant, or ask them.",
+    "Delete a journal entry for good, by its id (from journal.list), only when the user asks. Returns the deleted"
+    " id. not_found lists the newest entries as candidates: pick the one the user meant, or ask them.",
 )
 async def journal_delete(ctx: AppContext, entry_id: str) -> dict:
     deleted = await ctx.repo(Entry).delete(entry_id)

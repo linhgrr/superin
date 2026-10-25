@@ -69,7 +69,8 @@ async def habits_list(ctx: AppContext) -> list[dict] | dict:
 @tool(
     "habits.create",
     "Start tracking a new daily habit without checking it in, e.g. when the user says they want to"
-    " meditate daily. Call habits.list first: if a habit with that meaning exists, use it instead.",
+    " meditate daily. Call habits.list first; if the habit exists, use its id. Returns the habit with its id and"
+    " created (false when one with that name is already tracked). At most 50 habits.",
 )
 async def habits_create(ctx: AppContext, name: HabitName) -> dict:
     today = _today(ctx)
@@ -113,8 +114,8 @@ async def habits_check_in(ctx: AppContext, habit_id: str, day: date | None = Non
 @tool(
     "habits.undo_check_in",
     "Remove a check-in the user made by mistake, by the habit's id (from habits.list). Returns the habit with its"
-    " recomputed streak. The result not_found lists every habit as candidates: pick the one the user meant, or ask"
-    " them." + _DAY,
+    " recomputed streak. If that day was not checked, nothing changes. The result not_found lists every habit as"
+    " candidates: pick the one the user meant, or ask them." + _DAY,
 )
 async def habits_undo_check_in(ctx: AppContext, habit_id: str, day: date | None = None) -> dict:
     today = _today(ctx)
