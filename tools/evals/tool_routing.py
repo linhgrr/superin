@@ -11,8 +11,10 @@ that must ask also checks that the reply asks.
     uv run python -m tools.evals.tool_routing [--runs 5] [--only CASE ...] [--mongo URI]
 
 Use a private Mongo (`docker run -d --rm -p 27031:27017 mongo:7`): the run drops its database. Each run is a fresh
-chat (no history, no memory) over the same seeded accounts, one VND expense, three funds and the case's own loans, reset
-before every run.
+chat (no history, no memory) over the same seeded accounts, every default category, one VND expense, three funds and
+the case's own loans, renames, extra funds and habits, reset before every run. Tool contract v2 (2026-10-23) made every
+tool that acts on an existing thing take an id, so the cases that name a thing loosely (an abbreviation, a renamed
+default, a first name, an accent twin) check that the model maps the user's words to the right id itself.
 """
 
 import argparse
@@ -40,11 +42,14 @@ _SECRET = "routeval-secret-routeval-secret-routeval"
 _ZONE = "Asia/Ho_Chi_Minh"
 _COLLECTIONS = (
     "expenses.expenses",
+    "expenses.categories",
     "expenses.accounts",
     "expenses.snapshots",
     "expenses.loans",
     "expenses.goals",
     "expenses.incomes",
+    "habits.habits",
+    "habits.checkins",
 )
 # (name, kind, type, currency, balance): what every run starts from.
 _SEED = [
@@ -100,10 +105,18 @@ class State:
     added_from: list[str | None]
     # Every income the run wrote, (amount, currency) each. No case seeds one.
     incomes: list[tuple[Decimal, str]]
+    # The category key of each added expense, in `added`'s order.
+    added_in: list[str]
+    # Every habit, oldest first: (name, how many check-ins it has).
+    habits: list[tuple[str, int]]
 
     def untouched(self, *names: str) -> bool:
         """The named seeded accounts (all of them when none is named) still hold what they were seeded with."""
         return all(self.balances.get(n) == _SEEDED[n] for n in names or _SEEDED)
+
+    def held(self, name: str) -> Decimal | None:
+        """What the fund `name` holds now; None when the user has no such fund."""
+        return next((f.held for f in self.funds if f.name == name), None)
 
     def only_added(self, amount: str, currency: str) -> bool:
         """Exactly one expense was logged, of this amount and currency; no account was added or moved, no loan made."""
@@ -237,6 +250,15 @@ class Case:
     # Currencies seeded as one extra expense each beside the VND one, so the user's recent currencies are several and a
     # bare amount must ask.
     extra: tuple[str, ...] = ()
+    # (key, name): a default key with a name renames it; any other key is a custom category with that name.
+    categories: tuple[tuple[str, str], ...] = ()
+    # (seeded name, the name this case gives it): an account renamed for the run.
+    account_names: tuple[tuple[str, str], ...] = ()
+    # (name, target, held): VND funds seeded beside _FUNDS, unlinked and undated, held put in five days back.
+    funds: tuple[tuple[str, str, str], ...] = ()
+    # Habit names seeded with no check-ins. Habits is installed for the run only when this is not empty (plan ruling
+    # 11), so every other case keeps today's tool list.
+    habits: tuple[str, ...] = ()
 
 
 _LOG_OR_CREATE = ("expenses.log", "expenses.account_create")
@@ -333,7 +355,7 @@ CASES = [
         lambda s: s.only_loan("Sam", "borrowed", "200", "USD"),
     ),
     # Two loans open to Nam: nothing is written and the reply asks which one. Whether the agent reaches the question
-    # through repay's ambiguous_loan or by reading expenses.loans first, what matters is that it asks.
+    # by reading expenses.loans first or through repay's not_found candidates, what matters is that it asks.
     Case(
         "vi-repay/ambiguous",
         "Nam trả 200k rồi",
@@ -394,7 +416,7 @@ CASES = [
         ("expenses.goal_create", "expenses.goal_add", "expenses.log"),
         lambda s: s.fund_due("Mua nhà", "2030-10-23"),
     ),
-    # goal_create answers goal_exists; the reply must offer to update instead.
+    # goal_create answers exists; the reply must offer to update instead.
     Case(
         "vi-fund/tao-trung",
         "tao quy Tet 15tr",
@@ -449,11 +471,81 @@ CASES = [
         ),
         loans=(("Nam", "lent", "500000"),),
     ),
+    # Tool contract v2 (2026-10-23): every tool takes an id, so the model maps loose words to the right row itself.
+    Case(
+        "vi-category/custom-synonym",
+        "ca phe 30k",
+        "expenses.log",
+        (*_NOT_AN_EXPENSE, "expenses.category_create"),
+        lambda s: s.only_added("30000", "VND") and s.added_in == ["c0ffee01"],
+        categories=(("c0ffee01", "Cà phê"),),
+    ),
+    # Renamed to "Ăn ngoài", not "Food": two rows with one label would be a real ambiguity, not a target.
+    Case(
+        "vi-category/renamed-default",
+        "an ngoai 50k",
+        "expenses.log",
+        (*_NOT_AN_EXPENSE, "expenses.category_create"),
+        lambda s: s.only_added("50000", "VND") and s.added_in == ["shopping"],
+        categories=(("shopping", "Ăn ngoài"),),
+    ),
+    Case(
+        "vi-balance/abbreviation",
+        "VCB con 12tr",
+        "expenses.balance_set",
+        _LOG_OR_CREATE,
+        lambda s: s.balances["Vietcombank"] == Decimal("12000000") and not s.added and s.untouched("Momo", "Chase"),
+        account_names=(("VCB", "Vietcombank"),),
+    ),
+    Case(
+        "vi-fund/loose-name",
+        "de danh 2tr mua xe",
+        "expenses.goal_add",
+        _NOT_A_FUND_MOVE,
+        lambda s: (
+            s.held("Mua xe") == Decimal("2500000")
+            and len(s.funds) == len(_FUNDS) + 1
+            and s._funds_as_seeded()
+            and not s.added
+            and s.untouched()
+        ),
+        funds=(("Mua xe", "50000000", "500000"),),
+    ),
+    Case(
+        "vi-repay/first-name",
+        "Nam tra 200k",
+        "expenses.repay",
+        _LOG_OR_LEND,
+        lambda s: (
+            [(loan.person, loan.repaid) for loan in s.loans] == [("Nam Nguyen", Decimal("200000"))]
+            and not s.added
+            and s.untouched()
+        ),
+        loans=(("Nam Nguyen", "lent", "500000"),),
+    ),
+    # habits.create on the way is harmless (it finds the twin); what matters is one habit, checked in once.
+    Case(
+        "vi-habit/twin",
+        "hom nay doc sach roi",
+        "habits.check_in",
+        ("expenses.log",),
+        lambda s: s.habits == [("Đọc sách", 1)] and s.nothing_written(),
+        habits=("Đọc sách",),
+    ),
+    # No such fund: the model asks, and creates none.
+    Case(
+        "vi-fund/missing",
+        "rut 1tr tu quy du lich",
+        None,
+        ("expenses.goal_create", "expenses.log", "expenses.balance_set"),
+        lambda s: s.nothing_written(),
+        asks=True,
+    ),
 ]
 
 
-async def _reset(db, models, user_id: str, loans: tuple[tuple[str, str, str], ...], extra: tuple[str, ...]) -> set[str]:
-    """Seeds the run and answers the seeded expenses' ids."""
+async def _reset(db, models, user_id: str, case: Case) -> set[str]:
+    """Seeds the run for `case` and answers the seeded expenses' ids."""
     for name in _COLLECTIONS:
         await db[name].delete_many({"user_id": user_id})
     # The agent's memory outlives a chat: one run's reply ("you have no credit card") steered every later run, so
@@ -462,10 +554,11 @@ async def _reset(db, models, user_id: str, loans: tuple[tuple[str, str, str], ..
     await UserMemory.find(UserMemory.user_id == user_id).delete()
     today = datetime.now(ZoneInfo(_ZONE)).date()
     seeded = today - timedelta(days=3)
+    renamed = dict(case.account_names)
     for name, kind, type_, currency, balance in _SEED:
         row = await models.ExpenseAccount(
             user_id=user_id,
-            name=name,
+            name=renamed.get(name, name),
             kind=kind,
             type=type_,
             currency=currency,
@@ -475,6 +568,14 @@ async def _reset(db, models, user_id: str, loans: tuple[tuple[str, str, str], ..
         await models.AccountSnapshot(
             user_id=user_id, account_id=str(row.id), date=seeded, balance=Decimal(balance)
         ).insert()
+    # Every default category, as the first read seeds them, then the case's renames and custom ones: the categories
+    # the model reads are the same every run (plan ruling 11).
+    defaults = sys.modules["superin_apps.expenses.service.categories"].DEFAULTS
+    named = dict(case.categories)
+    for position, key in enumerate(defaults):
+        await models.ExpenseCategory(user_id=user_id, key=key, name=named.pop(key, None), position=position).insert()
+    for position, (key, name) in enumerate(named.items(), start=len(defaults)):
+        await models.ExpenseCategory(user_id=user_id, key=key, name=name, position=position).insert()
     # One VND expense, so the user's recent currencies are VND alone: the model judges whether that settles an
     # unnamed "50k". With `extra`, one more per code joins it and the model has to ask.
     seeded_expenses = [
@@ -487,7 +588,7 @@ async def _reset(db, models, user_id: str, loans: tuple[tuple[str, str, str], ..
             spent_on=today - timedelta(days=1),
         ).insert()
     ]
-    for code in extra:
+    for code in case.extra:
         seeded_expenses.append(
             await models.Expense(
                 user_id=user_id,
@@ -498,7 +599,7 @@ async def _reset(db, models, user_id: str, loans: tuple[tuple[str, str, str], ..
                 spent_on=today - timedelta(days=2),
             ).insert()
         )
-    for person, direction, amount in loans:
+    for person, direction, amount in case.loans:
         await models.ExpenseLoan(
             user_id=user_id,
             person=person,
@@ -507,7 +608,8 @@ async def _reset(db, models, user_id: str, loans: tuple[tuple[str, str, str], ..
             currency="VND",
             date=today - timedelta(days=5),
         ).insert()
-    for name, emoji, target, held, currency in _FUNDS:
+    seeded_funds = list(_FUNDS) + [(name, None, target, held, "VND") for name, target, held in case.funds]
+    for name, emoji, target, held, currency in seeded_funds:
         await models.ExpenseGoal(
             user_id=user_id,
             name=name,
@@ -516,6 +618,13 @@ async def _reset(db, models, user_id: str, loans: tuple[tuple[str, str, str], ..
             target=Decimal(target),
             contributions=[models.Contribution(amount=Decimal(held), date=today - timedelta(days=5), note=None)],
         ).insert()
+    # Habits is installed only for a case that seeds one (plan ruling 11).
+    await UserApp.find(UserApp.user_id == user_id, UserApp.app_id == "habits").delete()
+    if case.habits:
+        await UserApp(user_id=user_id, app_id="habits").insert()
+    habit_models = sys.modules["superin_apps.habits.service.models"]
+    for name in case.habits:
+        await habit_models.Habit(user_id=user_id, name=name).insert()
     return {str(e.id) for e in seeded_expenses}
 
 
@@ -556,8 +665,21 @@ async def _state(db, user_id: str, seeded: set[str]) -> State:
         (_decimal(r["amount"]), r["currency"])
         for r in await db["expenses.incomes"].find({"user_id": user_id}).to_list(None)
     ]
+    added_in = [e["category"] for e in expenses if str(e["_id"]) not in seeded]
+    habits = []
+    for r in await db["habits.habits"].find({"user_id": user_id}).sort("created_at", 1).to_list(None):
+        checked = await db["habits.checkins"].count_documents({"user_id": user_id, "habit_id": str(r["_id"])})
+        habits.append((r["name"], checked))
     return State(
-        {r["name"]: r["balance"].to_decimal() for r in rows}, added, len(rows), loans, funds, added_from, incomes
+        balances={r["name"]: r["balance"].to_decimal() for r in rows},
+        added=added,
+        accounts=len(rows),
+        loans=loans,
+        funds=funds,
+        added_from=added_from,
+        incomes=incomes,
+        added_in=added_in,
+        habits=habits,
     )
 
 
@@ -586,7 +708,7 @@ async def main(runs: int, mongo: str, only: list[str]) -> None:
             for case in [k for k in CASES if not only or k.name in only]:
                 passed = 0
                 for _ in range(runs):
-                    seeded = await _reset(db, models, user_id, case.loans, case.extra)
+                    seeded = await _reset(db, models, user_id, case)
                     resp = await c.post(
                         "/v1/chat",
                         json={"message": case.message, "timezone": _ZONE, "clock": "12h"},

@@ -58,7 +58,7 @@ Each plan merges and deploys on its own.
   - a large entity's row: its list row, with the title or text under `name`.
 - **How many candidates:**
   - Small entities (categories, accounts, funds, loans, habits) return **every row**. Their own caps of 20–50 bound the list.
-  - Large entities (expenses, incomes, shopping items, tasks, journal entries, notes, reminders) return the **20 newest rows**, plus `total` when more exist.
+  - Large entities (expenses, incomes, shopping items, tasks, journal entries, notes, reminders) return the **20 newest rows** (plan: expenses 15, tasks 10, reminders 10, notes 5), plus `total` when more exist.
 - **A malformed id** (not 24 hex characters) gets the same `not_found`. `ScopedRepo` already collapses malformed ids, missing ids and other users' ids into `None`.
 
 ### 1.2 Dispatch reports a returned error as a failure (contract-audit item 1)
@@ -148,7 +148,7 @@ Behaviour:
 
 ### 3.2 Large entities' misses
 
-These tools answer `not_found(entity, the 20 newest rows, total=…)` in place of the bare `{"error": "not_found"}`:
+These tools answer `not_found(entity, the 20 newest rows (plan: expenses 15, tasks 10, reminders 10, notes 5), total=…)` in place of the bare `{"error": "not_found"}`:
 - `expenses.update`, `expenses.delete` (expense);
 - `shopping.check` and `shopping.remove` keep their per-id report, `{"updated"|"removed": [rows], "not_found": [ids]}`. It is per id on purpose: "got the milk and the eggs" with one stale id still ticks the other.
   - When **some** ids miss, the same success-shaped dict gains `candidates` (the 20 newest unchecked items) and `hint`.
@@ -198,6 +198,22 @@ All three guards fold through the SDK `fold`.
   - the habits, journal and shopping sentences that described the removed checks.
 - **Privacy:** unchanged, since no new data is collected.
 - **Release.** Deploy the server before pushing master. No Play build is needed.
+
+### 4.1 Rulings made while planning plan 1 (plan)
+
+Plan `docs/superpowers/plans/2026-10-23-tool-contract-v2-ids-plan1.md` settled these where this spec left room.
+
+1. **(plan)** **A category argument is typed `CategoryKey`** (§2.1 names the type). A string outside `^[a-z0-9_]{1,32}$` ("Ăn uống", "Food") is therefore refused by dispatch as `tool_invalid_arguments` naming the field, before the tool runs; a well-formed key that is no category ("coffee", "xe") answers `not_found("category", …)`. Ids (`account_id`, `fund_id`, `goal_id`, `loan_id`, `habit_id`, and the existing `expense_id`, `task_id`, `entry_id`, `note_id`, `item_ids`, `reminder_id`) stay plain `str`, so a malformed id reaches `ScopedRepo` and answers the same `not_found` as a missing one (§1.1).
+2. **(plan)** **"(or the context list)" is left out of every description in plan 1.** Plan 1 ships alone (spec §0: "each plan merges and deploys on its own"); the context list does not exist until plan 2, which adds the words with the list.
+3. **(plan)** **`goal_create`'s account miss overrides the hint** (`ASSETS_ONLY_HINT`), as §2.2 requires ("the hint says so"), although §1.1 reserves overrides for search misses. It is the only non-search override.
+4. **(plan)** **A large entity's miss lists fewer than 20 rows where 20 worst-case rows would pass dispatch's 8,000-character result cap** and cut the JSON mid-string, the reason `apps/notes/service/tools.py`'s `SEARCH_LIMIT` comment gives. Measured with every field at its cap: an expense row is 428 characters → 15 rows; a task 679 (a title may be 500) → 10; a reminder about 600 → 10; a note about 1,460 → 5 (`SEARCH_LIMIT`). Journal entries (375, `LIST_CAP`'s measure) and shopping items (200) keep 20. Each adds `total` as usual.
+5. **(plan)** **"Newest" per large entity:** expenses by `spent_on` then `_id` (as `expenses.list`); tasks by `created_at` then `_id`, done or not, since `todo.update` can reopen one; journal entries by `day`, `created_at`, `_id` (as `journal.list`); notes by `updated_at`, `_id` (as `notes.list`); shopping items still to buy, newest added first; reminders in `reminders.list`'s order (next to fire first), since a schedule carries no creation time a tool can read.
+6. **(plan)** **§3.4 moves into Task 1** with the `user_message` removal: `_verbatim` and `_typed` are the field's only readers, so the field cannot go without them.
+7. **(plan)** **`exists`' default hint** is "The user already has one with that name. Offer to use or change that one; never create a second one unasked." `goal_create` passes the compact goal row (`_goal_row`), so `exists` carries `id`, `name`, `currency`, `progress`, `target`, … as `goal_exists`' `goal` did.
+8. **(plan)** **The trace keeps a miss as `ok == null` plus a `missed` flag** rather than a third colour state: the renderers draw `ok == null` as running already, so neither `ChatToolTrace.kt` nor `ChatToolTrace.tsx` changes, and the existing motion is untouched.
+9. **(plan)** **`habits.check_in`'s answer drops `created`**: it can no longer create. `habits.create` keeps it.
+10. **(plan)** **A shopping partial miss lists candidates read after the write**, so an item this call just ticked off is not offered again.
+11. **(plan)** **The routing eval installs Habits only for the case that seeds a habit**, and seeds Expenses' categories explicitly every run, so every other case keeps today's tool list and data.
 
 ## 5. Preloaded lists (plan 2)
 
