@@ -6,7 +6,7 @@ from typing import Literal, get_args, get_origin, get_type_hints
 import pytest
 
 from server.agent.dispatch import dispatch
-from server.sdk import AppContext
+from server.sdk import HINTS, AppContext, not_found
 
 ZONE = "Asia/Ho_Chi_Minh"
 
@@ -133,6 +133,7 @@ async def test_delete_removes(expenses_client, expenses_user):
         {"amount": "1.999", "currency": "USD", "title": "x", "category": "food"},
         {"amount": "5", "currency": "dollars", "title": "x", "category": "food"},
         {"amount": "5", "currency": "USD", "title": "x", "category": " "},
+        {"amount": "5", "currency": "USD", "title": "x", "category": "Ăn uống"},
     ],
 )
 async def test_dispatch_rejects_what_rest_rejects(expenses_client, expenses_user, args):
@@ -141,11 +142,17 @@ async def test_dispatch_rejects_what_rest_rejects(expenses_client, expenses_user
     assert result.ok is False and result.error_code == "tool_invalid_arguments"
 
 
-async def test_the_model_sees_amount_as_a_string_and_category_as_free_text(expenses_client):
+async def test_the_model_sees_amount_as_a_string_and_category_as_a_key(expenses_client):
     schema = tools().expenses_log.__tool__.params_schema
     assert schema["properties"]["amount"]["type"] == "string"
-    assert schema["properties"]["category"]["type"] == "string"
-    assert "enum" not in schema["properties"]["category"]
+    category = schema["properties"]["category"]
+    assert (category["type"], category["pattern"]) == ("string", "^[a-z0-9_]{1,32}$") and "enum" not in category
+
+
+async def test_dispatch_refuses_a_budget_keyed_by_a_name(expenses_client, expenses_user):
+    args = {"currency": "VND", "limits": {"Food": "1"}}
+    result = await dispatch(tools().expenses_budget_set.__tool__, ctx(expenses_user), args)
+    assert result.ok is False and result.error_code == "tool_invalid_arguments"
 
 
 async def test_the_log_description_tells_the_model_to_judge_the_currency_and_ask_openly(expenses_client):
@@ -255,36 +262,63 @@ def categories_module():
     return sys.modules["superin_apps.expenses.service.categories"]
 
 
-async def test_log_takes_a_category_by_name_and_the_card_carries_its_look(expenses_client, expenses_user):
+async def test_log_takes_a_category_by_key_and_the_card_carries_its_look(expenses_client, expenses_user):
     t = tools()
     await expenses_client.put("/v1/apps/expenses/categories/food", json={"name": "Ăn uống", "emoji": "🍜"})
-    out = await t.expenses_log(ctx(expenses_user), Decimal("45000"), "Bún chả", "an uong", "VND", date(2026, 10, 5))
+    out = await t.expenses_log(ctx(expenses_user), Decimal("45000"), "Bún chả", "food", "VND", date(2026, 10, 5))
     assert out["category"] == "food"
     assert out["display"]["params"]["categoryName"] == "Ăn uống"
     assert out["display"]["params"]["categoryEmoji"] == "🍜"
-    by_label = await t.expenses_log(ctx(expenses_user), Decimal("1"), "Bus", "Transport", "USD", date(2026, 10, 5))
-    assert by_label["category"] == "transport"
 
 
-async def test_an_unknown_category_lists_the_users_categories_and_writes_nothing(expenses_client, expenses_user):
+async def test_a_category_resolves_by_key_only_and_a_renamed_default_no_longer_answers_to_its_old_name(
+    expenses_client, expenses_user
+):
+    t, c, day = tools(), ctx(expenses_user), date(2026, 10, 5)
+    await expenses_client.put("/v1/apps/expenses/categories/shopping", json={"name": "Food", "emoji": None})
+    # "food" is Food's key, never the renamed Shopping's label: the model passes shopping for that one.
+    assert (await t.expenses_log(c, Decimal("1"), "Chợ", "food", "VND", day))["category"] == "food"
+    assert (await t.expenses_log(c, Decimal("1"), "Áo", "shopping", "VND", day))["category"] == "shopping"
+    await expenses_client.put("/v1/apps/expenses/categories/transport", json={"name": "Xe", "emoji": None})
+    # A renamed default's new name is no key either.
+    miss = await t.expenses_log(c, Decimal("1"), "Grab", "xe", "VND", day)
+    assert miss == not_found(
+        "category",
+        [
+            {"id": "food", "name": "Food", "emoji": None},
+            {"id": "transport", "name": "Xe", "emoji": None},
+            {"id": "shopping", "name": "Food", "emoji": None},
+            {"id": "bills", "name": "Bills", "emoji": None},
+            {"id": "entertainment", "name": "Entertainment", "emoji": None},
+            {"id": "health", "name": "Health", "emoji": None},
+            {"id": "other", "name": "Other", "emoji": None},
+        ],
+    )
+    assert await t.expenses_list(c, month="2026-10", category="xe") == miss
+    assert len(await t.expenses_list(c, month="2026-10")) == 2
+
+
+async def test_an_unknown_category_key_lists_every_category_and_writes_nothing(expenses_client, expenses_user):
     t = tools()
     out = await t.expenses_log(ctx(expenses_user), Decimal("3"), "Latte", "coffee", "USD", date(2026, 10, 5))
-    assert out["error"] == "unknown_category"
-    assert [c["key"] for c in out["categories"]][:2] == ["food", "transport"]
-    assert out["categories"][0] == {"key": "food", "name": "Food", "emoji": None, "is_default": True}
+    assert (out["error"], out["entity"], out["hint"]) == ("not_found", "category", HINTS["category"])
+    assert [c["id"] for c in out["candidates"]] == ALL
+    assert out["candidates"][0] == {"id": "food", "name": "Food", "emoji": None}
     assert await t.expenses_list(ctx(expenses_user), month="2026-10") == []
 
 
-async def test_category_tools_create_rename_and_delete(expenses_client, expenses_user, monkeypatch):
+async def test_category_tools_create_rename_and_delete_by_key(expenses_client, expenses_user, monkeypatch):
     t = tools()
     assert (await t.expenses_category_create(ctx(expenses_user), "Coffee", "☕")) == {"error": "custom_categories_off"}
     monkeypatch.setattr(categories_module(), "CUSTOM_CATEGORIES", True)
     made = await t.expenses_category_create(ctx(expenses_user), "Coffee", "☕")
     assert made["name"] == "Coffee" and made["is_default"] is False
-    renamed = await t.expenses_category_update(ctx(expenses_user), "coffee", name="Cà phê")
+    renamed = await t.expenses_category_update(ctx(expenses_user), made["key"], name="Cà phê")
     assert renamed["name"] == "Cà phê" and renamed["emoji"] == "☕"
-    await t.expenses_log(ctx(expenses_user), Decimal("3"), "Latte", "ca phe", "USD", date(2026, 10, 5))
-    assert await t.expenses_category_delete(ctx(expenses_user), "Cà phê") == {
+    # Its name is no key: only made["key"] finds it.
+    assert (await t.expenses_category_update(ctx(expenses_user), "coffee", name="x"))["error"] == "not_found"
+    await t.expenses_log(ctx(expenses_user), Decimal("3"), "Latte", made["key"], "USD", date(2026, 10, 5))
+    assert await t.expenses_category_delete(ctx(expenses_user), made["key"]) == {
         "deleted": made["key"],
         "moved_expenses": 1,
     }
@@ -335,11 +369,10 @@ async def test_budget_set_suggests_the_current_limit_when_a_budget_is_active(exp
     assert out["suggested"]["food"] == "5000000"
 
 
-async def test_budget_set_takes_names_and_returns_the_budget_and_a_card(expenses_client, expenses_user, monkeypatch):
+async def test_budget_set_takes_keys_and_returns_the_budget_and_a_card(expenses_client, expenses_user, monkeypatch):
     t, c = tools(), ctx(expenses_user)
     monkeypatch.setattr(t, "_today", lambda _: date(2026, 10, 10))
-    limits = {k: Decimal(0) for k in ALL} | {"Food": Decimal("3000000")}
-    del limits["food"]
+    limits = {k: Decimal(0) for k in ALL} | {"food": Decimal("3000000")}
     out = await t.expenses_budget_set(c, "VND", limits, None)
     assert out["active"] and out["total_limit"] == "3000000" and out["from_month"] == "2026-10"
     assert next(r for r in out["rows"] if r["category"] == "food")["name"] == "Food"
@@ -357,9 +390,11 @@ async def test_budget_set_takes_names_and_returns_the_budget_and_a_card(expenses
     }
 
 
-async def test_budget_set_with_an_unknown_category_lists_the_users(expenses_client, expenses_user):
+async def test_budget_set_with_an_unknown_key_lists_every_category_and_saves_nothing(expenses_client, expenses_user):
     out = await tools().expenses_budget_set(ctx(expenses_user), "VND", {"rent": Decimal("1")}, "2026-10")
-    assert out["error"] == "unknown_category" and [c["key"] for c in out["categories"]] == ALL
+    assert (out["error"], out["entity"]) == ("not_found", "category")
+    assert [c["id"] for c in out["candidates"]] == ALL
+    assert await budgets_module().versions(ctx(expenses_user)) == []
 
 
 async def test_budget_reads_one_currency_with_names(expenses_client, expenses_user, monkeypatch):

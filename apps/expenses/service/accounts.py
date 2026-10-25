@@ -7,10 +7,9 @@ from decimal import Decimal
 from pydantic import ValidationError
 from pymongo.errors import DuplicateKeyError
 
-from server.sdk import AppContext, AppError
+from server.sdk import AppContext, AppError, fold
 
 from .budgets import plain_amount
-from .categories import plain
 from .models import (
     SNAPSHOT_CAP,
     AccountDeleted,
@@ -97,8 +96,8 @@ def find_accounts(rows: list[ExpenseAccount], text: str) -> list[ExpenseAccount]
     by_id = [r for r in rows if str(r.id) == text]
     if by_id:
         return by_id
-    wanted = plain(text)
-    return [r for r in rows if plain(r.name) == wanted]
+    wanted = fold(text)
+    return [r for r in rows if fold(r.name) == wanted]
 
 
 async def _upsert_snapshot(ctx: AppContext, account_id: str, day: date, balance: Decimal) -> None:

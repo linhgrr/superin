@@ -8,11 +8,10 @@ from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 
 from pydantic import ValidationError
 
-from server.sdk import AppContext, AppError
+from server.sdk import AppContext, AppError, fold
 
 from .accounts import check_day, to_account_out, user_accounts
 from .budgets import plain_amount
-from .categories import plain
 from .models import (
     CONTRIBUTION_CAP,
     GOAL_CAP,
@@ -241,8 +240,8 @@ def find_goals(rows: list, text: str) -> list:
     by_id = [r for r in rows if str(r.id) == text]
     if by_id:
         return by_id
-    wanted = plain(text)
-    return [r for r in rows if plain(r.name) == wanted]
+    wanted = fold(text)
+    return [r for r in rows if fold(r.name) == wanted]
 
 
 async def create_goal(ctx: AppContext, body: GoalIn) -> ExpenseGoal:

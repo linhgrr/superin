@@ -6,11 +6,10 @@ from decimal import Decimal
 
 from pydantic import ValidationError
 
-from server.sdk import AppContext, AppError
+from server.sdk import AppContext, AppError, fold
 
 from .accounts import check_day
 from .budgets import plain_amount
-from .categories import plain
 from .models import REPAYMENT_CAP, ExpenseLoan, LoanDeleted, LoanIn, LoanOut, Repayment, to_mongo
 
 LENT = "lent"
@@ -99,7 +98,7 @@ def people_of(rows: list) -> list[str]:
     seen: set[str] = set()
     out: list[str] = []
     for r in sorted(rows, key=lambda r: (r.created_at, str(r.id)), reverse=True):
-        key = plain(r.person)
+        key = fold(r.person)
         if key not in seen:
             seen.add(key)
             out.append(r.person)
@@ -119,8 +118,8 @@ def find_loans(rows: list, text: str) -> list:
     by_id = [r for r in rows if str(r.id) == text]
     if by_id:
         return by_id
-    wanted = plain(text)
-    return [r for r in rows if plain(r.person) == wanted and remaining(r) > 0]
+    wanted = fold(text)
+    return [r for r in rows if fold(r.person) == wanted and remaining(r) > 0]
 
 
 async def create_loan(ctx: AppContext, body: LoanIn) -> ExpenseLoan:
