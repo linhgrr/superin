@@ -161,6 +161,7 @@ class ExpensesAppEntry : AppEntry {
         "expenses.budget_set" -> R.string.expenses_tool_budget_set
         "expenses.budget_off" -> R.string.expenses_tool_budget_off
         "expenses.net_worth" -> R.string.expenses_tool_net_worth
+        "expenses.accounts" -> R.string.expenses_tool_accounts
         "expenses.account_create" -> R.string.expenses_tool_account_create
         "expenses.balance_set" -> R.string.expenses_tool_balance_set
         "expenses.lend" -> R.string.expenses_tool_lend

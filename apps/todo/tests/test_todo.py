@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from server.models import ScheduledJob
-from server.sdk import AppContext, utc_now
+from server.sdk import HINTS, AppContext, not_found, utc_now
 from server.tests.conftest import auth_headers
 
 
@@ -154,13 +154,30 @@ async def test_todo_update_tool_reports_not_found_for_unknown_task(todo_client):
     # raise reached the model as a bare tool_failed, indistinguishable from a crash.
     tools_mod = sys.modules["superin_apps.todo.service.tools"]
     result = await tools_mod.todo_update(AppContext(user_id="anyone"), "000000000000000000000000", done=True)
-    assert result == {"error": "not_found"}
+    assert result == not_found("task", [])
 
 
 async def test_todo_update_tool_reports_not_found_for_malformed_id(todo_client):
     tools_mod = sys.modules["superin_apps.todo.service.tools"]
     result = await tools_mod.todo_update(AppContext(user_id="anyone"), "not-an-object-id", done=True)
-    assert result == {"error": "not_found"}
+    assert result == not_found("task", [])
+
+
+async def test_a_task_miss_lists_the_newest_tasks_done_or_not_with_a_total(todo_client):
+    tools_mod = sys.modules["superin_apps.todo.service.tools"]
+    c = AppContext(user_id="dev-todo-miss", app_id="todo")
+    ids = [(await tools_mod.todo_add(c, f"task {n}"))["id"] for n in range(12)]
+    # Done tasks are candidates too: todo.update can reopen one.
+    await tools_mod.todo_update(c, ids[11], done=True)
+    for wrong in ("0" * 24, "not-an-object-id"):
+        out = await tools_mod.todo_update(c, wrong, done=True)
+        assert (out["error"], out["entity"], out["total"], out["hint"]) == ("not_found", "task", 12, HINTS["task"])
+        assert [r["name"] for r in out["candidates"]] == [f"task {n}" for n in range(11, 1, -1)]
+    gone = await tools_mod.todo_delete(c, "0" * 24)
+    newest = {"id": ids[11], "name": "task 11", "done": True, "due_at": None, "created_at": 0}
+    assert gone["candidates"][0] | {"created_at": 0} == newest
+    for fn in (tools_mod.todo_update, tools_mod.todo_delete):
+        assert "not_found lists the newest tasks" in fn.__tool__.description
 
 
 async def test_rest_update_explicit_null_clears_due_at_without_changing_other_fields(todo_client):
@@ -251,7 +268,7 @@ async def test_todo_update_tool_reports_another_users_task_as_not_found(todo_cli
 
     tools_mod = sys.modules["superin_apps.todo.service.tools"]
     result = await tools_mod.todo_update(AppContext(user_id="someone-else"), task_id, done=True)
-    assert result == {"error": "not_found"}
+    assert result == not_found("task", [])
 
 
 async def test_task_list_is_paginated_and_walks_without_gaps(todo_client):
@@ -408,7 +425,7 @@ async def test_todo_delete_tool_reports_another_users_task_as_not_found(todo_cli
     tools_mod = sys.modules["superin_apps.todo.service.tools"]
     task = (await todo_client.post("/v1/apps/todo/tasks", json={"title": "riêng tư"})).json()
 
-    assert await tools_mod.todo_delete(AppContext(user_id="someone-else"), task["id"]) == {"error": "not_found"}
+    assert await tools_mod.todo_delete(AppContext(user_id="someone-else"), task["id"]) == not_found("task", [])
     assert len((await todo_client.get("/v1/apps/todo/tasks")).json()["items"]) == 1
 
 

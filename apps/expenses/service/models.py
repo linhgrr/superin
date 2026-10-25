@@ -28,8 +28,6 @@ ExpenseTitle = Annotated[str, Field(min_length=1, max_length=120)]
 # carry it as a plain str. Pre-Phase-1 Android builds decode it as a closed enum, which is why
 # categories.CUSTOM_CATEGORIES keeps every key one of the seven defaults until their successor ships.
 CategoryKey = Annotated[str, Field(pattern=r"^[a-z0-9_]{1,32}$")]
-# What a tool may say instead of a key: the user's name for it (categories.find_category).
-CategoryRef = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
 CategoryName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
 # One grapheme, which the clients check; the server only bounds the length.
 CategoryEmoji = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=16)]

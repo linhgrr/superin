@@ -21,11 +21,11 @@ screen. The Play pitch is "Delete those apps. Just text one.", and the v3 store 
 - Screen richness is **rich**. Layouts chosen from mockups: Expenses A (category bars),
   Habits A (habit cards + detail sheet), Shopping B (grouped by aisle), Journal B (mood
   trend line).
-- Habits: a check-in with no matching habit **creates the habit and checks it in**.
+- Habits: a check-in takes the habit's id; something new is created with `habits.create` first, which returns the id. *(Amended 2026-10-23, tool contract v2 §3.1: a check-in by name used to create the habit.)*
 - Expenses: when the message names no currency, the agent never guesses. Amended 2026-10-21, after a log needed three rounds of questions:
   - The server uses the currency that all of the user's last 20 expenses are in.
   - When those mix currencies, or when there are none yet, the agent **asks**. It asks an open question that names the options, never a yes/no one, so that the answer itself names the currency.
-- Journal: the entry text is the user's **verbatim** words.
+- Journal: the entry text is the user's own words, as the description instructs; no server check compares it with the message. *(Amended 2026-10-23, tool contract v2 §3.4.)*
 
 ## 1. Shared conventions (all four apps)
 
@@ -82,9 +82,12 @@ Expenses, Habits and Journal key data by a **local calendar date**, never a UTC 
 - Tool names are `<id>.<verb>`, and descriptions are English literals. List tools are
   `read_only=True`, capped at 50 rows, and return local dates. A result that can carry
   long user text returns a 200-character excerpt, the same as Notes `EXCERPT_CHARS`. Descriptions are ASCII-only (`server/tests/test_plugin_conformance.py`): write symbols as words, e.g. "dollar sign means USD", "the dong sign or a trailing d on a Vietnamese amount means VND; a trailing k means thousand, not a currency".
-- Tools that edit or delete take an id from the app's list tool. A missing id returns
-  `{"error": "not_found"}`, as `reminders.delete` does. It does not raise: a raise
-  becomes `tool_failed`, which the model cannot act on.
+- Tools that act on an existing thing take an id, never a name (tool contract v2, 2026-10-23). A bad id, whether
+  malformed, missing or another user's, returns `not_found(entity, candidates)` from `server.sdk`: every row for a
+  small entity, the newest for a large one, with `total`. A create whose twin would be harmful returns
+  `exists(entity, row)`. Neither raises: a raise becomes `tool_failed`, which the model cannot act on. Dispatch
+  reports any returned `error` as a failed call, with no Activity row, and both chat traces fold a miss the same tool
+  corrects into the row that worked (tool contract v2 §1.2, §1.3).
 - **A tool never takes from memory or locale a fact the user did not type (owner's rule, 2026-10-23).** The model picks Expenses' currency: when the user named it anywhere in the conversation, or when the conversation or the amount leaves no doubt. Otherwise it leaves `currency` out and the tool answers `{"error": "ask_currency", "used": [...]}` with the currencies in recent use, and the model asks. The server never reads the user's text. (Superseded 2026-10-23: the `<field>_evidence` check against `ctx.user_message` looped on "xác nhận".) A description alone did not hold on day one (the model logged VND from memory), hence the `ask_currency` answer.
 - REST routes live under `/v1/apps/<id>` (mounted by the platform, gated on install and
   entitlement) and take `Depends(get_app_context)`. Errors are `AppError("<id>_…")`, each
@@ -335,7 +338,7 @@ history on every list.
 |---|---|---|
 | `habits.list()` | read-only. Every habit with `id`, `name`, `streak`, `checked_today`, `week`. | — |
 | `habits.create(name)` | Creates the habit without a check-in ("I want to meditate daily"). | `created` |
-| `habits.check_in(habit_id?, name?, day?)` | `habit_id` checks in an existing habit. `name` alone **creates the habit and checks it in**, but first reuses a habit whose `name.casefold().strip()` is equal (a free guard for when the model skips the list; there is no fuzzy matching, because merging "Read" into "Rest" by mistake would corrupt a streak). The result carries `created: true|false`. The description says: *call habits.list first; pass the id of the habit that matches in meaning; pass name only when none matches*. | `checked_in` |
+| `habits.check_in(habit_id, day?)` | Checks in the habit with that id (from `habits.list`). It never creates: the description sends something new to `habits.create`, which returns the id. A miss returns `not_found("habit", every habit)`. *(Amended 2026-10-23, tool contract v2 §3.1: `name`, its creating fallback and the answer's `created` are gone.)* | `checked_in` | 
 | `habits.undo_check_in(habit_id, day?)` | Removes the check-in. | — |
 | `habits.delete(habit_id)` | Deletes the habit and its history. | — |
 
@@ -385,8 +388,7 @@ render the `HabitSummary` that comes back. A card whose `day` is older than toda
 - `runs()` edges: today unchecked with yesterday checked, so the streak is alive; a gap;
   a single day; a run that crosses a month boundary. Undoing a day in the middle splits
   the run, and `best`/`total` follow.
-- `check_in` by name creates exactly one habit, and a second `check_in` with the same
-  name in a different case reuses it.
+- `check_in` requires an id and never creates; `habits.create` finds "doc sach" as "Đọc sách" (tool contract v2 §3.1, §3.3).
 - Two concurrent check-ins leave one row.
 - The day window ±.
 - Deleting a habit cascades to its check-ins.
@@ -412,7 +414,7 @@ index (user_id, checked, aisle, created_at)
   - a match that is unchecked is reported as already on the list;
   - a match that is checked becomes unchecked again and keeps its aisle.
 
-  The match is done in Python on `name.casefold().strip()` against the user's list,
+  The match is done in Python on the SDK's `fold(name)` (case, Vietnamese marks and spacing; amended 2026-10-23) against the user's list,
   which is already loaded and has at most 300 items. There is no normalised column, no
   unique index and no collation. A concurrent duplicate is acceptable.
 - The model picks the aisle on chat adds. A manual add from the screen defaults to
@@ -489,9 +491,10 @@ index (user_id, day -1, created_at -1)
 ```
 - A day can hold several entries. `mood`: `great | good | okay | low | bad`. The model
   infers it from the text, and the user can change it in the editor.
-- The tool description says: *text is the user's own words verbatim — drop only a leading
+- The tool description says: *text is the user's own words, as typed — drop only a leading
   instruction such as "journal:" or "write in my journal that"; never rewrite, summarize,
   correct or translate*.
+  No server check compares the text with the message (amended 2026-10-23, tool contract v2 §3.4).
 
 ### 5.2 Tools
 
@@ -522,7 +525,7 @@ index (user_id, day -1, created_at -1)
 - A day pill.
 - **Open**, to the screen at that entry.
 
-Because the text is verbatim, the slide-8 card will read "Great day — finished the
+Because the text is the user's own words, the slide-8 card will read "Great day — finished the
 project…", and that mock will be re-shot.
 
 ### 5.4 Screen (layout B)
@@ -556,7 +559,7 @@ project…", and that mock will be re-shot.
 
 ### 5.6 Tests that matter
 
-- The verbatim round-trip: the text is stored byte-for-byte, including emoji and
+- The round-trip: the text is stored byte-for-byte, including emoji and
   Vietnamese.
 - Several entries on one day are averaged in the trend.
 - Gaps are skipped.
@@ -591,7 +594,7 @@ Fable reviewed this spec in place of the owner, and its fixes are folded in abov
   values are computed on write and stored on the habit; Duolingo stores a counter and
   Loop caches its streaks. A "day starts at" hour is the named first upgrade.
 - **Habit matching:** the model matches by meaning, the same as how Alexa, Dialogflow and
-  Siri resolve an entity to an id. The server adds a casefold-exact guard, the rule
+  Siri resolve an entity to an id. On `habits.create` only, the server's guard compares folded names (amended 2026-10-23), the rule
   Todoist quick-add uses. There is no fuzzy matching.
 - **Undo:** a single `POST …/restore` through `ScopedRepo.restore`.
   - The first shape (insert under the client's id, catch `DuplicateKeyError`) failed a

@@ -3,9 +3,9 @@ from decimal import Decimal
 from typing import Literal
 from zoneinfo import ZoneInfo
 
-from server.sdk import AppContext, AppError, tool
+from server.sdk import AppContext, AppError, exists, not_found, same_name, tool
 
-from .accounts import ACCOUNT_TYPES, create_account, find_accounts, set_balance, to_account_out, user_accounts
+from .accounts import ACCOUNT_TYPES, create_account, set_balance, to_account_out, user_accounts
 from .budgets import active_limits, versions, write_limits
 from .categories import (
     DEFAULTS,
@@ -15,14 +15,12 @@ from .categories import (
     update_category,
     user_categories,
 )
-from .categories import plain as _plain
 from .goals import (
     add_to_goal,
     check_expense_fund,
     contributed,
     create_goal,
     edit_goal,
-    find_goals,
     fund_names,
     fund_sums,
     goals_out,
@@ -33,7 +31,7 @@ from .goals import (
 )
 from .incomes import create_income, to_income_out
 from .ledger import CurrencyNet, figures_of, month_budgets, month_of, month_range, net_worth, previous_month, totals
-from .loans import create_loan, find_loans, order_loans, remaining, repay, to_loan_out, user_loans
+from .loans import create_loan, order_loans, remaining, repay, to_loan_out, user_loans
 from .models import (
     AccountIn,
     AccountName,
@@ -41,14 +39,15 @@ from .models import (
     Balance,
     CategoryEmoji,
     CategoryIn,
+    CategoryKey,
     CategoryName,
-    CategoryRef,
     Currency,
     CurrencyBudget,
     Day,
     Expense,
     ExpenseAccount,
     ExpenseCategory,
+    ExpenseGoal,
     ExpenseLoan,
     ExpenseTitle,
     GoalIn,
@@ -80,9 +79,13 @@ _MONTH = " month is YYYY-MM and defaults to the user's current month."
 
 
 _CATEGORY = (
-    " category is the user's category: its key or its name from expenses.categories. When none"
-    " fits, the result is unknown_category with the user's categories: pick one of them, or ask the"
-    " user whether to create one -- never create one they did not ask for."
+    " category is its key from expenses.categories: match the user's words to a category name yourself, then pass"
+    " that row's key. The user may have renamed a category or made their own, so read expenses.categories once in"
+    " the conversation before the first category you pass, and match against its names, not the usual ones. When"
+    " none fits, ask the user whether to create one"
+    " -- never create one they did not ask for."
+    " An unknown category key answers not_found with entity category; each candidate's id is the category key: pick"
+    " one and call again with it as category."
 )
 
 _NOT_A_BALANCE = " A remaining balance is not an expense; use expenses.balance_set."
@@ -91,16 +94,16 @@ _NOT_A_LOAN = (
 )
 _NOT_A_FUND = (
     " Money put into a fund or taken back out of it is not an expense; use expenses.goal_add. Money spent from a fund"
-    " is an expense: log it with fund."
+    " is an expense: log it with fund_id."
 )
 _NOT_AN_INCOME = " Money the user received (a salary, a bonus) is not an expense; use expenses.income."
 _FUND = (
-    ' fund is the fund the user paid it from, only when they said so ("mua do Tet 1tr5 tu quy Tet", "paid for it'
-    ' from the trip fund"): its name without the word fund (quy), as expenses.goal_create takes it, or its id from'
-    " expenses.goals. Leave it out otherwise -- never guess one. Such an expense stays out of the month's budget. The"
-    " result unknown_fund lists the user's funds in that currency and logs nothing: ask which one they meant, or"
-    " whether to log it without a fund. The result ambiguous_fund lists the matches with their ids: ask which one,"
-    " then call again with its id."
+    ' fund_id is the fund the user paid it from, only when they said so ("mua do Tet 1tr5 tu quy Tet", "paid for it'
+    ' from the trip fund"): match their words to a fund name yourself and pass the id from expenses.goals. Leave it'
+    " out otherwise -- never guess one. Such an expense stays out of the month's budget. The result not_found lists"
+    " every fund as candidates and logs nothing: pick the one the user meant and call again, or ask them which one,"
+    " or whether to log it without a fund. The result bad_fund means that fund is in another currency than the"
+    " expense and nothing was logged: ask whether to log it without a fund, or in the fund's currency."
 )
 _KEEPS_FUND = (
     " An expense paid from a fund keeps it; the result bad_fund means that fund is in another currency, so the"
@@ -114,10 +117,15 @@ def _category_row(row: ExpenseCategory) -> dict:
     return {"key": row.key, "name": row.name or label, "emoji": row.emoji, "is_default": row.key in DEFAULTS}
 
 
-async def _resolve(ctx: AppContext, text: str) -> tuple[ExpenseCategory | None, dict | None]:
+def _category_candidate(row: ExpenseCategory) -> dict:
+    # A category's id is its key (tool contract v2 §2.1); a default never renamed is named by its English label.
+    return {"id": row.key, "name": _category_row(row)["name"], "emoji": row.emoji}
+
+
+async def _resolve(ctx: AppContext, key: str) -> tuple[ExpenseCategory | None, dict | None]:
     rows = await user_categories(ctx)
-    row = find_category(rows, text)
-    return row, None if row else {"error": "unknown_category", "categories": [_category_row(r) for r in rows]}
+    row = find_category(rows, key)
+    return row, None if row else not_found("category", [_category_candidate(r) for r in rows])
 
 
 def _error(e: AppError) -> dict:
@@ -149,6 +157,27 @@ def _is_future(ctx: AppContext, day: date) -> bool:
 def _row(expense: Expense, names: dict[str, str]) -> dict:
     """An expense as every expense tool answers it, its fund named (ruling 12)."""
     return to_out(expense, names).model_dump(mode="json")
+
+
+# A miss's candidates (tool contract v2 section 1.1, plan ruling 4): 15, not 20. One row at every field's cap
+# serializes to 428 characters, so 20 with the envelope would pass dispatch's 8,000 and cut the JSON mid-string.
+MISS_ROWS = 15
+_EXPENSE_MISS = (
+    " The result not_found lists the newest expenses as candidates: pick the one the user meant and call again with"
+    " its id, or ask them. The entity field says which."
+)
+
+
+async def _expense_miss(ctx: AppContext) -> dict:
+    """An expense id that is no expense of the user's: the newest, in expenses.list's order, the title under name."""
+    repo = ctx.repo(Expense)
+    rows = await repo.find().sort("-spent_on", "-_id").limit(MISS_ROWS).to_list()
+    names = await fund_names(ctx)
+    candidates = []
+    for expense in rows:
+        row = _row(expense, names)
+        candidates.append({"id": row.pop("id"), "name": row.pop("title"), **row})
+    return not_found("expense", candidates, total=await repo.count())
 
 
 async def _card(ctx: AppContext, expense: Expense, event: str, category: ExpenseCategory | None) -> dict:
@@ -202,22 +231,22 @@ async def _currency_or_ask(ctx: AppContext, currency: str | None) -> str | dict:
     return {"error": "ask_currency", "used": await _recent_currencies(ctx)}
 
 
-async def _fund_of(ctx: AppContext, text: str, currency: str) -> str | dict:
-    """expenses.log's fund (spec §5.1, ruling 11): matched as expenses.goal_add matches a goal, among the user's funds
-    in the expense's currency. Answers its id, or the error with the funds to ask about."""
-    mine = [r for r in await user_goals(ctx) if r.currency == currency]
-    found = find_goals(mine, text)
-    if len(found) == 1:
-        return str(found[0].id)
-    return {
-        "error": "ambiguous_fund" if found else "unknown_fund",
-        "funds": [{"id": str(r.id), "name": r.name, "currency": r.currency} for r in found or mine],
-    }
+def _fund_candidate(row: ExpenseGoal) -> dict:
+    return {"id": str(row.id), "name": row.name, "currency": row.currency}
+
+
+async def _fund_miss(ctx: AppContext) -> dict:
+    """A fund id that is no fund of the user's: every fund, in the Funds view's order and in every currency (tool
+    contract v2 §2.3; audit D1 dropped the currency pre-filter)."""
+    rows = order_goals(await user_goals(ctx), await user_accounts(ctx), await fund_sums(ctx))
+    return not_found("fund", [_fund_candidate(r) for r in rows])
 
 
 @tool(
     "expenses.log",
-    'Log one expense the user made. amount is a decimal string such as "14.50".'
+    "Log one expense the user made, optionally paid from a fund. Returns the expense and a card. amount is a decimal"
+    ' string greater than 0 with at most 2 decimals, such as "14.50". A not_found result has an entity field:'
+    " category or fund."
     + _CURRENCY
     + _DAY
     + _CATEGORY
@@ -231,10 +260,10 @@ async def expenses_log(
     ctx: AppContext,
     amount: Amount,
     title: ExpenseTitle,
-    category: CategoryRef,
+    category: CategoryKey,
     currency: Currency | None = None,
     spent_on: date | None = None,
-    fund: GoalName | None = None,
+    fund_id: str | None = None,
 ) -> dict:
     picked = await _currency_or_ask(ctx, currency)
     if isinstance(picked, dict):
@@ -249,10 +278,16 @@ async def expenses_log(
     if missing:
         return missing
     paid_from = None
-    if fund is not None:
-        paid_from = await _fund_of(ctx, fund, currency)
-        if isinstance(paid_from, dict):
-            return paid_from
+    if fund_id is not None:
+        goal = await ctx.repo(ExpenseGoal).get(fund_id)
+        if goal is None:
+            return await _fund_miss(ctx)
+        paid_from = str(goal.id)
+        try:
+            # The REST create's check (spec §1.2): a fund in another currency is refused, as a dict (contract v2 §2.3).
+            await check_expense_fund(ctx, None, paid_from, currency)
+        except AppError as e:
+            return _error(e)
     expense = await ctx.repo(Expense).insert(
         amount=amount, currency=currency, title=title, category=row.key, spent_on=day, fund=paid_from
     )
@@ -263,12 +298,13 @@ async def expenses_log(
 
 @tool(
     "expenses.list",
-    "List the user's expenses, newest day first. category narrows it to one category (key or name)."
-    " limit is capped at 50." + _MONTH,
+    "List the user's expenses, newest day first. Each row has its id, which expenses.update and expenses.delete"
+    " need. category narrows it to one category, by its key; an unknown category answers not_found instead of a"
+    " list. limit is capped at 50." + _MONTH,
     read_only=True,
 )
 async def expenses_list(
-    ctx: AppContext, month: Month | None = None, category: CategoryRef | None = None, limit: int = 20
+    ctx: AppContext, month: Month | None = None, category: CategoryKey | None = None, limit: int = 20
 ) -> list[dict] | dict:
     month = _month(ctx, month)
     if month is None:
@@ -310,8 +346,10 @@ async def expenses_summary(ctx: AppContext, month: Month | None = None) -> dict:
 
 @tool(
     "expenses.update",
-    "Change an expense by its id (from expenses.list): any of amount, currency, title, category, spent_on."
-    " Leave out what stays the same." + _CATEGORY + _KEEPS_FUND,
+    "Correct a logged expense by its id (from expenses.list): any of amount (a decimal string greater than"
+    " 0 with at most 2 decimals), currency (ISO 4217), title, category, spent_on (YYYY-MM-DD, not in the future)."
+    " Leave out what stays the same. Returns the updated expense and a card. currency only relabels the stored"
+    " amount; it never converts it." + _CATEGORY + _KEEPS_FUND + _EXPENSE_MISS,
 )
 async def expenses_update(
     ctx: AppContext,
@@ -319,7 +357,7 @@ async def expenses_update(
     amount: Amount | None = None,
     currency: Currency | None = None,
     title: ExpenseTitle | None = None,
-    category: CategoryRef | None = None,
+    category: CategoryKey | None = None,
     spent_on: date | None = None,
 ) -> dict:
     if spent_on is not None and _is_future(ctx, spent_on):
@@ -334,7 +372,7 @@ async def expenses_update(
         # Its fund must be in the new currency (spec §1.2, ruling 3): the same check as the PATCH.
         before = await repo.get(expense_id)
         if before is None:
-            return {"error": "not_found"}
+            return await _expense_miss(ctx)
         try:
             await check_expense_fund(ctx, before, before.fund, currency)
         except AppError as e:
@@ -343,16 +381,19 @@ async def expenses_update(
     fields = {k: v for k, v in given.items() if v is not None}
     expense = await repo.update(expense_id, to_mongo(fields)) if fields else await repo.get(expense_id)
     if expense is None:
-        return {"error": "not_found"}
+        return await _expense_miss(ctx)
     out = _row(expense, await fund_names(ctx))
     out["display"] = await _card(ctx, expense, "updated", find_category(await user_categories(ctx), expense.category))
     return out
 
 
-@tool("expenses.delete", "Delete an expense by its id (from expenses.list).")
+@tool(
+    "expenses.delete",
+    "Remove one logged expense by its id (from expenses.list). Returns the deleted id." + _EXPENSE_MISS,
+)
 async def expenses_delete(ctx: AppContext, expense_id: str) -> dict:
     if await ctx.repo(Expense).delete(expense_id) is None:
-        return {"error": "not_found"}
+        return await _expense_miss(ctx)
     return {"deleted": expense_id}
 
 
@@ -379,10 +420,11 @@ async def expenses_category_create(ctx: AppContext, name: CategoryName, emoji: C
 
 @tool(
     "expenses.category_update",
-    "Rename a category or change its emoji. category is its key or name; leave out what stays the same.",
+    "Rename a category or change its emoji. category is its key from expenses.categories; leave out what stays"
+    " the same.",
 )
 async def expenses_category_update(
-    ctx: AppContext, category: CategoryRef, name: CategoryName | None = None, emoji: CategoryEmoji | None = None
+    ctx: AppContext, category: CategoryKey, name: CategoryName | None = None, emoji: CategoryEmoji | None = None
 ) -> dict:
     row, missing = await _resolve(ctx, category)
     if missing:
@@ -398,7 +440,7 @@ async def expenses_category_update(
     "expenses.category_delete",
     "Delete a category; its expenses move to Other. Confirm with the user first. Other itself cannot be deleted.",
 )
-async def expenses_category_delete(ctx: AppContext, category: CategoryRef) -> dict:
+async def expenses_category_delete(ctx: AppContext, category: CategoryKey) -> dict:
     row, missing = await _resolve(ctx, category)
     if missing:
         return missing
@@ -471,23 +513,25 @@ async def expenses_budget(ctx: AppContext, currency: Currency | None = None, mon
 
 @tool(
     "expenses.budget_set",
-    "Set the user's budget in one currency. limits maps every category (key or name) to its monthly limit, a"
-    ' decimal string such as "3000000".' + _BUDGET + " If any category is missing, nothing is saved and the"
+    "Set the user's budget in one currency. limits maps every category's key to its monthly limit, a"
+    ' decimal string from 0, at most 2 decimals, such as "3000000".'
+    + _BUDGET
+    + " If any category is missing, nothing is saved and the"
     " result is confirm_suggestions with a suggested limit for each missing one: tell the user those numbers,"
     " apply what they change, then call again with every category. Never fill them in without the user." + _MONTH,
 )
 async def expenses_budget_set(
-    ctx: AppContext, currency: Currency, limits: dict[CategoryRef, Limit], month: Month | None = None
+    ctx: AppContext, currency: Currency, limits: dict[CategoryKey, Limit], month: Month | None = None
 ) -> dict:
     month = _month(ctx, month)
     if month is None:
         return {"error": "timezone_unknown"}
     rows = await user_categories(ctx)
     chosen: dict[str, Decimal] = {}
-    for text, amount in limits.items():
-        row = find_category(rows, text)
+    for key, amount in limits.items():
+        row = find_category(rows, key)
         if row is None:
-            return {"error": "unknown_category", "categories": [_category_row(r) for r in rows]}
+            return not_found("category", [_category_candidate(r) for r in rows])
         chosen[row.key] = amount
     missing = [r.key for r in rows if r.key not in chosen]
     if missing:
@@ -529,10 +573,15 @@ async def expenses_budget_off(ctx: AppContext, currency: Currency, month: Month 
 
 _ACCOUNT = (
     " kind is asset (cash, a bank or e-wallet balance, savings, investments, property) or debt (a credit card, a"
-    " loan). type is one of that kind's types; leave it out when unsure. balance is a decimal string such as"
-    ' "12000000", at least 0; a debt\'s balance is what is owed.'
+    " loan). type is optional, so leave it out when unsure: for an asset use cash, bank, ewallet,"
+    " savings, investment, property or other; for a debt use credit_card, loan or other. A type of the other kind"
+    " answers bad_account_type with the valid types. balance is a decimal string such as"
+    ' "12000000", from 0 up to 9999999999999 with at most 2 decimals; a debt\'s balance is what is owed.'
 )
-_AS_OF = " as_of is the user's local date the balance is from, YYYY-MM-DD; never a future date; leave it out for today."
+_AS_OF = (
+    " as_of is the user's local date the balance is from, YYYY-MM-DD; never a future date, not before 2000-01-01;"
+    " leave it out for today."
+)
 _BALANCE = (
     " Use this, never expenses.log, when the user says what an account holds or owes now: a balance is not an"
     ' expense. "VCB con 12tr", "so du Momo 750k", "my balance is", "I have $500 in Chase now" all set a balance.'
@@ -541,6 +590,24 @@ _BALANCE = (
 
 def _account_row(row: ExpenseAccount) -> dict:
     return to_account_out(row).model_dump(mode="json")
+
+
+def _account_candidate(row: ExpenseAccount) -> dict:
+    # An account candidate (tool contract v2 §1.1): what a miss lists to choose from.
+    return {
+        "id": str(row.id),
+        "name": row.name,
+        "kind": row.kind,
+        "currency": row.currency,
+        "balance": f"{row.balance:f}",
+    }
+
+
+# goal_create's account miss (tool contract v2 §2.2): the one non-search miss whose hint is not the entity's own.
+ASSETS_ONLY_HINT = (
+    "No asset account has that id; a fund links only to an asset account, never a debt. Pick the right one from"
+    " candidates and call again with its id; if none is what the user meant, ask them."
+)
 
 
 def _net_row(n: CurrencyNet) -> dict:
@@ -553,6 +620,7 @@ def _net_row(n: CurrencyNet) -> dict:
         "change_vs_last_month": None if f.change_vs_last_month is None else f"{f.change_vs_last_month:f}",
         "accounts": [
             {
+                "id": str(a.id),
                 "name": a.name,
                 "kind": a.kind,
                 "type": a.type,
@@ -600,10 +668,12 @@ async def _card_after_write(ctx: AppContext, row: ExpenseAccount, event: str) ->
 
 @tool(
     "expenses.net_worth",
-    "The user's net worth per currency: what their asset accounts hold minus what their debt accounts owe, plus what"
-    " people still owe the user (lent) and minus what the user still owes people (borrowed); loans lists the open"
-    " ones. Also each account's balance and the day it is from, and the change since the end of last month."
-    " Balances are only what the user set; nothing else moves them. currency picks which currency the card shows.",
+    "Read the user's net worth per currency: what their asset accounts hold minus what their debt accounts owe, plus"
+    " what people still owe the user (lent) and minus what the user still owes people (borrowed); loans lists the"
+    " open ones. Each account row has id, name, kind, type, balance and the day the balance is from (its currency is"
+    " the group's); use expenses.accounts for a plain account list. Also the change since the end of last month."
+    " Balances are only what the user set; nothing else moves them. currency (ISO 4217) picks which currency the"
+    " card shows.",
     read_only=True,
 )
 async def expenses_net_worth(ctx: AppContext, currency: Currency | None = None) -> dict:
@@ -615,9 +685,36 @@ async def expenses_net_worth(ctx: AppContext, currency: Currency | None = None) 
 
 
 @tool(
+    "expenses.accounts",
+    "List the user's accounts with their ids; call it to get an id for expenses.balance_set or expenses.goal_create."
+    " Assets first then debts, each oldest first. Returns accounts: id, name, kind, type, currency and balance (a"
+    " decimal string in the account's currency). When none is the account the user named, call no other tool: name"
+    " the accounts they have and ask whether to add it; never call expenses.account_create in the same turn.",
+    read_only=True,
+)
+async def expenses_accounts(ctx: AppContext) -> dict:
+    return {
+        "accounts": [
+            {
+                "id": str(r.id),
+                "name": r.name,
+                "kind": r.kind,
+                "type": r.type,
+                "currency": r.currency,
+                "balance": f"{r.balance:f}",
+            }
+            for r in await user_accounts(ctx)
+        ]
+    }
+
+
+@tool(
     "expenses.account_create",
     "Add an account the user keeps a balance for, with its balance now. Only when the user asked for a new account"
-    " or agreed to one you proposed; never create one because a name was not found." + _ACCOUNT + _AS_OF + _CURRENCY,
+    " or agreed to one you proposed in an earlier turn; never create one because a name was not found."
+    + _ACCOUNT
+    + _AS_OF
+    + _CURRENCY,
 )
 async def expenses_account_create(
     ctx: AppContext,
@@ -658,37 +755,27 @@ async def expenses_account_create(
 
 @tool(
     "expenses.balance_set",
-    "Set an account's balance as of a day; the amount is in the account's currency." + _BALANCE + " account is the"
-    " account's name or its id. The result unknown_account lists the user's accounts: ask which one they meant, or"
-    " whether to add it with expenses.account_create -- never create one unasked. The result ambiguous_account lists"
-    " the matches with their ids: ask which one, then call again with its id. balance is a decimal string, at least"
-    " 0." + _AS_OF,
+    "Set an existing account's balance as of a day; use expenses.account_create for a new account. account_id is the"
+    " account's id from expenses.accounts: match the user's words to an account name yourself. balance is a decimal"
+    " string from 0 up to 9999999999999 with at most 2 decimals, in the account's currency."
+    + _BALANCE
+    + _AS_OF
+    + " Returns the account with its new balance and a net worth card. The result not_found lists the user's accounts"
+    " as candidates: pick the one the user meant and call again with its id, or ask them whether to add it with"
+    " expenses.account_create; never create one unasked. When no account fits the user's words, call no other tool:"
+    " ask whether to add it.",
 )
-async def expenses_balance_set(
-    ctx: AppContext, account: AccountName, balance: Balance, as_of: date | None = None
-) -> dict:
-    rows = await user_accounts(ctx)
-    found = find_accounts(rows, account)
-    if not found:
-        return {
-            "error": "unknown_account",
-            "accounts": [{"name": r.name, "kind": r.kind, "currency": r.currency} for r in rows],
-        }
-    if len(found) > 1:
-        return {
-            "error": "ambiguous_account",
-            "accounts": [
-                {"id": str(r.id), "name": r.name, "kind": r.kind, "currency": r.currency, "balance": f"{r.balance:f}"}
-                for r in found
-            ],
-        }
+async def expenses_balance_set(ctx: AppContext, account_id: str, balance: Balance, as_of: date | None = None) -> dict:
+    row = await ctx.repo(ExpenseAccount).get(account_id)
+    if row is None:
+        return not_found("account", [_account_candidate(r) for r in await user_accounts(ctx)])
     if as_of is not None and _is_future(ctx, as_of):
         return {"error": "future_date"}
     day = as_of or _today(ctx)
     if day is None:
         return {"error": "timezone_unknown"}
     try:
-        row = await set_balance(ctx, found[0], balance, day)
+        row = await set_balance(ctx, row, balance, day)
     except AppError as e:
         return _error(e)
     out = _account_row(row)
@@ -700,30 +787,35 @@ async def expenses_balance_set(
 
 
 # Loans (spec §5.1). ASCII only, as every description here: the Vietnamese phrases are written unaccented.
-_LOAN_DATE = " date is the user's local date, YYYY-MM-DD; never a future date; leave it out for today."
+_LOAN_DATE = (
+    " date is the user's local date, YYYY-MM-DD; never a future date, not before 2000-01-01; leave it out for today."
+)
 _LEND = (
     "Record money the user lent to a person or borrowed from one. It is not an expense, and it moves no account's"
     ' balance. direction is lent when the person owes the user ("cho Nam muon 500k", "Nam no toi 500k", "I lent Sam'
     ' $50") and borrowed when the user owes the person ("muon Lan 2tr", "I borrowed $200 from Sam"). person is the'
-    ' name as the user said it. amount is a decimal string such as "500000".'
+    ' name as the user said it. amount is a decimal string greater than 0, at most 2 decimals, such as "500000".'
     + _LOAN_DATE
     + " due is the day the user said it is to be paid back, YYYY-MM-DD; leave it out when they named none. note is"
     " anything else they said about it; leave it out when there is nothing."
 )
 _REPAY = (
     "Record that a loan was paid back, in part or in full: the person paid the user back, or the user paid the"
-    ' person back ("Nam tra 200k roi", "da tra Lan 1tr", "Sam paid me back $50"). person_or_id is the person\'s'
-    " name or a loan's id from expenses.loans. amount is a decimal string in the loan's currency; leave it out when"
-    " everything that remains was paid."
+    ' person back ("Nam tra 200k roi", "da tra Lan 1tr", "Sam paid me back $50"). loan_id is the loan\'s id from'
+    " expenses.loans: match the person the user named to a loan yourself. When two or more open loans fit, do not"
+    " call this tool: ask which one and wait for the answer; never guess. amount is a decimal string greater"
+    " than 0, at most 2 decimals, in the loan's"
+    " currency; leave it out when everything that remains was paid."
     + _LOAN_DATE
-    + " The result unknown_loan lists the open loans: ask which one they meant, or whether to record a new one with"
-    " expenses.lend. The result ambiguous_loan lists that person's open loans with their ids: ask which one, never"
-    " guess, then call again with its id. The result repay_over gives what remains: tell the user, never record more."
+    + " Returns the loan and a card. The result not_found lists the open loans as candidates: pick the one the user"
+    " meant and call again with its id, or ask them whether to record a new one with expenses.lend. The result"
+    " repay_over gives what remains: tell the user, never record more. A settled loan's id answers repay_over with"
+    " remaining 0."
 )
 _LOANS = (
-    "The user's loans: what each person owes the user (lent) and what the user owes each person (borrowed), what"
-    " remains of each, its repayments and its due date. Open loans only, unless include_settled. person narrows the"
-    " list to that person's loans."
+    "List the user's loans with their ids; call before expenses.repay. Returns each loan with its id, person,"
+    " direction (lent: they owe the user, borrowed: the user owes them), what remains, its repayments and its due"
+    " date. Open loans only, unless include_settled."
 )
 
 
@@ -732,7 +824,7 @@ def _loan_row(row: ExpenseLoan) -> dict:
 
 
 def _loan_brief(row: ExpenseLoan) -> dict:
-    """A loan in an unknown_loan or ambiguous_loan answer: enough to ask which one, and its id to call again with."""
+    """A loan in expenses.net_worth's loans: who, which way, what remains and when, with its id."""
     return {
         "id": str(row.id),
         "person": row.person,
@@ -802,22 +894,27 @@ async def expenses_lend(
     return out
 
 
+def _loan_candidate(row: ExpenseLoan) -> dict:
+    return {
+        "id": str(row.id),
+        "name": row.person,
+        "direction": row.direction,
+        "currency": row.currency,
+        "remaining": f"{remaining(row):f}",
+    }
+
+
 @tool("expenses.repay", _REPAY)
-async def expenses_repay(
-    ctx: AppContext, person_or_id: LoanPerson, amount: Amount | None = None, date: Day | None = None
-) -> dict:
-    rows = await user_loans(ctx)
-    found = find_loans(rows, person_or_id)
-    if not found:
-        return {"error": "unknown_loan", "loans": [_loan_brief(r) for r in order_loans(rows) if remaining(r) > 0]}
-    if len(found) > 1:
-        return {"error": "ambiguous_loan", "loans": [_loan_brief(r) for r in order_loans(found)]}
+async def expenses_repay(ctx: AppContext, loan_id: str, amount: Amount | None = None, date: Day | None = None) -> dict:
+    row = await ctx.repo(ExpenseLoan).get(loan_id)
+    if row is None:
+        open_loans = [r for r in order_loans(await user_loans(ctx)) if remaining(r) > 0]
+        return not_found("loan", [_loan_candidate(r) for r in open_loans])
     if date is not None and _is_future(ctx, date):
         return {"error": "future_date"}
     day = date or _today(ctx)
     if day is None:
         return {"error": "timezone_unknown"}
-    row = found[0]
     left = remaining(row)
     paid = left if amount is None else amount
     # A settled loan, reached by its id, has nothing left: a repayment of 0 is no repayment (deviation 7).
@@ -833,11 +930,8 @@ async def expenses_repay(
 
 
 @tool("expenses.loans", _LOANS, read_only=True)
-async def expenses_loans(ctx: AppContext, person: LoanPerson | None = None, include_settled: bool = False) -> dict:
+async def expenses_loans(ctx: AppContext, include_settled: bool = False) -> dict:
     rows = order_loans(await user_loans(ctx))
-    if person is not None:
-        wanted = _plain(person)
-        rows = [r for r in rows if _plain(r.person) == wanted]
     if not include_settled:
         rows = [r for r in rows if remaining(r) > 0]
     return {"loans": [_loan_row(r) for r in rows]}
@@ -845,49 +939,59 @@ async def expenses_loans(ctx: AppContext, person: LoanPerson | None = None, incl
 
 # Funds (spec §5.1). ASCII only, as every description here: the Vietnamese phrases are written unaccented.
 _GOAL_CREATE = (
-    "Create a fund the user saves toward: a target amount and, if they said one, the day they want it by"
+    "Create a fund (a savings goal) the user saves toward; to change one use expenses.goal_update. A fund has a"
+    " target amount and, if they said one, the day they want it by"
     ' ("tao quy mua laptop 20tr", "lap quy Tet 10tr", "start an emergency fund of $3000"). Only when the user asked'
-    " for a fund or agreed to one you proposed; never create one because a name was not found. It is not an"
-    " expense, and it moves no account's balance. name is the fund's name without the word fund (quy). target is a"
-    ' decimal string such as "20000000". due is the day they want it by, YYYY-MM-DD; leave it out when they named'
-    " none. account links the fund to one of the user's asset accounts, by its name or its id, so the fund's"
-    " progress is that account's balance; leave it out unless the user asked for it. With an account, the fund is in"
-    " the account's currency. The result unknown_account lists the asset accounts; ambiguous_account lists the"
-    " matches with their ids: ask which one, then call again with its id. goal_exists means the user already has a"
-    " fund with that name: offer to change it with expenses.goal_update instead of creating another. A second fund"
-    " with the same name is made on the Funds screen. The result's pace is how much to save a month; quote it as"
-    " given, in the fund's currency, and never convert it to other units."
+    " for a new fund or agreed to one you proposed in an earlier turn; never create one because a fund they named"
+    " was not found. Returns the fund and"
+    " a card. It is not an expense, and it moves no account's balance. name is the fund's name without the word fund"
+    " (quy). target is a"
+    ' decimal string greater than 0, at most 2 decimals, such as "20000000".'
+    " due is the day they want it by, YYYY-MM-DD; leave it out when they named"
+    " none. account_id links the fund to one of the user's asset accounts, by its id from expenses.accounts, so the"
+    " fund's progress is that account's balance; leave it out unless the user asked for it. With an account, the fund"
+    " is in the account's currency; a different currency answers goal_account."
+    " The result not_found lists the asset accounts as candidates: pick the one the user"
+    " meant and call again with its id. The result exists means the user already has a fund with that name: offer"
+    " to change it with expenses.goal_update instead of creating another. A second fund with the same name is made on"
+    " the Funds screen. The result's pace is how much to save a month; quote it as given, in the fund's currency, and"
+    " never convert it to other units."
 )
 _GOAL_ADD = (
     "Put money into one of the user's funds or take some out. A positive amount puts money in"
     ' ("de danh 2tr cho quy Tet", "bo 500k vao quy khan cap", "put $100 in my laptop fund"); a negative one takes it'
     ' out ("rut 500k tu quy khan cap", "take $50 out of the trip fund"). It is not an expense, and it moves no'
-    " account's balance. goal is the fund's name without the word fund (quy), as expenses.goal_create takes it, or its"
-    " id from expenses.goals. amount is a decimal string in the"
-    ' fund\'s currency, such as "2000000" or "-500000". date is the user\'s local date, YYYY-MM-DD; never a future'
-    " date; leave it out for today. note is anything else they said about it; leave it out when there is nothing."
-    " The result unknown_goal lists the user's funds: ask which one they meant, or whether to create one with"
-    " expenses.goal_create -- never create one unasked. The result ambiguous_goal lists the matches with their ids:"
-    " ask which one, never guess, then call again with its id. The result linked_goal means the fund follows an"
-    " account's balance: use expenses.balance_set on that account instead. The result goal_overdrawn gives what the"
-    " fund holds: tell the user, never take out more."
-    " Spending money from a fund is not taking it out: log the expense with expenses.log and its fund."
+    " account's balance. goal_id is the id from expenses.goals: match the user's words to a fund name yourself."
+    ' amount is a nonzero decimal string with at most 2 decimals, in the fund\'s currency, such as "2000000" or'
+    ' "-500000"; negative takes money out. date is the user\'s local'
+    " date, YYYY-MM-DD; never a future date, not before 2000-01-01; leave it out for today. note is anything"
+    " else they said about it; leave"
+    " it out when there is nothing. Returns the fund and a card. When no fund fits the user's words, call no other"
+    " tool: name the funds they have and ask whether to create one; never call expenses.goal_create in the same turn."
+    " The result not_found lists every fund as candidates: pick the one the user meant and call again with its id, or"
+    " ask them -- never create one unasked. The result"
+    " linked_goal means the fund follows an account's balance: use expenses.balance_set on that account instead. The"
+    " result goal_overdrawn gives what the fund holds: tell the user, never take out more."
+    " Spending money from a fund is not taking it out: log the expense with expenses.log and its fund_id."
     " Renaming or deleting a fund happens on the Funds screen; no tool does it."
 )
 _GOAL_UPDATE = (
     "Change one of the user's funds: its target amount, or the day they want it by (due, YYYY-MM-DD), or clear_due to"
     ' remove the date ("dat han quy Mua nha 23/10/2030", "doi muc tieu quy Tet thanh 15tr"). It never renames or'
-    " deletes a fund: the user does that on the Funds screen, which the card's Open button opens. The result's pace is"
-    " how much to save a month; quote it as given, in the fund's currency, and never convert it to other units."
-    " goal is the fund's name without the word fund (quy), as expenses.goal_create takes it, or its id from"
-    ' expenses.goals. target is a decimal string such as "15000000", in the fund\'s currency; leave it out to keep'
+    " deletes a fund: the user does that on the Funds screen, which the card's Open button opens. Returns the fund and"
+    " a card. Its pace is how much to save a month; quote it as given, in the fund's currency, and never convert it"
+    " to other units."
+    " goal_id is the id from expenses.goals: match the user's words to a fund name yourself."
+    ' target is a decimal string greater than 0, at most 2 decimals, such as "15000000", in the fund\'s currency;'
+    " leave it out to keep"
     " it. due may be any day, past or future; leave it out to keep it, and never pass it with clear_due. The result"
-    " unknown_goal lists the user's funds: ask which one they meant. The result ambiguous_goal lists the matches with"
-    " their ids: ask which one, then call again with its id. The result goal_account means the fund's linked account"
-    " is gone or changed: tell the user to fix the link on the Funds screen."
+    " not_found lists every fund as candidates: pick the one the user meant and call again with its id, or ask them."
+    " The result goal_account means the fund's linked account is gone or changed: tell the user to fix the link on"
+    " the Funds screen."
 )
 _GOALS = (
-    "The user's funds and savings goals: each fund's progress toward its target, its due date, how much to save each"
+    "The user's funds and savings goals, each with its id, which expenses.goal_add and expenses.goal_update need:"
+    " each fund's progress toward its target, its due date, how much to save each"
     " month to make it in time (pace; quote it as given, in the fund's currency, and never convert it to other"
     " units), how many months it is overdue, whether it is reached, and the account it"
     ' follows. Use it for "tiet kiem duoc bao nhieu roi", "quy Tet duoc bao nhieu roi", "how much have I saved".'
@@ -944,29 +1048,21 @@ async def expenses_goal_create(
     target: Amount,
     currency: Currency | None = None,
     due: Day | None = None,
-    account: AccountName | None = None,
+    account_id: str | None = None,
 ) -> dict:
     rows = await user_goals(ctx)
-    twin = next((r for r in rows if _plain(r.name) == _plain(name)), None)
+    twin = next((r for r in rows if same_name(name, r.name)), None)
     if twin is not None:
-        # Names are unique to the chat only: the model offers goal_update, the Funds screen can still make a twin.
-        return {"error": "goal_exists", "goal": _goal_row(await _goal_now(ctx, twin))}
+        # The create guard (tool contract v2 §3.3): money would split across two funds. Names are unique to the chat
+        # only: the model offers goal_update, and the Funds screen can still make a twin.
+        return exists("fund", _goal_row(await _goal_now(ctx, twin)))
     linked = None
-    if account is not None:
-        # Asset accounts only (deviation 8): a debt is no fund.
-        assets = [r for r in await user_accounts(ctx) if r.kind == "asset"]
-        found = find_accounts(assets, account)
-        if not found:
-            return {"error": "unknown_account", "accounts": [{"name": r.name, "currency": r.currency} for r in assets]}
-        if len(found) > 1:
-            return {
-                "error": "ambiguous_account",
-                "accounts": [
-                    {"id": str(r.id), "name": r.name, "currency": r.currency, "balance": f"{r.balance:f}"}
-                    for r in found
-                ],
-            }
-        linked = found[0]
+    if account_id is not None:
+        # Asset accounts only (deviation 8): a debt is no fund, so its id misses like a name does.
+        linked = await ctx.repo(ExpenseAccount).get(account_id)
+        if linked is None or linked.kind != "asset":
+            assets = [r for r in await user_accounts(ctx) if r.kind == "asset"]
+            return not_found("account", [_account_candidate(r) for r in assets], hint=ASSETS_ONLY_HINT)
         # The account's currency, unless the model passed another, which create_goal then refuses (goal_account).
         code = currency or linked.currency
     else:
@@ -994,27 +1090,17 @@ async def expenses_goal_create(
     return answer
 
 
-async def _goal_of(ctx: AppContext, text: str):
-    """The one fund the model named, by name or id; else the tool answer listing the funds to choose from."""
-    rows = await user_goals(ctx)
-    found = find_goals(rows, text)
-    if len(found) == 1:
-        return found[0]
-    accounts = await user_accounts(ctx)
-    today = _net_today(ctx)
-    sums = await fund_sums(ctx)
-    listed = order_goals(found or rows, accounts, sums)
-    return {
-        "error": "ambiguous_goal" if found else "unknown_goal",
-        "goals": [_goal_row(to_goal_out(r, accounts, today, sums)) for r in listed],
-    }
+async def _goal_of(ctx: AppContext, goal_id: str):
+    """The user's fund with this id, else the not_found answer listing every fund."""
+    row = await ctx.repo(ExpenseGoal).get(goal_id)
+    return row if row is not None else await _fund_miss(ctx)
 
 
 @tool("expenses.goal_add", _GOAL_ADD)
 async def expenses_goal_add(
-    ctx: AppContext, goal: GoalName, amount: SignedAmount, date: Day | None = None, note: GoalNote | None = None
+    ctx: AppContext, goal_id: str, amount: SignedAmount, date: Day | None = None, note: GoalNote | None = None
 ) -> dict:
-    row = await _goal_of(ctx, goal)
+    row = await _goal_of(ctx, goal_id)
     if isinstance(row, dict):
         return row
     accounts = await user_accounts(ctx)
@@ -1040,7 +1126,7 @@ async def expenses_goal_add(
 @tool("expenses.goal_update", _GOAL_UPDATE)
 async def expenses_goal_update(
     ctx: AppContext,
-    goal: GoalName,
+    goal_id: str,
     target: Amount | None = None,
     due: Day | None = None,
     clear_due: bool = False,
@@ -1049,7 +1135,7 @@ async def expenses_goal_update(
         return {"error": "due_conflict"}
     if target is None and due is None and not clear_due:
         return {"error": "nothing_to_update"}
-    row = await _goal_of(ctx, goal)
+    row = await _goal_of(ctx, goal_id)
     if isinstance(row, dict):
         return row
     # Through edit_goal, as the REST whole-goal edit: the currency stays and check_goal runs. A due date is any day
@@ -1083,7 +1169,7 @@ _INCOME = (
     "Log money the user received: a salary, a bonus, freelance pay, money given to them"
     ' ("nhan luong 20tr", "duoc thuong 5tr", "got paid $3000"). It is not an expense, and it moves no account\'s'
     ' balance. title is what it was, in the user\'s words ("Luong", "Thuong", "Freelance"). amount is a decimal'
-    ' string such as "20000000".'
+    ' string greater than 0, at most 2 decimals, such as "20000000".'
     + _LOAN_DATE
     + ' A person paying the user back ("Nam tra to 500k") is not an income; use expenses.repay. A balance'
     ' ("VCB con 30tr") is not an income; use expenses.balance_set. Money taken out of a fund is not an income; use'
@@ -1158,6 +1244,7 @@ TOOLS = [
     expenses_budget_set,
     expenses_budget_off,
     expenses_net_worth,
+    expenses_accounts,
     expenses_account_create,
     expenses_balance_set,
     expenses_lend,

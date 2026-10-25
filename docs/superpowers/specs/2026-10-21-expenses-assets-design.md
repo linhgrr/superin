@@ -1,5 +1,7 @@
 # Expenses Phase 2: Assets, debts, and lending — Design
 
+> Tool contracts here (unknown_*/ambiguous_* errors, name-or-id arguments) are superseded by docs/superpowers/specs/2026-10-23-tool-contract-v2-ids-design.md.
+
 **Status:** decided on 2026-10-21 by Fable, standing in for the owner, who delegated every
 approval gate of the Expenses roadmap. The questions and the answers are in
 `.superpowers/brainstorm/phase2-questions.md` and in this session's ledger. Fable reviewed

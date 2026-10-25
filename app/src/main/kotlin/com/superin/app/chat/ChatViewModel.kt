@@ -13,6 +13,7 @@ import com.superin.platform.sdk.generated.ConversationOut
 import com.superin.platform.sdk.generated.ConversationPage
 import com.superin.platform.sdk.generated.MessageOut
 import com.superin.platform.sdk.generated.ReportRequest
+import com.superin.platform.sdk.generated.ToolCallOut
 import com.superin.platform.sdk.toUserMessage
 import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.failing
@@ -34,11 +35,31 @@ import java.util.UUID
  * and `tool_finished` as a pair, and everything between them is time the user is
  * watching.
  *
+ * [missed] marks a call that answered an error while its turn still streams (tool contract v2 §1.3). It keeps
+ * `ok == null`, so the trace draws it running, never red: a later call of the same tool adopts the row
+ * ([startStep]), and a row nothing adopted turns red when the turn ends ([failUnresolvedSteps]).
+ *
  * [tool] is the raw tool name (`todo.add`, `todo__add` on the wire); the screen labels it through [stepLabel],
  * so the user reads their own language, not the identifier.
  */
 @Immutable
-data class ToolStep(val tool: String, val ok: Boolean? = null)
+data class ToolStep(
+    val tool: String,
+    val ok: Boolean? = null,
+    val missed: Boolean = false,
+)
+
+/**
+ * A `tool_started`: the same tool's latest missed row becomes this call's row, running again in place, so a miss
+ * and the call that corrects it are one row. Otherwise a running row is appended.
+ *
+ * In place, at the same index: the trace's rows animate exactly as before, with nothing appearing and vanishing.
+ */
+fun startStep(steps: List<ToolStep>, tool: String): List<ToolStep> {
+    val index = steps.indexOfLast { it.tool == tool && it.missed }
+    if (index < 0) return steps + ToolStep(tool)
+    return steps.mapIndexed { i, step -> if (i == index) ToolStep(tool) else step }
+}
 
 /**
  * Resolves the oldest still-running call of [tool], leaving every other step alone.
@@ -47,24 +68,32 @@ data class ToolStep(val tool: String, val ok: Boolean? = null)
  * so a turn that interleaves two different tools cannot resolve the wrong one.
  * Pure and top-level for the same reason as [joinReplyChunk]: it is the kind of
  * rule that is easy to get subtly wrong and impossible to see going wrong.
+ *
+ * A failure becomes [ToolStep.missed], not red: the model may correct it with its next call.
  */
 fun resolveStep(steps: List<ToolStep>, tool: String, ok: Boolean): List<ToolStep> {
-    val index = steps.indexOfFirst { it.tool == tool && it.ok == null }
+    val index = steps.indexOfFirst { it.tool == tool && it.ok == null && !it.missed }
     if (index < 0) return steps
-    return steps.mapIndexed { i, step ->
-        if (i == index) step.copy(ok = ok) else step
-    }
+    val resolved = if (ok) ToolStep(tool, ok = true) else ToolStep(tool, missed = true)
+    return steps.mapIndexed { i, step -> if (i == index) resolved else step }
 }
 
 /**
- * Marks every still-running step failed, for a turn that ended without resolving them.
+ * Marks every step still running, or missed and never corrected, failed: the turn is over.
  *
  * A stream can die between `tool_started` and `tool_finished`. Without this the
  * screen keeps a spinner turning for a call that will never report — a spinner
- * that lies is worse than an error that does not.
+ * that lies is worse than an error that does not. A miss nothing corrected (an
+ * `ask_currency` the user still has to answer, a not_found the model gave up on)
+ * turns red here too.
  */
 fun failUnresolvedSteps(steps: List<ToolStep>): List<ToolStep> =
-    steps.map { if (it.ok == null) it.copy(ok = false) else it }
+    steps.map { if (it.ok == null) ToolStep(it.tool, ok = false) else it }
+
+/** A stored turn's calls replayed through the live rules, so a reopened conversation shows the rows it streamed. */
+fun stepsOf(calls: List<ToolCallOut>): List<ToolStep> = failUnresolvedSteps(
+    calls.fold(emptyList()) { steps, call -> resolveStep(startStep(steps, call.tool), call.tool, call.ok) },
+)
 
 /**
  * One bubble in the chat transcript.
@@ -115,7 +144,7 @@ internal fun MessageOut.toChatMessage(): ChatMessage = ChatMessage(
     // The server's own stamp, never the client clock -- see ChatMessage.at.
     at = serverTimeMillis(createdAt),
     cards = cards.orEmpty(),
-    steps = toolCalls.orEmpty().map { ToolStep(it.tool, it.ok) },
+    steps = stepsOf(toolCalls.orEmpty()),
     suggestedApps = suggestedApps.orEmpty(),
 )
 
@@ -446,7 +475,7 @@ class ChatViewModel(
                     _state.update { it.copy(error = chatErrorMessage(event.errorCode)) }
                 ChatEvent.Type.tool_started -> {
                     val tool = event.tool ?: return@collect
-                    updateReply(replyBubble(turn)) { m -> m.copy(steps = m.steps + ToolStep(tool)) }
+                    updateReply(replyBubble(turn)) { m -> m.copy(steps = startStep(m.steps, tool)) }
                 }
                 ChatEvent.Type.tool_finished -> {
                     val tool = event.tool ?: return@collect

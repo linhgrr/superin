@@ -1,8 +1,7 @@
-import unicodedata
 from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from server.sdk import AppContext, tool
+from server.sdk import NEWEST_CANDIDATES, AppContext, not_found, tool
 
 from .entries import insert_entry, month_entries, month_of, update_entry
 from .models import Entry, EntryText, Month, Mood, to_out
@@ -19,32 +18,13 @@ TITLE_CHARS = 80
 LIST_CAP = 20
 
 _TEXT = (
-    " text is the user's own words, verbatim, copied from this message exactly as typed: drop only a"
-    ' leading instruction such as "journal:" or "write in my journal that". Never rewrite, summarize,'
-    " correct, translate or add to them. The result text_not_verbatim means text is not in the user's"
-    " message: call again with their exact words, or, if the entry is not in this message, ask the"
-    " user to send it."
+    " text is the user's own words, as typed: drop only a leading instruction such as"
+    ' "journal:" or "write in my journal that". Never rewrite, summarize, correct, translate or add to them.'
 )
 _MOOD = " mood is how the user seems to feel in that text: great, good, okay, low or bad."
 _DAY = " day is the user's local date the entry is about, YYYY-MM-DD; never a future date."
 _DAY_DEFAULT = _DAY + " Leave it out for today."
 _MONTH = " month is YYYY-MM and defaults to the user's current month."
-
-
-def _plain(text: str) -> str:
-    # Expenses' _plain shape, minus its diacritic folding: case and spacing do not count, but in
-    # Vietnamese a diacritic tells words apart ("ma", "má", "mà"), so "correcting" one is a rewrite.
-    # NFC first, so a decomposed and a composed spelling of the same letter compare equal. Models often
-    # emit typographic quotes where the user typed plain ones, so those fold too.
-    text = text.translate(str.maketrans("\u2019\u2018\u201c\u201d", "''\"\""))
-    return " ".join(unicodedata.normalize("NFC", text).casefold().split())
-
-
-def _verbatim(text: str, message: str | None) -> bool:
-    # ponytail: the haystack is this message only (spec section 1.4), so an entry dictated in an
-    # earlier message cannot be saved by "put that in my journal"; widen to this conversation's
-    # user lines (run_turn already holds history) if users hit it.
-    return message is None or _plain(text) in _plain(message)
 
 
 def _today(ctx: AppContext) -> date | None:
@@ -62,6 +42,20 @@ def _cut(text: str, limit: int) -> str:
 
 def _row(entry: Entry) -> dict:
     return to_out(entry).model_dump(mode="json")
+
+
+def _candidate(entry: Entry) -> dict:
+    # A large entity's candidate (tool contract v2 §1.1): journal.list's row, its excerpt under name. One row at every
+    # field's cap is LIST_CAP's 375 characters, so 20 of them with the miss's envelope stay inside the result cap.
+    row = _row(entry)
+    return {"id": row.pop("id"), "name": _cut(row.pop("text"), EXCERPT_CHARS), **row}
+
+
+async def _miss(ctx: AppContext) -> dict:
+    """An entry id that is no entry of the user's: the newest entries in any month, in journal.list's order."""
+    repo = ctx.repo(Entry)
+    rows = await repo.find().sort("-day", "-created_at", "-_id").limit(NEWEST_CANDIDATES).to_list()
+    return not_found("entry", [_candidate(e) for e in rows], total=await repo.count())
 
 
 def _card(entry: Entry, event: str) -> dict:
@@ -83,8 +77,6 @@ def _card(entry: Entry, event: str) -> dict:
 
 @tool("journal.write", "Save one journal entry for the user." + _TEXT + _MOOD + _DAY_DEFAULT)
 async def journal_write(ctx: AppContext, text: EntryText, mood: Mood, day: date | None = None) -> dict:
-    if not _verbatim(text, ctx.user_message):
-        return {"error": "text_not_verbatim"}
     if day is not None and _is_future(ctx, day):
         return {"error": "future_date"}
     day = day or _today(ctx)
@@ -96,7 +88,8 @@ async def journal_write(ctx: AppContext, text: EntryText, mood: Mood, day: date 
 
 @tool(
     "journal.list",
-    "List the user's journal entries, newest first, each text cut to 200 characters. limit is capped at 20." + _MONTH,
+    "List the user's journal entries, newest first, each text cut to 200 characters. Each row has its id, which"
+    " journal.update and journal.delete need. limit is capped at 20." + _MONTH,
     read_only=True,
 )
 async def journal_list(ctx: AppContext, month: Month | None = None, limit: int = 10) -> list[dict] | dict:
@@ -111,8 +104,10 @@ async def journal_list(ctx: AppContext, month: Month | None = None, limit: int =
 
 @tool(
     "journal.update",
-    "Change a journal entry by its id (from journal.list): any of text, mood, day. Leave out what stays"
-    " the same." + _TEXT + _DAY,
+    "Change an existing journal entry by its id (from journal.list): any of text, mood, day; to add a new entry"
+    " use journal.write. Leave out what stays the same. Returns the updated entry. not_found lists the newest"
+    " entries as candidates (name is the text excerpt): pick the one the user meant and call again with its id, or"
+    " ask them." + _TEXT + _DAY,
 )
 async def journal_update(
     ctx: AppContext,
@@ -121,22 +116,24 @@ async def journal_update(
     mood: Mood | None = None,
     day: date | None = None,
 ) -> dict:
-    if text is not None and not _verbatim(text, ctx.user_message):
-        return {"error": "text_not_verbatim"}
     if day is not None and _is_future(ctx, day):
         return {"error": "future_date"}
     given = {"text": text, "mood": mood, "day": day}
     entry = await update_entry(ctx, entry_id, {k: v for k, v in given.items() if v is not None})
     if entry is None:
-        return {"error": "not_found"}
+        return await _miss(ctx)
     return _row(entry) | {"display": _card(entry, "updated")}
 
 
-@tool("journal.delete", "Delete a journal entry by its id (from journal.list).")
+@tool(
+    "journal.delete",
+    "Delete a journal entry for good, by its id (from journal.list), only when the user asks. Returns the deleted"
+    " id. not_found lists the newest entries as candidates: pick the one the user meant, or ask them.",
+)
 async def journal_delete(ctx: AppContext, entry_id: str) -> dict:
     deleted = await ctx.repo(Entry).delete(entry_id)
     if deleted is None:
-        return {"error": "not_found"}
+        return await _miss(ctx)
     # The stored id, whatever spelling of it the model passed.
     return {"deleted": str(deleted.id)}
 

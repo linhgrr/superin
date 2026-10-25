@@ -7,7 +7,7 @@ from typing import NamedTuple
 from beanie.operators import In
 from pymongo.errors import DuplicateKeyError
 
-from server.sdk import AppContext
+from server.sdk import AppContext, same_name
 
 from .models import CheckIn, Habit, HabitSummary, to_mongo
 
@@ -83,9 +83,9 @@ async def all_habits(ctx: AppContext) -> list[Habit]:
 
 
 def named(habits: list[Habit], name: str) -> Habit | None:
-    """Exact match ignoring case and outer spaces; never fuzzy ("Read" must not become "Rest")."""
-    key = name.casefold().strip()
-    return next((h for h in habits if h.name.casefold().strip() == key), None)
+    """habits.create's guard (tool contract v2 §3.3): the same name ignoring case and spacing; a name typed without
+    marks also finds its marked twin ("doc sach" is "Đọc sách"), but "Ăn cà" is not "Ăn cá". Never fuzzy."""
+    return next((h for h in habits if same_name(name, h.name)), None)
 
 
 async def create_habit(ctx: AppContext, name: str) -> Habit | None:

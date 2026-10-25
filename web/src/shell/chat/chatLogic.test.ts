@@ -12,6 +12,10 @@ test("the same tool called twice resolves in order; unknown tools change nothing
   const once = resolveStep(steps, "todo.add", true);
   expect(once).toEqual([{ tool: "todo.add", ok: true }, { tool: "todo.add", ok: null }]);
   expect(resolveStep(once, "nope", true)).toBe(once);
+  // A failure is a miss while the turn streams: still drawn running, red only once the turn ends.
+  const twice = resolveStep(once, "todo.add", false);
+  expect(twice).toEqual([{ tool: "todo.add", ok: true }, { tool: "todo.add", ok: null, missed: true }]);
+  expect(failUnresolvedSteps(twice)).toEqual([{ tool: "todo.add", ok: true }, { tool: "todo.add", ok: false }]);
 });
 
 test("unresolved steps fail when a turn ends", () => {

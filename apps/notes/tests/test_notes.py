@@ -7,7 +7,7 @@ import pytest
 
 from server.agent.dispatch import DEFAULT_MAX_RESULT_CHARS
 from server.models import Entitlement, UserApp
-from server.sdk import AppContext, utc_now
+from server.sdk import HINTS, AppContext, not_found, utc_now
 from server.tests.conftest import auth_headers
 
 NOTES = "/v1/apps/notes/notes"
@@ -553,9 +553,25 @@ async def test_notes_update_and_delete_tools_report_another_users_note_as_not_fo
     note = await _create(notes_client, title="riêng tư")
     stranger = AppContext(user_id="someone-else")
 
-    assert await _tools().notes_update(stranger, note["id"], title="hack") == {"error": "not_found"}
-    assert await _tools().notes_delete(stranger, note["id"]) == {"error": "not_found"}
+    assert await _tools().notes_update(stranger, note["id"], title="hack") == not_found("note", [])
+    assert await _tools().notes_delete(stranger, note["id"]) == not_found("note", [])
     assert [n["title"] for n in (await notes_client.get(NOTES)).json()["items"]] == ["riêng tư"]
+
+
+async def test_a_note_miss_lists_the_five_newest_notes_with_a_total(notes_client, notes_user):
+    c = AppContext(user_id=notes_user)
+    for n in range(7):
+        await _tools().notes_add(c, title=f"note {n}", body="b" * 300)
+    for wrong in ("0" * 24, "garbage"):
+        out = await _tools().notes_update(c, wrong, title="x")
+        assert (out["error"], out["entity"], out["total"], out["hint"]) == ("not_found", "note", 7, HINTS["note"])
+        # SEARCH_LIMIT rows, not 20 (plan ruling 4), each as notes.list shows it, the body excerpted.
+        assert [r["name"] for r in out["candidates"]] == [f"note {n}" for n in range(6, 1, -1)]
+    gone = await _tools().notes_delete(c, "0" * 24)
+    assert list(gone["candidates"][0]) == ["id", "name", "body", "tags", "created_at", "updated_at"]
+    assert gone["candidates"][0]["body"] == "b" * 200 + "…"
+    for fn in (_tools().notes_update, _tools().notes_delete):
+        assert "not_found lists the most recently edited notes" in fn.__tool__.description
 
 
 async def test_notes_delete_tool_removes_the_note(notes_client, notes_user):

@@ -4,7 +4,7 @@ import sys
 import pytest
 
 from server.agent.dispatch import dispatch
-from server.sdk import AppContext
+from server.sdk import HINTS, AppContext, not_found
 
 OTHER = "dev-shopping-other"
 ZERO = "0" * 24
@@ -20,9 +20,8 @@ def tools(shopping_client):
     return sys.modules["superin_apps.shopping.service.tools"]
 
 
-def ctx(user_id: str, message: str | None = None) -> AppContext:
-    # message is the chat turn's text (AppContext.user_message); None is a call off a chat turn.
-    return AppContext(user_id=user_id, app_id="shopping", user_message=message)
+def ctx(user_id: str) -> AppContext:
+    return AppContext(user_id=user_id, app_id="shopping")
 
 
 def thing(name: str, aisle: str = "other", **extra) -> dict:
@@ -44,7 +43,7 @@ async def stored(user_id: str) -> dict[str, str | None]:
 async def test_three_items_are_added_and_the_card_lists_them(tools, shopping_user):
     result = await add(
         tools,
-        ctx(shopping_user, "Add eggs, milk and bread"),
+        ctx(shopping_user),
         thing("Eggs", "dairy_eggs"),
         thing("Milk", "dairy_eggs"),
         thing("Bread", "bakery"),
@@ -114,28 +113,35 @@ async def test_an_add_of_names_all_on_the_list_says_so_and_still_draws_them(tool
     assert result.card.params == {"event": "added", "count": "0", "i0": f"{milk}:Milk"}
 
 
-async def test_a_quantity_the_user_did_not_type_is_dropped(tools, shopping_user):
-    c = ctx(shopping_user, "Add 2 dozen eggs and milk")
+async def test_an_accent_twin_is_already_listed(tools, shopping_user):
+    # The add guard folds (tool contract v2 §3.3): "dau  PHU" is the "Đậu phụ" already on the list.
+    c = ctx(shopping_user)
+    tofu = (await add(tools, c, thing("Đậu phụ"))).payload["added"][0]["id"]
+    result = await add(tools, c, thing("dau  PHU"))
+    assert result.payload["added"] == []
+    assert result.payload["already_listed"] == [{"id": tofu, "name": "Đậu phụ", "quantity": None}]
+
+
+async def test_a_marked_name_is_not_another_marked_word_already_listed(tools, shopping_user):
+    # Bơ (butter) is bought; Bò (beef) is a new item, not a restore of the butter.
+    c = ctx(shopping_user)
+    butter = (await add(tools, c, thing("Bơ"))).payload["added"][0]["id"]
+    await tools.shopping_check(c, item_ids=[butter])
+    result = await add(tools, c, thing("Bò"))
+    assert [a["name"] for a in result.payload["added"]] == ["Bò"] and result.payload["restored"] == []
+    assert sorted(await stored(shopping_user)) == ["Bò", "Bơ"]
+
+
+async def test_add_keeps_a_quantity_that_is_not_in_the_message(tools, shopping_user):
+    # Contract v2 §3.4: no evidence check reads the message; the description says never make one up.
     result = await add(
         tools,
-        c,
-        thing("eggs", "dairy_eggs", quantity="2 Dozen"),
+        ctx(shopping_user),
+        thing("eggs", "dairy_eggs", quantity="12"),
         thing("milk", "dairy_eggs", quantity="1 litre"),
     )
-    assert await stored(shopping_user) == {"eggs": "2 Dozen", "milk": None}
-    # The result shows the model what was kept, so it does not report a quantity it made up.
-    assert [a["quantity"] for a in result.payload["added"]] == ["2 Dozen", None]
-
-
-async def test_a_quantity_matches_across_case_spacing_and_vietnamese_marks(tools, shopping_user):
-    c = ctx(shopping_user, "Mua 2 hộp sữa và 1kg táo")
-    await add(tools, c, thing("sữa", "dairy_eggs", quantity="2 HỘP"), thing("táo", "produce", quantity="1 kg"))
-    assert await stored(shopping_user) == {"sữa": "2 HỘP", "táo": "1 kg"}
-
-
-async def test_off_a_chat_turn_a_quantity_is_kept(tools, shopping_user):
-    await add(tools, ctx(shopping_user), thing("eggs", "dairy_eggs", quantity="6"))
-    assert await stored(shopping_user) == {"eggs": "6"}
+    assert await stored(shopping_user) == {"eggs": "12", "milk": "1 litre"}
+    assert [a["quantity"] for a in result.payload["added"]] == ["12", "1 litre"]
 
 
 async def test_an_add_of_none_or_31_or_a_bad_aisle_is_refused_before_the_tool_runs(tools, shopping_user):
@@ -151,7 +157,9 @@ async def test_an_add_of_none_or_31_or_a_bad_aisle_is_refused_before_the_tool_ru
 async def test_a_full_list_refuses_the_add_with_no_card(tools, shopping_user):
     m = models()
     await m.ShoppingItem.insert_many([m.ShoppingItem(user_id=shopping_user, name=f"thing {n}") for n in range(300)])
-    result = await add(tools, ctx(shopping_user), thing("one more"))
+    result = await dispatch(tools.shopping_add.__tool__, ctx(shopping_user), {"items": [thing("one more")]})
+    # A returned error is a failed call (contract v2 §1.2), and a failed call has no card.
+    assert result.ok is False and result.error_code == "list_full"
     assert result.payload == {"error": "list_full"} and result.card is None
 
 
@@ -187,16 +195,39 @@ async def test_list_returns_at_most_50_and_says_how_many_more(tools, shopping_us
     assert len(listed["aisles"]["other"]) == 50 and listed["more"] == 3
 
 
-async def test_check_ticks_items_off_and_back_and_reports_unknown_ids(tools, shopping_user):
+async def test_a_check_with_one_stale_id_still_ticks_the_others_and_lists_candidates(tools, shopping_user):
     c = ctx(shopping_user)
-    milk = (await add(tools, c, thing("Milk", "dairy_eggs"), thing("Eggs", "dairy_eggs"))).payload["added"][0]["id"]
+    added = (await add(tools, c, thing("Milk", "dairy_eggs"), thing("Eggs", "dairy_eggs"))).payload["added"]
+    milk, eggs = (a["id"] for a in added)
 
     out = await tools.shopping_check(c, item_ids=[milk, milk, ZERO, "garbage"])
 
-    assert out == {"updated": [{"id": milk, "name": "Milk", "quantity": None}], "not_found": [ZERO, "garbage"]}
+    # Per id (spec §3.2): the milk is ticked; the candidates are read after the write, so it is not offered again.
+    assert out == {
+        "updated": [{"id": milk, "name": "Milk", "quantity": None}],
+        "not_found": [ZERO, "garbage"],
+        "candidates": [{"id": eggs, "name": "Eggs", "quantity": None, "checked": False}],
+        "hint": HINTS["item"],
+    }
     assert [i["name"] for i in (await tools.shopping_list(c))["aisles"]["dairy_eggs"]] == ["Eggs"]
-    await tools.shopping_check(c, item_ids=[milk], checked=False)
+    back = await tools.shopping_check(c, item_ids=[milk], checked=False)
+    assert back == {"updated": [{"id": milk, "name": "Milk", "quantity": None}], "not_found": []}
     assert len((await tools.shopping_list(c))["aisles"]["dairy_eggs"]) == 2
+
+
+async def test_a_check_whose_every_id_misses_writes_nothing_and_lists_the_newest_to_buy(tools, shopping_user):
+    m = models()
+    await m.ShoppingItem.insert_many([m.ShoppingItem(user_id=shopping_user, name=f"thing {n}") for n in range(25)])
+    await m.ShoppingItem(user_id=shopping_user, name="bought", checked=True).insert()
+    c = ctx(shopping_user)
+    out = await tools.shopping_check(c, item_ids=[ZERO, "garbage"])
+    assert (out["error"], out["entity"], out["total"], out["ids"]) == ("not_found", "item", 25, [ZERO, "garbage"])
+    assert out["hint"] == HINTS["item"]
+    # The newest 20 still to buy; the bought one is no candidate.
+    assert [r["name"] for r in out["candidates"]] == [f"thing {n}" for n in range(24, 4, -1)]
+    assert set(out["candidates"][0]) == {"id", "name", "quantity", "checked"}
+    assert (await tools.shopping_list(c))["more"] == 0
+    assert len((await tools.shopping_list(c))["aisles"]["other"]) == 25
 
 
 async def test_remove_deletes_items_and_reports_unknown_ids(tools, shopping_user):
@@ -206,8 +237,10 @@ async def test_remove_deletes_items_and_reports_unknown_ids(tools, shopping_user
     assert await tools.shopping_remove(c, item_ids=[milk, ZERO]) == {
         "removed": [{"id": milk, "name": "Milk", "quantity": None}],
         "not_found": [ZERO],
+        "candidates": [],
+        "hint": HINTS["item"],
     }
-    assert await tools.shopping_remove(c, item_ids=[milk]) == {"removed": [], "not_found": [milk]}
+    assert await tools.shopping_remove(c, item_ids=[milk]) == not_found("item", []) | {"ids": [milk]}
     assert await stored(shopping_user) == {}
 
 
@@ -228,8 +261,8 @@ async def test_another_user_can_neither_check_nor_remove_my_items(tools, shoppin
     mine = (await add(tools, ctx(shopping_user), thing("Milk", "dairy_eggs"))).payload["added"][0]["id"]
     other = ctx(OTHER)
 
-    assert await tools.shopping_check(other, item_ids=[mine]) == {"updated": [], "not_found": [mine]}
-    assert await tools.shopping_remove(other, item_ids=[mine]) == {"removed": [], "not_found": [mine]}
+    assert await tools.shopping_check(other, item_ids=[mine]) == not_found("item", []) | {"ids": [mine]}
+    assert await tools.shopping_remove(other, item_ids=[mine]) == not_found("item", []) | {"ids": [mine]}
     assert (await tools.shopping_list(other))["aisles"] == {}
     assert [i["checked"] for i in (await tools.shopping_list(ctx(shopping_user)))["aisles"]["dairy_eggs"]] == [False]
 
@@ -245,8 +278,11 @@ async def test_the_add_description_steers_the_model(tools):
     description = tools.shopping_add.__tool__.description
     assert "Split the user's message into one item per thing to buy" in description
     assert "pick the aisle a supermarket would shelve it in" in description
-    assert "exactly as the user typed it" in description
+    assert "exactly as the user typed it" in description and "never make one up" in description
     assert description.isascii()
+    for fn in (tools.shopping_check, tools.shopping_remove):
+        text = fn.__tool__.description
+        assert "candidates" in text and "nothing changed" in text and text.isascii()
 
 
 async def test_the_add_schema_is_a_list_of_objects_under_defs(tools):

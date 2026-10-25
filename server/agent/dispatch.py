@@ -1,6 +1,6 @@
 """Invoke a plugin tool on behalf of the model.
 
-Three jobs the agent loop must not have to think about:
+Four jobs the agent loop must not have to think about:
 
 1. **Validate arguments** against the tool's own params model. The arguments
    come from a language model, so a missing required field or a wildly wrong
@@ -10,6 +10,9 @@ Three jobs the agent loop must not have to think about:
    structured error the model can read and react to.
 3. **Bound the result.** A tool can return an unbounded list; injecting all
    of it into the model's context costs money and can exceed the window.
+4. **Report a returned error as a failure** (tool contract v2 §1.2). A tool
+   answers a miss, a refusal or a question as a dict with a top-level
+   `error` rather than raising; the loop must not count it as an action.
 """
 
 import json
@@ -93,6 +96,16 @@ async def dispatch(
         payload = {"error": "tool_failed", "tool": tool_def.name}
         serialized, _ = _serialize(payload, max_result_chars)
         return DispatchResult(ok=False, error_code="tool_failed", serialized=serialized)
+
+    if isinstance(result, dict) and "error" in result:
+        # A failure to the loop -- no Activity row, a step the clients end red unless a later call of the same tool
+        # corrects it -- though the model reads all of it, candidates and hint included. A failed call carries no card.
+        if result.pop("display", None) is not None:
+            logger.warning("tool_bad_display", tool=tool_def.name, app_id=_app_id(tool_def))
+        serialized, fit = _serialize(result, max_result_chars)
+        return DispatchResult(
+            ok=False, payload=result, serialized=serialized, error_code=str(result["error"]), truncated=not fit
+        )
 
     card = None
     if isinstance(result, dict) and "display" in result:

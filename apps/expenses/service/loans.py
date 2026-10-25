@@ -10,7 +10,6 @@ from server.sdk import AppContext, AppError
 
 from .accounts import check_day
 from .budgets import plain_amount
-from .categories import plain
 from .models import REPAYMENT_CAP, ExpenseLoan, LoanDeleted, LoanIn, LoanOut, Repayment, to_mongo
 
 LENT = "lent"
@@ -94,14 +93,13 @@ def order_loans(rows: list) -> list:
 
 
 def people_of(rows: list) -> list[str]:
-    """Every person named on a loan, once per name ignoring case, accents and spacing, newest loan first, in that loan's
-    spelling (plan 2 deviation 2)."""
+    """Every person named on a loan, once per exact spelling, newest loan first (plan 2 deviation 2). Exact on purpose
+    (tool contract v2 §2.4): "Lan" and "Làn" are two people."""
     seen: set[str] = set()
     out: list[str] = []
     for r in sorted(rows, key=lambda r: (r.created_at, str(r.id)), reverse=True):
-        key = plain(r.person)
-        if key not in seen:
-            seen.add(key)
+        if r.person not in seen:
+            seen.add(r.person)
             out.append(r.person)
     return out
 
@@ -111,16 +109,6 @@ async def find_loan(ctx: AppContext, loan_id: str) -> ExpenseLoan:
     if row is None:
         raise _not_found()
     return row
-
-
-def find_loans(rows: list, text: str) -> list:
-    """A loan by its id, settled or not; else every open loan of the person named, matched ignoring case, accents and
-    spacing, as an account's name is (spec §5.1). Names are not unique, so this may be several."""
-    by_id = [r for r in rows if str(r.id) == text]
-    if by_id:
-        return by_id
-    wanted = plain(text)
-    return [r for r in rows if plain(r.person) == wanted and remaining(r) > 0]
 
 
 async def create_loan(ctx: AppContext, body: LoanIn) -> ExpenseLoan:

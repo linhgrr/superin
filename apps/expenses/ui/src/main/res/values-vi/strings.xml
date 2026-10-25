@@ -61,6 +61,7 @@
     <string name="expenses_tool_budget_set">Đã đặt ngân sách</string>
     <string name="expenses_tool_budget_off">Đã tắt một ngân sách</string>
     <string name="expenses_tool_net_worth">Đã xem tài sản ròng</string>
+    <string name="expenses_tool_accounts">Đã xem tài khoản</string>
     <string name="expenses_tool_account_create">Đã thêm tài khoản</string>
     <string name="expenses_tool_balance_set">Đã cập nhật số dư</string>
     <string name="expenses_tool_lend">Đã ghi một khoản vay</string>

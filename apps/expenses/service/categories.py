@@ -1,8 +1,6 @@
-"""The user's own categories (spec §1): seeded defaults, lookup by key or name, and the rules
-REST and the tools share."""
+"""The user's own categories (spec §1): seeded defaults, lookup by key, and the rules REST and the tools share."""
 
 import secrets
-import unicodedata
 from contextlib import suppress
 from decimal import Decimal
 
@@ -32,7 +30,7 @@ from .models import (
 # then fails with expenses_unknown_category -- accepted until the flip.
 CUSTOM_CATEGORIES = False
 
-# The seven seeded keys in their order, with the English label a tool may match and speak.
+# The seven seeded keys in their order, with the English label a tool speaks for a default never renamed.
 # The clients localize these labels themselves (expenses_category_<key>).
 DEFAULTS = {
     "food": "Food",
@@ -53,12 +51,6 @@ def custom_categories_on() -> bool:
     return CUSTOM_CATEGORIES
 
 
-def plain(text: str) -> str:
-    # Case, diacritics and spacing do not count: "Cà Phê" and "ca phe" are one name.
-    folded = unicodedata.normalize("NFKD", text.casefold().replace("đ", "d"))
-    return " ".join("".join(c for c in folded if not unicodedata.combining(c)).split())
-
-
 async def user_categories(ctx: AppContext) -> list[ExpenseCategory]:
     """The user's categories in position order, seeding the defaults on the first read.
 
@@ -75,17 +67,9 @@ async def user_categories(ctx: AppContext) -> list[ExpenseCategory]:
     return await repo.find().sort("position").to_list()
 
 
-def find_category(rows: list[ExpenseCategory], text: str) -> ExpenseCategory | None:
-    """A key, else a name: the user's own, or a default's English label (spec §1.4)."""
-    for row in rows:
-        if row.key == text:
-            return row
-    wanted = plain(text)
-    for row in rows:
-        names = {row.name, *(v for k, v in DEFAULTS.items() if k == row.key)} - {None}
-        if any(plain(n) == wanted for n in names):
-            return row
-    return None
+def find_category(rows: list[ExpenseCategory], key: str) -> ExpenseCategory | None:
+    """The row with this key. A name never matches (tool contract v2 §2.1): the model maps the user's words to a key."""
+    return next((row for row in rows if row.key == key), None)
 
 
 async def category_keys(ctx: AppContext) -> set[str]:

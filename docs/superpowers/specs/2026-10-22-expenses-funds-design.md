@@ -216,27 +216,25 @@ The following animate:
 
 ### 5.1 Tools
 Tool descriptions are ASCII, as before.
-- **`expenses.goal_create(name, target, currency?, due?, account?)`**
+- **`expenses.goal_create(name, target, currency?, due?, account_id?)`**
   - Use it only when the user asked for a fund, or agreed to one you proposed.
   - The currency follows `expenses.log`'s rule.
-  - A name that already exists returns `goal_exists` with that fund, before any currency check; the model offers `goal_update` instead.
-  - `account` is matched like `balance_set`'s, among asset accounts only.
-  - **(plan 1)** No match returns `unknown_account` and several return `ambiguous_account`. With an account and no `currency`, the fund takes the account's currency.
-- **`expenses.goal_add(goal, amount, date?, note?)`**
+  - A name that already exists, compared through the SDK `fold`, returns `exists("fund", <the compact goal>)` before any currency check; the model offers `goal_update` instead. *(Amended 2026-10-23, tool contract v2 §3.3: it was `goal_exists`.)*
+  - `account_id` is an asset account's id from `expenses.accounts`. A miss returns `not_found("account", every asset account)`, whose hint says only an asset account can back a fund. With an account and no `currency`, the fund takes the account's currency. *(Amended 2026-10-23, tool contract v2 §2.2: it was a name matched like `balance_set`'s.)*
+- **`expenses.goal_add(goal_id, amount, date?, note?)`**
   - A positive amount puts money in and a negative one takes it out.
-  - `goal` is matched like an account name, or given as an id. **(plan 1)** Matching is exact after `plain()` (case, accents and spacing ignored), and the model passes the name without "quỹ" or "fund": "quỹ Tết" finds nothing, "Tết" and "tet" find "Tết".
+  - `goal_id` is the fund's id from `expenses.goals`; the model matches the user's words to a fund name itself. *(Amended 2026-10-23, tool contract v2 §2.3: it was the fund's name or id, matched after `plain()`.)*
   - Errors:
-    - `unknown_goal` with the user's goals;
-    - `ambiguous_goal` with candidates;
+    - `not_found("fund", every fund)`, in any currency;
     - `linked_goal`, naming `expenses.balance_set` (Q18);
     - `goal_overdrawn`.
-- **`expenses.goal_update(goal, target?, due?, clear_due)`** changes a fund's target or due date; it has no rename or delete. `goal` is matched like `goal_add`'s. Errors: `unknown_goal`, `ambiguous_goal`, `nothing_to_update`, `due_conflict` (`due` with `clear_due`), `goal_account` (the link is gone or changed).
+- **`expenses.goal_update(goal_id, target?, due?, clear_due)`** changes a fund's target or due date; it has no rename or delete. `goal_id` is as `goal_add`'s. Errors: `not_found`, `nothing_to_update`, `due_conflict` (`due` with `clear_due`), `goal_account` (the link is gone or changed).
 - **`expenses.goals()`** is read-only. It returns each goal's name, currency, progress, target, due, pace and reached.
 - **(plan 1) Compact answers:** all four tools answer a goal as `id, name, currency, progress, target, due, pace, overdue_months, reached, account`, never the contributions list, which can run to 500.
-- **Plan 2:** `expenses.log` gains `fund?`, matched like `goal`.
+- **Plan 2:** `expenses.log` gains `fund_id?`, the fund's id as `goal_add` takes it (amended 2026-10-23).
   - It covers "mua đồ Tết 1tr5 từ quỹ Tết" ("bought ₫1.5M of Tết things from the Tết fund").
-  - An unknown fund returns `unknown_fund` and the expense is not logged. The model asks first.
-  - **(plan 2)** `fund` is matched as `goal_add` matches a goal (`find_goals`), among the user's funds in the expense's currency. Several matches return `ambiguous_fund` with their ids, and nothing is logged. `_NOT_A_FUND` now says money spent from a fund is an expense with `fund`, and `goal_add`'s description says spending is not taking money out. `expenses.update` has no `fund`.
+  - A fund id that is no fund returns `not_found("fund", every fund)` and the expense is not logged. The model picks one or asks.
+  - **(plan 2; amended 2026-10-23)** No currency pre-filter: a fund in another currency resolves, then the REST create's check answers `bad_fund` and nothing is logged. `_NOT_A_FUND` says money spent from a fund is an expense with `fund_id`, and `goal_add`'s description says spending is not taking money out. `expenses.update` has no `fund`.
   - **(plan 2)** Expense rows (`log`, `list`, `update`) gain `fund` and `fund_name`. `_goal_row` is unchanged and stays compact, so it gains no `spent`.
 - **(plan 2) The expense card** is unchanged in its 10 params and both clients' parse. A fund expense's card sends `monthLimit: ""`, so it has no limit line, and its `monthTotal` is the category's whole month. Any other expense reads the budget's figure (fund expenses left out) only against an active limit; with no active budget it reads the category's whole month, as the list shows it, with no limit line.
 

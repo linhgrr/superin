@@ -137,7 +137,7 @@ async def test_loan_storage_is_per_user(expenses_client, expenses_user):
 
 
 def stub(person: str, created: int, amount: str = "10", repaid: str = "0", due: date | None = None):
-    """A loan as order_loans, people_of and find_loans read it."""
+    """A loan as order_loans and people_of read it."""
     return SimpleNamespace(
         id=f"{created:024d}",
         person=person,
@@ -160,9 +160,10 @@ async def test_open_loans_come_soonest_due_first_then_settled_ones_newest_first(
     assert [r.person for r in loans().order_loans(rows)] == ["D", "B", "A", "F", "E", "C"]
 
 
-async def test_people_are_listed_once_each_newest_first(expenses_client):
-    rows = [stub("Nam", 1), stub("Lan", 2), stub("nám ", 3), stub("Hùng", 4)]
-    assert loans().people_of(rows) == ["Hùng", "nám ", "Lan"]
+async def test_people_are_listed_once_per_exact_spelling_newest_first(expenses_client):
+    # Tool contract v2 §2.4: "Lan" and "Làn" are two people; only the same spelling is the same person.
+    rows = [stub("Nam", 1), stub("Lan", 2), stub("Làn", 3), stub("Lan", 4), stub("Hùng", 5)]
+    assert loans().people_of(rows) == ["Hùng", "Lan", "Làn", "Nam"]
 
 
 async def test_loans_made_at_the_same_moment_always_list_in_the_same_order(expenses_client):
@@ -201,14 +202,6 @@ async def test_a_full_repayment_list_answers_409_and_a_loan_dated_before_2000_an
     assert full.status_code == 409 and full.json()["error"]["code"] == "expenses_repayments_full"
     old = await expenses_client.post(LOANS, json=body(date="1999-12-31"))
     assert old.status_code == 422 and old.json()["error"]["code"] == "expenses_date_too_old"
-
-
-async def test_a_loan_is_found_by_id_or_by_an_open_loans_person(expenses_client):
-    rows = [stub("Hùng", 1), stub("Hung", 2, repaid="10"), stub("Lan", 3)]
-    find = loans().find_loans
-    assert [r.id for r in find(rows, "hung")] == [rows[0].id]
-    assert find(rows, rows[1].id) == [rows[1]]  # an id finds a settled loan too
-    assert find(rows, "Nam") == []
 
 
 LOANS = "/v1/apps/expenses/loans"

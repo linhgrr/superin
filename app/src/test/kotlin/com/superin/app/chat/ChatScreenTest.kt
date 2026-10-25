@@ -1210,9 +1210,8 @@ class ChatScreenTest {
 
     @Test
     fun `a failure a later call recovered does not shout`() {
-        // complete failed, list succeeded, complete succeeded: the turn finished the job,
-        // so the failure stays behind the apps row instead of sitting at the weight of the
-        // successes.
+        // complete failed, list succeeded, complete succeeded: the second complete adopts the
+        // first one's row (tool contract v2 §1.3), so the turn shows two rows that worked.
         val vm = ChatViewModel(
             ScriptedChatApi(
                 listOf(
@@ -1237,8 +1236,8 @@ class ChatScreenTest {
         compose.onNodeWithText(row).performClick()
         compose.waitForIdle()
 
-        // Ranked below the row, never removed.
-        compose.onNodeWithText(string(R.string.chat_step_failed, "Viec can lam")).assertIsDisplayed()
+        // The miss and its correction are one row: no failed row is left to show.
+        compose.onNodeWithText(string(R.string.chat_step_failed, "Viec can lam")).assertDoesNotExist()
     }
 
     @Test

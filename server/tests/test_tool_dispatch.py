@@ -3,6 +3,7 @@ from datetime import UTC, datetime
 
 from pydantic import BaseModel
 
+import server.agent.dispatch as dispatch_module
 from server.agent.dispatch import dispatch
 from server.sdk import AppContext, UtcMillis, tool
 
@@ -145,3 +146,40 @@ async def test_a_bad_object_in_the_list_is_refused_with_its_path():
     assert not result.ok and result.error_code == "tool_invalid_arguments"
     # The path is what the model reads to fix its call: the second item's name.
     assert json.loads(result.serialized) == {"error": "invalid_arguments", "fields": ["items.1.name"]}
+
+
+@tool("t.miss", "answer a miss, with a card the tool should not have added")
+async def miss(ctx: AppContext) -> dict:
+    return {
+        "error": "not_found",
+        "entity": "task",
+        "candidates": [{"id": "a" * 24, "name": "Mua sữa"}],
+        "hint": "Pick one.",
+        "display": {"app_id": "todo", "title": "never shown"},
+    }
+
+
+async def test_a_returned_error_is_a_failure_the_model_still_reads_whole():
+    # Contract v2 §1.2: Activity and the trace see a failure; the model sees everything but the card.
+    result = await dispatch(miss.__tool__, CTX, {})
+    assert result.ok is False and result.error_code == "not_found"
+    assert result.payload == {
+        "error": "not_found",
+        "entity": "task",
+        "candidates": [{"id": "a" * 24, "name": "Mua sữa"}],
+        "hint": "Pick one.",
+    }
+    assert json.loads(result.serialized) == result.payload
+
+
+async def test_a_failed_result_carries_no_card_and_says_so_in_the_log(monkeypatch):
+    seen: list[str] = []
+
+    class Spy:
+        def warning(self, event: str, **_: object) -> None:
+            seen.append(event)
+
+    monkeypatch.setattr(dispatch_module, "logger", Spy())
+    result = await dispatch(miss.__tool__, CTX, {})
+    assert result.card is None and "display" not in result.serialized
+    assert seen == ["tool_bad_display"]

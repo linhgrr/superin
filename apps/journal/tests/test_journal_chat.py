@@ -41,7 +41,7 @@ async def chat_client(clean_db):
         # Absent tool (lapsed test): just answer rather than asking for a tool nobody offered.
         if answered or wire_name("journal.write") not in names:
             return ModelResponse(parts=[TextPart("Saved.")])
-        # A model that tidies up: it saves its own English summary of a Vietnamese entry.
+        # A model that words it its own way: it saves its own English text for a Vietnamese message.
         text = "I was very tired today." if "mệt" in str(messages) else SAID
         args = {"text": text, "mood": "great", "day": "2026-10-05"}
         return ModelResponse(parts=[ToolCallPart(wire_name("journal.write"), args)])
@@ -91,10 +91,12 @@ async def test_a_lapsed_subscription_takes_the_journal_tools_away(chat_client):
     assert all(not any(name.startswith("journal__") for name in names) for names in offered)
 
 
-async def test_a_rewrite_never_reaches_the_journal(chat_client):
+async def test_the_models_text_reaches_the_journal_as_written(chat_client):
+    # Contract v2 §3.4: no check reads the user's message, so the scripted model's own wording is saved.
     client, _ = chat_client
     resp = await client.post("/v1/chat", json={"message": "nhật ký: hôm nay mệt quá"})
     events = sse_events(resp.text)
     assert [e["type"] for e in events][-1] == "done"
-    assert not [e for e in events if e["type"] == "card"]
-    assert (await client.get(ENTRIES, params={"month": "2026-10"})).json()["items"] == []
+    assert [e["card"]["params"]["event"] for e in events if e["type"] == "card"] == ["saved"]
+    listed = (await client.get(ENTRIES, params={"month": "2026-10"})).json()
+    assert [e["text"] for e in listed["items"]] == ["I was very tired today."]

@@ -1,11 +1,10 @@
 import sys
-import unicodedata
 from datetime import UTC, date, datetime
 
 import pytest
 
 from server.agent.dispatch import dispatch
-from server.sdk import AppContext
+from server.sdk import HINTS, AppContext, not_found
 
 ZONE = "Asia/Ho_Chi_Minh"
 RUN = "Finished the project and went for a run."
@@ -17,8 +16,8 @@ def tools():
     return sys.modules["superin_apps.journal.service.tools"]
 
 
-def ctx(user_id: str, timezone: str | None = ZONE, user_message: str | None = None) -> AppContext:
-    return AppContext(user_id=user_id, app_id="journal", timezone=timezone, user_message=user_message)
+def ctx(user_id: str, timezone: str | None = ZONE) -> AppContext:
+    return AppContext(user_id=user_id, app_id="journal", timezone=timezone)
 
 
 async def test_write_saves_and_returns_a_card(journal_client, journal_user):
@@ -32,52 +31,21 @@ async def test_write_saves_and_returns_a_card(journal_client, journal_user):
     }
 
 
-async def test_the_text_is_stored_byte_for_byte_from_the_message(journal_client, journal_user):
-    t = tools()
-    c = ctx(journal_user, user_message="journal: " + VIETNAMESE)
+async def test_the_text_is_stored_byte_for_byte(journal_client, journal_user):
+    t, c = tools(), ctx(journal_user)
     out = await t.journal_write(c, VIETNAMESE, "good", date(2026, 10, 5))
     assert out["text"].encode("utf-8") == VIETNAMESE.encode("utf-8")
     listed = await t.journal_list(c, month="2026-10")
     assert listed[0]["text"].encode("utf-8") == VIETNAMESE.encode("utf-8")
 
 
-@pytest.mark.parametrize(
-    ("message", "text"),
-    [
-        ("journal: finished the project", "finished the project"),
-        ("write in my journal that I finished the project", "I finished the project"),
-        ("journal: finished the project", "Finished the project"),  # case does not count
-        ("journal: finished   the\nproject", "finished the project"),  # nor spacing
-        ("Nhật ký: hôm nay mệt quá", "hôm nay mệt quá"),
-        ("journal: " + unicodedata.normalize("NFD", "rất ổn"), "rất ổn"),  # nor composition
-        ("journal: I'm done", "I\u2019m done"),  # nor typographic quotes
-    ],
-)
-async def test_write_accepts_the_users_own_words(journal_client, journal_user, message, text):
-    out = await tools().journal_write(ctx(journal_user, user_message=message), text, "okay", date(2026, 10, 5))
-    assert out["text"] == text
-
-
-@pytest.mark.parametrize(
-    ("message", "text"),
-    [
-        ("journal: finished the project and went for a run", "Finished my project, then ran."),  # rewritten
-        ("journal: long day, meetings, then the gym, then pizza", "A busy day."),  # summarized
-        ("nhật ký: hôm nay mệt quá", "I was very tired today"),  # translated
-        ("nhat ky: hom nay met qua", "hôm nay mệt quá"),  # diacritics "corrected"
-        ("journal: finished teh project", "finished the project"),  # spelling corrected
-        ("put that in my journal", "Finished the project."),  # not in this message
-    ],
-)
-async def test_write_refuses_text_that_is_not_the_users_own_words(journal_client, journal_user, message, text):
-    c = ctx(journal_user, user_message=message)
-    assert await tools().journal_write(c, text, "okay", date(2026, 10, 5)) == {"error": "text_not_verbatim"}
-    assert await tools().journal_list(c, month="2026-10") == []
-
-
-async def test_without_a_chat_message_there_is_nothing_to_check_against(journal_client, journal_user):
-    out = await tools().journal_write(ctx(journal_user), "Anything at all.", "okay", date(2026, 10, 5))
-    assert out["text"] == "Anything at all."
+async def test_write_keeps_the_models_text_with_no_verbatim_check(journal_client, journal_user):
+    # Contract v2 §3.4: no check reads the user's message; "the user's own words" is the description's instruction.
+    t, c = tools(), ctx(journal_user)
+    out = await t.journal_write(c, "Finished my project, then ran.", "good", date(2026, 10, 5))
+    assert out["text"] == "Finished my project, then ran."
+    updated = await t.journal_update(c, out["id"], text="hôm nay mệt quá")
+    assert updated["text"] == "hôm nay mệt quá"
 
 
 async def test_write_defaults_to_the_users_local_today(journal_client, journal_user, monkeypatch):
@@ -171,7 +139,7 @@ async def test_long_text_is_excerpted_in_the_list_and_on_the_card(journal_client
 
 async def test_update_changes_fields_and_cards_updated(journal_client, journal_user):
     t = tools()
-    c = ctx(journal_user, user_message="change it to: went for a long run")
+    c = ctx(journal_user)
     saved = await t.journal_write(ctx(journal_user), RUN, "good", date(2026, 10, 5))
     out = await t.journal_update(c, saved["id"], text="went for a long run", mood="great")
     card = out.pop("display")
@@ -180,29 +148,30 @@ async def test_update_changes_fields_and_cards_updated(journal_client, journal_u
     assert card["params"]["event"] == "updated" and card["params"]["mood"] == "great"
 
 
-async def test_update_refuses_text_that_is_not_in_the_message(journal_client, journal_user):
-    t = tools()
-    saved = await t.journal_write(ctx(journal_user), RUN, "good", date(2026, 10, 5))
-    c = ctx(journal_user, user_message="make that entry sound happier")
-    assert await t.journal_update(c, saved["id"], text="Best day ever!") == {"error": "text_not_verbatim"}
-    # A mood-only change quotes nothing, so it needs no evidence.
-    assert (await t.journal_update(c, saved["id"], mood="great"))["text"] == RUN
-
-
-async def test_update_and_delete_unknown_ids_say_not_found(journal_client, journal_user):
+async def test_an_entry_miss_lists_the_newest_entries_with_a_total(journal_client, journal_user):
     t = tools()
     c = ctx(journal_user)
-    assert await t.journal_update(c, "0" * 24, mood="bad") == {"error": "not_found"}
-    assert await t.journal_update(c, "garbage", mood="bad") == {"error": "not_found"}
-    assert await t.journal_delete(c, "0" * 24) == {"error": "not_found"}
+    assert await t.journal_update(c, "0" * 24, mood="bad") == not_found("entry", [])
+    # September, so that no day is in the future whenever this runs.
+    for i in range(1, 23):
+        await t.journal_write(c, f"day {i}", "okay", date(2026, 9, i))
+    for wrong in ("0" * 24, "garbage"):
+        out = await t.journal_update(c, wrong, mood="bad")
+        assert (out["error"], out["entity"], out["total"], out["hint"]) == ("not_found", "entry", 22, HINTS["entry"])
+        # journal.list's order across every month; the text is the candidate's name.
+        assert [r["name"] for r in out["candidates"]] == [f"day {i}" for i in range(22, 2, -1)]
+    gone = await t.journal_delete(c, "0" * 24)
+    assert set(gone["candidates"][0]) == {"id", "name", "mood", "day", "created_at", "updated_at"}
+    assert gone["candidates"][0]["day"] == "2026-09-22"
+    assert {r["mood"] for r in gone["candidates"]} == {"okay"}
 
 
 async def test_another_users_tools_cannot_touch_my_entry(journal_client, journal_user):
     t = tools()
     saved = await t.journal_write(ctx(journal_user), RUN, "good", date(2026, 10, 5))
     other = ctx("someone-else")
-    assert await t.journal_update(other, saved["id"], mood="bad") == {"error": "not_found"}
-    assert await t.journal_delete(other, saved["id"]) == {"error": "not_found"}
+    assert await t.journal_update(other, saved["id"], mood="bad") == not_found("entry", [])
+    assert await t.journal_delete(other, saved["id"]) == not_found("entry", [])
     assert await t.journal_list(other, month="2026-10") == []
 
 
@@ -229,13 +198,13 @@ async def test_dispatch_rejects_what_rest_rejects(journal_client, journal_user, 
     assert result.ok is False and result.error_code == "tool_invalid_arguments"
 
 
-async def test_the_model_sees_mood_as_an_enum_and_is_told_to_copy_the_words(journal_client):
+async def test_the_model_sees_mood_as_an_enum_and_is_told_to_keep_the_users_words(journal_client):
     tool = tools().journal_write.__tool__
     assert set(tool.params_schema["properties"]["mood"]["enum"]) == {"great", "good", "okay", "low", "bad"}
     assert tool.params_schema["required"] == ["text", "mood"]
-    assert "verbatim" in tool.description and "Never rewrite" in tool.description
-    assert "text_not_verbatim" in tools().journal_update.__tool__.description
-    assert all(t.__tool__.description.isascii() for t in tools().TOOLS)
+    assert "the user's own words" in tool.description and "Never rewrite" in tool.description
+    for t in tools().TOOLS:
+        assert "verbatim" not in t.__tool__.description and t.__tool__.description.isascii()
     assert "leave it out for today" not in tools().journal_update.__tool__.description.lower()
 
 

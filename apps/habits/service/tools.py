@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
-from server.sdk import AppContext, tool
+from server.sdk import AppContext, not_found, tool
 
 from .models import Habit, HabitName
 from .streaks import (
@@ -48,10 +48,17 @@ async def _card(ctx: AppContext, habit: Habit, day: date, today: date, event: st
     }
 
 
+async def _miss(ctx: AppContext) -> dict:
+    """A habit id that is no habit of the user's: every habit, as candidates (tool contract v2 §3.1)."""
+    return not_found("habit", [{"id": str(h.id), "name": h.name} for h in await all_habits(ctx)])
+
+
 @tool(
     "habits.list",
-    "List the user's habits: id, name, streak (consecutive days; still alive when the last check-in was"
-    " yesterday), checked_today, and week (the last 7 days, oldest first, true where checked in).",
+    "List the user's habits with their ids; call it first whenever the user says they did something that may be"
+    " one of their habits, before asking them anything. Returns each habit's id, name, streak (consecutive days;"
+    " still alive when the last check-in was yesterday), checked_today, and week (the last 7 days, oldest first,"
+    " true where checked in).",
     read_only=True,
 )
 async def habits_list(ctx: AppContext) -> list[dict] | dict:
@@ -64,7 +71,8 @@ async def habits_list(ctx: AppContext) -> list[dict] | dict:
 @tool(
     "habits.create",
     "Start tracking a new daily habit without checking it in, e.g. when the user says they want to"
-    " meditate daily. Call habits.list first: if a habit with that meaning exists, use it instead.",
+    " meditate daily. Call habits.list first; if the habit exists, use its id. Returns the habit with its id and"
+    " created (false when one with that name is already tracked). At most 50 habits.",
 )
 async def habits_create(ctx: AppContext, name: HabitName) -> dict:
     today = _today(ctx)
@@ -83,46 +91,36 @@ async def habits_create(ctx: AppContext, name: HabitName) -> dict:
 
 @tool(
     "habits.check_in",
-    "Record that the user did a habit. Call habits.list first and pass the habit_id of the habit that"
-    " matches in meaning; pass name only when none matches, and a habit with that name is created and"
-    " checked in. A second check-in on the same day changes nothing." + _DAY,
+    "Record that the user did a habit today or on a recent day. habit_id is the id from habits.list: match the"
+    " user's words to a habit yourself, by meaning. When the user says they did something ('hom nay doc sach roi',"
+    " 'ran 5k today') and a habit fits, check it in: do not ask whether to record it. When none fits, ask whether"
+    " to start tracking it; to start tracking something new, call habits.create first; it returns the id. Returns"
+    " the habit with its new streak and week. The result not_found lists every habit as candidates: pick the one"
+    " the user meant and call again with its id, or ask them. A second check-in on the same day changes nothing."
+    + _DAY,
 )
-async def habits_check_in(
-    ctx: AppContext,
-    habit_id: str | None = None,
-    name: HabitName | None = None,
-    day: date | None = None,
-) -> dict:
+async def habits_check_in(ctx: AppContext, habit_id: str, day: date | None = None) -> dict:
     today = _today(ctx)
     if today is None:
         return {"error": "timezone_unknown"}
     day = day or today
     if not in_window(day, today):
         return {"error": "bad_day"}
-    created = False
-    if habit_id is not None:
-        habit = await ctx.repo(Habit).get(habit_id)
-        if habit is None:
-            return {"error": "not_found"}
-    elif name is not None:
-        # A free guard for when the model skipped habits.list (spec §3.3).
-        habit = named(await all_habits(ctx), name)
-        if habit is None:
-            habit = await create_habit(ctx, name)
-            if habit is None:
-                return {"error": "limit_reached"}
-            created = True
-    else:
-        return {"error": "habit_id_or_name_required"}
-    checked = await add_day(ctx, habit, day)
-    if checked is None:  # deleted while this ran
-        return {"error": "not_found"}
-    out = {**await _row(ctx, checked, today), "day": day.isoformat(), "created": created}
+    habit = await ctx.repo(Habit).get(habit_id)
+    checked = await add_day(ctx, habit, day) if habit is not None else None
+    if checked is None:  # no such habit, or deleted while this ran
+        return await _miss(ctx)
+    out = {**await _row(ctx, checked, today), "day": day.isoformat()}
     out["display"] = await _card(ctx, checked, day, today, "checked_in")
     return out
 
 
-@tool("habits.undo_check_in", "Remove a check-in, by the habit's id (from habits.list)." + _DAY)
+@tool(
+    "habits.undo_check_in",
+    "Remove a check-in the user made by mistake, by the habit's id (from habits.list). Returns the habit with its"
+    " recomputed streak. If that day was not checked, nothing changes. The result not_found lists every habit as"
+    " candidates: pick the one the user meant, or ask them." + _DAY,
+)
 async def habits_undo_check_in(ctx: AppContext, habit_id: str, day: date | None = None) -> dict:
     today = _today(ctx)
     if today is None:
@@ -133,19 +131,20 @@ async def habits_undo_check_in(ctx: AppContext, habit_id: str, day: date | None 
     habit = await ctx.repo(Habit).get(habit_id)
     undone = await remove_day(ctx, habit, day) if habit is not None else None
     if undone is None:
-        return {"error": "not_found"}
+        return await _miss(ctx)
     return {**await _row(ctx, undone, today), "day": day.isoformat()}
 
 
 @tool(
     "habits.delete",
     "Delete a habit and its whole check-in history, by its id (from habits.list). Only when the user"
-    " asks to stop tracking it: this cannot be undone.",
+    " asks to stop tracking it: this cannot be undone. Returns the deleted id. The result not_found lists every"
+    " habit as candidates: pick the one the user meant, or ask them.",
 )
 async def habits_delete(ctx: AppContext, habit_id: str) -> dict:
     habit = await delete_habit(ctx, habit_id)
     if habit is None:
-        return {"error": "not_found"}
+        return await _miss(ctx)
     return {"deleted": str(habit.id)}
 
 
