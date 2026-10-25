@@ -2,6 +2,7 @@ package com.superin.app.chat
 
 import android.animation.ValueAnimator
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.LinearEasing
@@ -173,36 +174,40 @@ private fun StepRow(
 ) {
     val subject = appIdOfTool(step.tool, appIds) ?: step.tool
     val colors = MaterialTheme.colorScheme
-    val tint = when (step.ok) {
-        null -> colors.primary
-        true -> colors.tertiary
-        false -> colors.error
-    }
-    val icon = when (step.ok) {
-        null -> SdkR.drawable.superin_ic_progress_activity
-        true -> SdkR.drawable.superin_ic_check_circle
-        false -> SdkR.drawable.superin_ic_error
-    }
-    val text = when (step.ok) {
-        null -> usingText(step.tool, bundled, apps)
-        false -> stringResource(R.string.chat_step_failed, nameOf(subject, bundled, apps))
-        true -> doneStepText(step.tool, bundled, apps)
-    }
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-    ) {
-        Icon(
-            painterResource(icon),
-            contentDescription = null,
-            tint = tint,
-            modifier = Modifier.size(18.dp).spinning(step.ok == null),
-        )
-        Text(
-            text,
-            style = MaterialTheme.typography.bodySmall,
-            color = if (step.ok == false) colors.error else colors.onSurface,
-        )
+    // Keyed on the outcome: running, done and failed cross-fade as a unit (icon, tint and words), like the
+    // web trace. A miss adopted back to running keeps `ok == null`, so it is no change at all.
+    Crossfade(targetState = step.ok, animationSpec = Motion.fast(), label = "step-outcome") { ok ->
+        val tint = when (ok) {
+            null -> colors.primary
+            true -> colors.tertiary
+            false -> colors.error
+        }
+        val icon = when (ok) {
+            null -> SdkR.drawable.superin_ic_progress_activity
+            true -> SdkR.drawable.superin_ic_check_circle
+            false -> SdkR.drawable.superin_ic_error
+        }
+        val text = when (ok) {
+            null -> usingText(step.tool, bundled, apps)
+            false -> stringResource(R.string.chat_step_failed, nameOf(subject, bundled, apps))
+            true -> doneStepText(step.tool, bundled, apps)
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        ) {
+            Icon(
+                painterResource(icon),
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(18.dp).spinning(ok == null),
+            )
+            Text(
+                text,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (ok == false) colors.error else colors.onSurface,
+            )
+        }
     }
 }
 

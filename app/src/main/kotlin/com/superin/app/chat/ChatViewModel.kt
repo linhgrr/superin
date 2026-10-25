@@ -91,12 +91,9 @@ fun failUnresolvedSteps(steps: List<ToolStep>): List<ToolStep> =
     steps.map { if (it.ok == null) ToolStep(it.tool, ok = false) else it }
 
 /** A stored turn's calls replayed through the live rules, so a reopened conversation shows the rows it streamed. */
-fun stepsOf(calls: List<ToolCallOut>): List<ToolStep> {
-    val steps = calls.fold(emptyList<ToolStep>()) { acc, call ->
-        resolveStep(startStep(acc, call.tool), call.tool, call.ok)
-    }
-    return failUnresolvedSteps(steps)
-}
+fun stepsOf(calls: List<ToolCallOut>): List<ToolStep> = failUnresolvedSteps(
+    calls.fold(emptyList()) { steps, call -> resolveStep(startStep(steps, call.tool), call.tool, call.ok) },
+)
 
 /**
  * One bubble in the chat transcript.
