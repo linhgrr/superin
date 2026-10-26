@@ -37,6 +37,7 @@ async def refusals(fn, ctx: AppContext, *args: Any, **kwargs: Any) -> list[dict]
     """The answers to two tokens a delete must refuse: its own, in the turn that issued it, and the same token in
     another conversation. Each must be confirm_needed, with nothing deleted."""
     first = await fn(in_chat(ctx, "t1"), *args, **kwargs)
+    assert first.get("error") == "confirm_needed", first
     same_turn = await fn(in_chat(ctx, "t1"), *args, confirm=first["confirm"], **kwargs)
     other = replace(in_chat(ctx, "t2", previous="t1"), conversation_id="c-other")
     elsewhere = await fn(other, *args, confirm=first["confirm"], **kwargs)

@@ -2,7 +2,7 @@ import asyncio
 import gc
 import json
 from dataclasses import fields
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from beanie import init_beanie
@@ -1337,7 +1337,21 @@ async def test_an_ask_that_never_comes_right_on_a_turn_that_did_nothing_gives_th
     logs = await _ask_never_valid(refund, _replies(ModelResponse(parts=[_ask_call("VND", "VND")])))
     assert refund.calls == 1
     [exhausted] = [log for log in logs if log["event"] == "chat_ask_retries_exhausted"]
-    assert exhausted["refunded"] is True and "same label" in exhausted["reason"]
+    assert exhausted["refunded"] is True
+    # A ModelRetry's message is _ask's own fixed text, so it is logged as it is.
+    assert exhausted["reason"] == (
+        "Two options have the same label. Give every option its own label and call chat.ask again."
+    )
+
+
+async def test_an_ask_that_fails_validation_logs_only_the_error_class(agent_db):
+    # Security ruling: a ValidationError's text echoes the model's arguments, and through them the user's words.
+    one_option = ToolCallPart(
+        wire_name(ASK_TOOL), {"question": "Xoa SECRET?", "options": [{"label": "SECRET", "value": "SECRET"}]}
+    )
+    logs = await _ask_never_valid(_Refund(), _replies(ModelResponse(parts=[one_option])))
+    [exhausted] = [log for log in logs if log["event"] == "chat_ask_retries_exhausted"]
+    assert exhausted["reason"] == "ValidationError"
 
 
 async def test_a_refund_that_fails_is_logged_and_the_turn_still_ends_unavailable(agent_db):
@@ -1437,3 +1451,23 @@ async def test_a_conversations_first_turn_has_no_previous_turn_and_nothing_asked
         run_turn(CTX, ChatRequest(message="Xoa"), [todo_peek.__tool__], Settings(), NoopMemory(), model=model)
     )
     assert (_seen["previous"], _seen["answer"], _seen["asked"]) == (None, (), ())
+
+
+async def test_the_previous_turn_is_the_latest_by_time_then_id(agent_db):
+    # The conversation's own order (created_at, then _id), as history and check_answer read it: two user messages in
+    # the same millisecond go by _id, and one inserted last but stamped earlier is not the latest.
+    _seen.clear()
+    conversation = await Conversation(user_id=CTX.user_id).insert()
+    cid = str(conversation.id)
+    at = datetime(2026, 1, 1, 8, 0, tzinfo=UTC)
+    user = {"user_id": CTX.user_id, "conversation_id": cid, "role": "user"}
+    await Message(**user, content="first", created_at=at).insert()
+    second = await Message(**user, content="second", created_at=at).insert()
+    await Message(**user, content="stamped earlier", created_at=at - timedelta(minutes=1)).insert()
+    model = _replies(
+        ModelResponse(parts=[ToolCallPart(wire_name("todo.peek"), {})]),
+        ModelResponse(parts=[TextPart("ok")]),
+    )
+    request = ChatRequest(message="Xoa", conversation_id=cid)
+    await _collect(run_turn(CTX, request, [todo_peek.__tool__], Settings(), NoopMemory(), model=model))
+    assert _seen["previous"] == str(second.id)

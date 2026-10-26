@@ -58,8 +58,10 @@ async def confirm_gate(
     collection = PendingConfirm.get_motor_collection()
     if confirm and confirm in ctx.asked and confirm not in ctx.answer:
         # The user tapped another option of the ask this token was offered in: a no, whatever the model does next.
+        # Scoped like the claim below: a declined tap voids only a token this conversation could have claimed.
         await collection.update_one(
-            {"token": confirm, "user_id": ctx.user_id, "used_at": None}, {"$set": {"used_at": now}}
+            {"token": confirm, "user_id": ctx.user_id, "conversation_id": ctx.conversation_id, "used_at": None},
+            {"$set": {"used_at": now}},
         )
     elif confirm and ctx.conversation_id is not None and ctx.previous_turn is not None:
         claimed = await collection.find_one_and_update(

@@ -1,5 +1,6 @@
 """The confirm gate (chat-ask spec §3.3): a token deletes once, for its target, in the next turn of its conversation."""
 
+import asyncio
 from dataclasses import replace
 from datetime import timedelta
 
@@ -44,6 +45,13 @@ async def test_a_token_goes_ahead_once_in_the_next_turn(core_db):
     assert await _ask(_next_turn(), confirm=token) is None
     again = await _ask(in_chat(CTX, "t3", previous="t2"), confirm=token)
     assert again["error"] == "confirm_needed" and again["confirm"] != token
+
+
+async def test_two_claims_at_once_go_ahead_once(core_db):
+    # A double call races on one token: the claim is one atomic update, so one delete goes ahead.
+    token = (await _ask())["confirm"]
+    answers = await asyncio.gather(_ask(_next_turn(), confirm=token), _ask(_next_turn(), confirm=token))
+    assert sorted(answer is None for answer in answers) == [False, True]
 
 
 async def test_a_token_is_refused_in_the_turn_that_issued_it(core_db):
@@ -99,6 +107,13 @@ async def test_a_tapped_keep_voids_the_token_for_good(core_db):
     assert row.used_at is not None
     # Not even a typed yes in that turn brings it back.
     assert (await _ask(_next_turn(), confirm=token))["error"] == "confirm_needed"
+
+
+async def test_a_tap_in_another_conversation_does_not_void_the_token(core_db):
+    token = (await _ask())["confirm"]
+    elsewhere = replace(_next_turn(answer=("keep",), asked=(token, "keep")), conversation_id="c-other")
+    assert (await _ask(elsewhere, confirm=token))["error"] == "confirm_needed"
+    assert await _ask(_next_turn(), confirm=token) is None
 
 
 async def test_a_tapped_yes_among_the_asked_values_goes_ahead(core_db):

@@ -35,7 +35,7 @@ from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, Field
-from pydantic_ai import Agent
+from pydantic_ai import Agent, ModelRetry
 from pydantic_ai.exceptions import UnexpectedModelBehavior, UsageLimitExceeded
 from pydantic_ai.messages import (
     FunctionToolCallEvent,
@@ -106,6 +106,18 @@ class _AskNeverValid(Exception):
         super().__init__(reason)
         self.reason = reason
         self.ran_tool = ran_tool
+
+
+def _ask_failure_reason(cause: BaseException | None) -> str:
+    """What the exhausted-ask log may say about why chat.ask failed.
+
+    A ModelRetry's message is one of `_ask`'s own fixed strings. Any other cause, a ValidationError above all, can
+    echo the model's arguments and through them the user's words, so only its class name is logged.
+    """
+    if cause is None:
+        return "none"
+    reason = str(cause) if isinstance(cause, ModelRetry) else type(cause).__name__
+    return reason[:200]
 
 
 async def _resolve_conversation(ctx: AppContext, conversation_id: str | None) -> Conversation | None:
@@ -195,14 +207,16 @@ async def _bind_turn(ctx: AppContext, request: ChatRequest, conversation_id: str
     (a token offered there but not tapped was declined). api.check_answer already proved the ask is the conversation's
     latest.
     """
+    # Ordered as _history and api.check_answer order a conversation: created_at, then _id.
     before = (
         await ctx.repo(Message)
         .find(
             Message.conversation_id == conversation_id,
             Message.role == "user",
-            Message.id < prompt.id,
+            Message.created_at <= prompt.created_at,
+            Message.id != prompt.id,
         )
-        .sort("-_id")
+        .sort("-created_at", "-_id")
         .limit(1)
         .to_list()
     )
@@ -669,7 +683,7 @@ async def _stream(
             # rather than being swallowed and reported as a queue item.
             if asks and isinstance(exc, UnexpectedModelBehavior) and str(exc).startswith(_OUTPUT_RETRIES_EXCEEDED):
                 # pydantic-ai chains the last ModelRetry under its own error: that is `_ask`'s reason.
-                never_valid = _AskNeverValid(str(exc.__cause__), ran_tool)
+                never_valid = _AskNeverValid(_ask_failure_reason(exc.__cause__), ran_tool)
                 never_valid.__cause__ = exc
                 exc = never_valid
             await queue.put(exc)
