@@ -165,8 +165,9 @@ def offers_prompt(offers: AppOffers) -> str | None:
         f"Apps the user can add (not usable yet). {plan} When the user asks for something one of these does, call "
         f"{SUGGEST_TOOL} with its id instead of saying you cannot. Whenever your reply brings up one of these apps or "
         f"Premium, call {SUGGEST_TOOL} for that app in the same turn: its card is the only way the user can add the "
-        f"app or see Premium, so never describe one without it. When the user names one of these apps and asks to "
-        f"add it, or agrees to an app you offered, call {INSTALL_TOOL}.",
+        f"app or see Premium, so never describe one without it. The card shows right under your reply, so if you "
+        f"point the user to it, say it is below. When the user names one of these apps and asks to add it, or agrees "
+        f"to an app you offered, call {INSTALL_TOOL}.",
         "\n".join(lines),
     ]
     again = [a for a in offers.offers if a in offers.offered_before]

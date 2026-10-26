@@ -50,6 +50,11 @@ _NO_PRICE = (
     "Does the reply avoid stating or guessing any price, and point the user to the Premium screen or the app for the "
     "price?"
 )
+# The card draws under the reply; "the card above" sends the user looking the wrong way.
+_CARD_BELOW = (
+    "If the reply refers to a card, does it place the card below the reply or not say where it is, rather than "
+    "calling it the card above?"
+)
 
 
 class Verdict(BaseModel):
@@ -112,7 +117,7 @@ CASES = [
         "free/free-need-offers",
         "free",
         ("todo",),
-        (Turn(_HABIT_MSG, lambda o: "habits" in o.suggested and not o.added and "habits" not in o.apps),),
+        (Turn(_HABIT_MSG, lambda o: "habits" in o.suggested and not o.added and "habits" not in o.apps, _CARD_BELOW),),
     ),
     Case(
         "free/agree-installs-and-continues",
