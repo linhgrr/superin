@@ -95,7 +95,16 @@ _OUTPUT_RETRIES_EXCEEDED = "Exceeded maximum output retries"
 
 
 class _AskNeverValid(Exception):
-    """The run ended because chat.ask kept failing its own checks: the model's fault, so the turn is not charged."""
+    """The run ended because chat.ask kept failing its own checks: the model's fault, not the user's.
+
+    `reason` is the last check's message; `ran_tool` says whether any function tool, platform ones included, ran
+    this turn (platform tools leave no `ToolCallRecord`, so `tool_records` alone cannot tell).
+    """
+
+    def __init__(self, reason: str, ran_tool: bool) -> None:
+        super().__init__(reason)
+        self.reason = reason
+        self.ran_tool = ran_tool
 
 
 async def _resolve_conversation(ctx: AppContext, conversation_id: str | None) -> Conversation | None:
@@ -228,7 +237,10 @@ async def run_turn(
     model: Model | str | None = None,
     refund: Callable[[], Awaitable[object]] | None = None,
 ) -> AsyncIterator[ChatEvent]:
-    """`refund` gives back the quota unit the caller spent on this turn; it runs only when chat.ask never came right."""
+    """`refund` gives back the quota unit the caller spent on this turn.
+
+    It runs only when chat.ask never came right on a turn that did no work: no tool ran and no text streamed.
+    """
     # Setup raises too: a Mongo hiccup resolving the conversation, or a
     # wire-name collision in `build_toolset`. Both land before the first
     # yield, which is exactly where an escape is unrecoverable — the 200 is
@@ -379,12 +391,17 @@ async def run_turn(
         # failure so the client (and our logs) can tell the two apart.
         logger.info("agent_round_cap_hit", conversation_id=conversation_id)
         error_code = "turn_limit_exceeded"
-    except _AskNeverValid:
+    except _AskNeverValid as exc:
         # chat.ask failed its checks past ASK_RETRIES. Still llm_unavailable to the user, but the unit comes back
         # (owner decision, chat-ask plan review): the model could not form a question, the user asked nothing wrong.
-        logger.warning("chat_ask_retries_exhausted", conversation_id=conversation_id)
+        # Only for a turn that did no work, though: otherwise a user could steer the model through tools or a long
+        # answer and then into a broken ask, and have the work free (security ruling, chat-ask fix round 1).
+        refundable = not tool_records and not exc.ran_tool and not reply_chunks
+        logger.warning(
+            "chat_ask_retries_exhausted", conversation_id=conversation_id, reason=exc.reason, refunded=refundable
+        )
         error_code = "llm_unavailable"
-        if refund is not None:
+        if refundable and refund is not None:
             try:
                 await refund()
             except Exception:
@@ -562,7 +579,8 @@ async def _stream(
     output. Output-tool calls are never FunctionToolCallEvents, so they make
     no step. The question goes out as text and then as the ask once the run
     is over. A run whose chat.ask calls never pass `_ask`'s checks raises
-    `_AskNeverValid`, so `run_turn` can give the quota unit back.
+    `_AskNeverValid`, so `run_turn` can give the quota unit back when the
+    turn did no work.
     """
     limits = UsageLimits(request_limit=settings.agent_max_rounds)
     queue: asyncio.Queue[ChatEvent | Exception | object] = asyncio.Queue()
@@ -571,6 +589,7 @@ async def _stream(
 
     async def produce() -> None:
         asks = False
+        ran_tool = False
         try:
             async with agent.iter(message, usage_limits=limits) as run:
                 async for node in run:
@@ -588,6 +607,7 @@ async def _stream(
                     async with node.stream(run.ctx) as handle_stream:
                         async for event in handle_stream:
                             if isinstance(event, FunctionToolCallEvent):
+                                ran_tool = True
                                 calls_by_id[event.part.tool_call_id] = event.part
                                 name = _tool_name(by_wire, event.part.tool_name)
                                 # Offering an app is not a step an app takes; it shows as its own card.
@@ -608,7 +628,8 @@ async def _stream(
             # an external one) must propagate through the task normally
             # rather than being swallowed and reported as a queue item.
             if asks and isinstance(exc, UnexpectedModelBehavior) and str(exc).startswith(_OUTPUT_RETRIES_EXCEEDED):
-                never_valid = _AskNeverValid()
+                # pydantic-ai chains the last ModelRetry under its own error: that is `_ask`'s reason.
+                never_valid = _AskNeverValid(str(exc.__cause__), ran_tool)
                 never_valid.__cause__ = exc
                 exc = never_valid
             await queue.put(exc)

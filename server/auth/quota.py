@@ -8,10 +8,17 @@ from datetime import datetime
 
 from server import ratelimit
 from server.entitlements import monthly_quota, resolve_entitlement
+from server.errors import AppError
+from server.logging_config import get_logger
 from server.sdk import utc_now
+
+logger = get_logger(__name__)
 
 _BUCKET = "ai_chat"
 _MONTH_SECONDS = 30 * 24 * 3600
+# Refunds a user can collect per quota window: a broken ask that keeps recurring is no longer the model's one slip.
+_REFUND_BUCKET = "chat_ask_refund"
+_REFUND_LIMIT = 3
 
 
 async def consume_ai_quota(user_id: str, state) -> int:
@@ -21,7 +28,17 @@ async def consume_ai_quota(user_id: str, state) -> int:
 
 
 async def refund_ai_quota(user_id: str) -> None:
-    """Give back the unit `consume_ai_quota` took for a turn the model, not the user, failed (chat.ask's retries)."""
+    """Give back the unit `consume_ai_quota` took for a turn the model, not the user, failed (chat.ask's retries).
+
+    At most `_REFUND_LIMIT` a window; past that the unit stays spent.
+    """
+    try:
+        await ratelimit.consume(user_id, _REFUND_BUCKET, _REFUND_LIMIT, _MONTH_SECONDS)
+    except AppError as exc:
+        if exc.code != "rate_limited":
+            raise
+        logger.info("quota_refund_capped", limit=_REFUND_LIMIT)
+        return
     await ratelimit.refund(user_id, _BUCKET, _MONTH_SECONDS)
 
 

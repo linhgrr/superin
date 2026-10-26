@@ -17,12 +17,14 @@ from pydantic_ai.messages import (
     UserPromptPart,
 )
 from pydantic_ai.models.function import AgentInfo, FunctionModel
+from structlog.testing import capture_logs
 
-from server.agent.loop import _history, run_turn
+from server.agent import loop
+from server.agent.loop import _AskNeverValid, _history, run_turn
 from server.agent.memory import NoopMemory
 from server.agent.models import AGENT_DOCUMENTS, AgentAction, ChatAnswer, ChatAsk, ChatAskOption, Conversation, Message
 from server.agent.platform_tools import ASK_RULE, ASK_TOOL, AppOffers, Offer, first_sentence, install_tool, suggest_tool
-from server.agent.protocol import ChatRequest
+from server.agent.protocol import ChatEvent, ChatRequest
 from server.agent.registry import wire_name
 from server.config import Settings
 from server.models import AccountDeletion, UserApp
@@ -1282,3 +1284,101 @@ async def test_the_model_is_offered_chat_ask_beside_plain_text_and_told_when_to_
     assert name == "chat__ask" and seen["text"] is True
     assert set(schema["properties"]) == {"question", "options", "multi"} and json.dumps(schema).isascii()
     assert ASK_RULE in seen["prompt"]
+
+
+async def test_a_round_that_runs_a_tool_and_asks_keeps_the_step_and_drops_only_its_own_text(agent_db):
+    add = ToolCallPart(wire_name("todo.add"), {"title": "Mua sữa"})
+    model = _replies(
+        ModelResponse(parts=[TextPart("Checking."), ToolCallPart(wire_name("todo.list"), {})]),
+        ModelResponse(parts=[TextPart("Adding, then asking."), add, _ask_call()]),
+    )
+    tools = [todo_list.__tool__, todo_add.__tool__]
+    events = await _collect(
+        run_turn(CTX, ChatRequest(message="lunch 14"), tools, Settings(), NoopMemory(), model=model)
+    )
+    steps = [(e.type, e.tool) for e in events if e.type in ("tool_started", "tool_finished")]
+    assert steps == [
+        ("tool_started", "todo.list"),
+        ("tool_finished", "todo.list"),
+        ("tool_started", "todo.add"),
+        ("tool_finished", "todo.add"),
+    ]
+    assert [e.type for e in events][-2:] == ["ask", "done"]
+    assert [e.text for e in events if e.type == "text"] == ["Checking.", "Ghi 14 bang tien nao?"]
+    stored = await Message.find_one(Message.role == "assistant")
+    assert [(r.tool, r.ok) for r in stored.tool_calls] == [("todo.list", True), ("todo.add", True)]
+    assert stored.ask == events[-2].ask
+
+
+class _Refund:
+    def __init__(self, fails: bool = False) -> None:
+        self.calls = 0
+        self.fails = fails
+
+    async def __call__(self) -> None:
+        self.calls += 1
+        if self.fails:
+            raise RuntimeError("mongo down")
+
+
+async def _ask_never_valid(refund: _Refund, model, tools=()) -> list:
+    with capture_logs() as logs:
+        events = await _collect(
+            run_turn(
+                CTX, ChatRequest(message="lunch 14"), list(tools), Settings(), NoopMemory(), model=model, refund=refund
+            )
+        )
+    assert events[-1].type == "error" and events[-1].error_code == "llm_unavailable"
+    return logs
+
+
+async def test_an_ask_that_never_comes_right_on_a_turn_that_did_nothing_gives_the_unit_back_once(agent_db):
+    refund = _Refund()
+    logs = await _ask_never_valid(refund, _replies(ModelResponse(parts=[_ask_call("VND", "VND")])))
+    assert refund.calls == 1
+    [exhausted] = [log for log in logs if log["event"] == "chat_ask_retries_exhausted"]
+    assert exhausted["refunded"] is True and "same label" in exhausted["reason"]
+
+
+async def test_a_refund_that_fails_is_logged_and_the_turn_still_ends_unavailable(agent_db):
+    refund = _Refund(fails=True)
+    logs = await _ask_never_valid(refund, _replies(ModelResponse(parts=[_ask_call("VND", "VND")])))
+    assert refund.calls == 1
+    assert [log["log_level"] for log in logs if log["event"] == "quota_refund_failed"] == ["error"]
+
+
+async def test_no_refund_once_a_tool_ran_earlier_in_the_turn(agent_db):
+    # Security ruling: work done before a broken ask is not given away.
+    refund = _Refund()
+    model = _replies(
+        ModelResponse(parts=[ToolCallPart(wire_name("todo.list"), {})]),
+        ModelResponse(parts=[_ask_call("VND", "VND")]),
+    )
+    logs = await _ask_never_valid(refund, model, [todo_list.__tool__])
+    assert refund.calls == 0
+    [exhausted] = [log for log in logs if log["event"] == "chat_ask_retries_exhausted"]
+    assert exhausted["refunded"] is False
+
+
+async def test_no_refund_once_a_platform_tool_ran_earlier_in_the_turn(agent_db):
+    # A platform tool leaves no ToolCallRecord; it is still a tool the turn ran.
+    refund = _Refund()
+    model = _replies(
+        ModelResponse(parts=[ToolCallPart(wire_name("apps.suggest"), {"app_id": "notes"})]),
+        ModelResponse(parts=[_ask_call("VND", "VND")]),
+    )
+    await _ask_never_valid(refund, model, [suggest_tool(_offers())])
+    assert refund.calls == 0
+
+
+async def test_no_refund_once_text_streamed_earlier_in_the_turn(agent_db, monkeypatch):
+    # Through pydantic-ai a round with text either ends the run or calls a tool, so the stream is stubbed to
+    # isolate the text half of the rule.
+    async def streamed_then_never_valid(*args, **kwargs):
+        yield ChatEvent.text_delta("Here is a long answer.")
+        raise _AskNeverValid("Two options have the same label.", ran_tool=False)
+
+    monkeypatch.setattr(loop, "_stream", streamed_then_never_valid)
+    refund = _Refund()
+    await _ask_never_valid(refund, _replies(ModelResponse(parts=[TextPart("unused")])))
+    assert refund.calls == 0

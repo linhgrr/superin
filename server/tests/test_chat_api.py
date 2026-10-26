@@ -572,6 +572,24 @@ async def test_an_ask_that_never_comes_right_gives_the_turns_quota_unit_back(cle
     assert before[0] == after[0] == 1
 
 
+async def test_only_three_refunds_a_window_the_fourth_broken_ask_spends_its_unit(clean_db):
+    bad = ToolCallPart(
+        wire_name("chat.ask"),
+        {"question": "Ghi 14 bang tien nao?", "options": [{"label": "VND", "value": "v"}] * 2},
+    )
+    app = _app()
+    app.state.model = FunctionModel(lambda messages, info: ModelResponse(parts=[bad]))
+    used = []
+    async for c in _client(app):
+        headers = auth_headers("d1")
+        for _ in range(4):
+            failed = await c.post("/v1/chat", json={"message": "lunch 14"}, headers=headers)
+            assert sse_events(failed.text)[-1] == {"type": "error", "error_code": "llm_unavailable"}
+            used.append((await ai_quota_usage("d1", False, make_settings()))[0])
+
+    assert used == [0, 0, 0, 1]
+
+
 async def test_a_turn_that_fails_otherwise_still_spends_its_unit(clean_db):
     def respond(messages, info):
         raise RuntimeError("provider down")
