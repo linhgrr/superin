@@ -108,9 +108,10 @@ _ASK = (
     " for example 'Ghi 14 bang tien nao?'. options are 2-6, each with a label of 1-40 characters the user taps and a"
     " value of 1-128 characters you get back: an id or key from a tool result wherever one exists (a confirm token,"
     " an item id, a currency code), else a short word such as keep. Labels are unique and values are unique."
-    " destructive true marks the option that deletes or overwrites. multi true lets the user pick one or more. A"
-    " question with no short list of answers (how much, what to call it) is plain text, not this tool. A bad call"
-    " comes back with the reason: fix it and call again."
+    " destructive true goes only on the option whose tap deletes or overwrites at once (the delete in a"
+    " confirm_needed question); options that only choose which item stay false. multi true lets the user pick one"
+    " or more. A question with no short list of answers (how much, what to call it) is plain text, not this tool."
+    " A bad call comes back with the reason: fix it and call again."
 )
 ASK_RULE = (
     "Questions with a few known answers: when the user must pick one (a currency from ask_currency's used, the right"
