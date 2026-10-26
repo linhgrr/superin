@@ -177,7 +177,8 @@ export function suggestionState(app: StoreAppOut, origin: SuggestionOrigin, prem
  * the catalogue knows it). The one rule for both the transcript filter and the bubble, so a turn is never kept
  * for a card that is not drawn.
  *
- * Dismissal ("Not now") waves off a suggestion only; an install stays, it is a record of what happened.
+ * Dismissal ("Not now") hides a card that is an Offer or an Upgrade now, whatever its origin (an undone install
+ * is an Offer again); an Added or Ready card stays, it is a record of what happened.
  * `premiumActive` null means the plan is not known yet: no Offer or Upgrade card draws then, since either would
  * promise something about a plan nobody has read; an app already installed and usable still draws. While the
  * catalogue is loading or failing a turn holding only cards draws no row: there is no app name to show.
@@ -191,12 +192,13 @@ export function shownSuggestions(
 ): ShownSuggestion[] {
   const installed = message.installedApps.map((id) => [id, "installed"] as const);
   const suggested = message.suggestedApps
-    .filter((id) => !message.installedApps.includes(id) && !dismissed.has(id))
+    .filter((id) => !message.installedApps.includes(id))
     .map((id) => [id, "suggested"] as const);
   return [...installed, ...suggested].flatMap(([id, origin]) => {
     const app = apps.find((a) => a.id === id);
     if (!app || !Object.hasOwn(bundled, id)) return [];
     const usable = app.installed && app.entitled === true;
+    if (dismissed.has(id) && !usable) return [];
     if (premiumActive === null && !usable) return [];
     return [{ app, origin }];
   });

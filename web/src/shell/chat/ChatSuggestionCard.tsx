@@ -100,6 +100,7 @@ export function AppSuggestionCard({
                   onClick={onUndo}
                   disabled={!undoEnabled}
                   aria-disabled={!undoEnabled}
+                  aria-description={undoEnabled ? undefined : t("chat_install_undo_wait")}
                   className={`${TEXT} disabled:opacity-38`}
                 >
                   {t("chat_install_undo")}

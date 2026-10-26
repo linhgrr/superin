@@ -197,7 +197,7 @@ class ChatSuggestionCardTest {
     }
 
     @Test
-    fun `a dismissal waves off a suggestion but never an install`() {
+    fun `a dismissal waves off an offer but never an added app`() {
         val habits = row("habits", installed = true)
         val shown = shownSuggestions(
             reply(suggested = listOf("todo"), installedApps = listOf("habits")),
@@ -207,6 +207,18 @@ class ChatSuggestionCardTest {
             premiumActive = false,
         )
         assertEquals(listOf(ShownSuggestion(habits, SuggestionOrigin.Installed)), shown)
+    }
+
+    @Test
+    fun `not now after an undo hides the card`() {
+        val shown = shownSuggestions(
+            reply(installedApps = listOf("habits")),
+            bundled = mapOf("habits" to PreviewEntry),
+            apps = listOf(row("habits")),
+            dismissed = setOf("habits"),
+            premiumActive = false,
+        )
+        assertEquals(emptyList<ShownSuggestion>(), shown)
     }
 
     @Test

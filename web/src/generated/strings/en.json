@@ -85,6 +85,7 @@
   "chat_suggest_web_buy_note": "Premium is bought in the Superin Android app.",
   "chat_install_added": "Added %1$s",
   "chat_install_undo": "Undo",
+  "chat_install_undo_wait": "Available when the reply finishes",
   "chat_thinking": "Thinking…",
   "chat_quota_exhausted": "You've used all your messages for this plan.",
   "chat_quota_exhausted_until": "You've used all your messages for this plan. Available again: %1$s.",

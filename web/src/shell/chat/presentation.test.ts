@@ -231,7 +231,7 @@ test("an install and a suggestion of one app draw one card, the install", () => 
   ]);
 });
 
-test("a dismissal waves off a suggestion but never an install", () => {
+test("a dismissal waves off an offer but never an added app", () => {
   const habits = row("habits", { installed: true });
   const shown = shownSuggestions(
     reply(["todo"], ["habits"]),
@@ -241,6 +241,17 @@ test("a dismissal waves off a suggestion but never an install", () => {
     false,
   );
   expect(shown).toEqual([{ app: habits, origin: "installed" }]);
+});
+
+test("not now after an undo hides the card", () => {
+  const shown = shownSuggestions(
+    reply([], ["habits"]),
+    { habits: entry("habits") },
+    [row("habits")],
+    new Set(["habits"]),
+    false,
+  );
+  expect(shown).toEqual([]);
 });
 
 test("while the plan is unknown no offer or upgrade card draws", () => {

@@ -418,6 +418,7 @@ internal fun Shell(
     // An app the agent installed from chat lands in the catalogue as the Store's own install would, so
     // My apps, card routing and entitledAppIds update at once.
     LaunchedEffect(chatViewModel, storeViewModel) {
+        // A plain LaunchedEffect: the flow has no replay, so a lifecycle-scoped collector would drop an event while stopped.
         chatViewModel.appsInstalled.collect { storeViewModel.installedByAgent(it) }
     }
 

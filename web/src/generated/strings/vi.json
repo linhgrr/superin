@@ -82,6 +82,7 @@
   "chat_suggest_web_buy_note": "Gói Premium được mua trong ứng dụng Superin trên Android.",
   "chat_install_added": "Đã thêm %1$s",
   "chat_install_undo": "Hoàn tác",
+  "chat_install_undo_wait": "Dùng được khi trả lời xong",
   "chat_thinking": "Đang suy nghĩ…",
   "chat_quota_exhausted": "Bạn đã dùng hết lượt nhắn tin của gói này.",
   "chat_quota_exhausted_until": "Bạn đã dùng hết lượt nhắn tin của gói này. Có lại lúc: %1$s.",

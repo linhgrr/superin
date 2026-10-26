@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -71,6 +72,7 @@ internal fun AppSuggestionCard(
     onTryAgain: (() -> Unit)?,
 ) {
     val name = stringResource(entry.titleRes)
+    val undoWait = stringResource(R.string.chat_install_undo_wait)
     ActionCard(
         icon = appIconOf(app.id, mapOf(app.id to entry), app.icon),
         accent = entry.accent,
@@ -113,7 +115,11 @@ internal fun AppSuggestionCard(
                     SuggestionState.Added -> {
                         Heading(stringResource(R.string.chat_install_added, name), pill = false)
                         Actions {
-                            TextButton(onUndo, enabled = undoEnabled) {
+                            TextButton(
+                                onUndo,
+                                enabled = undoEnabled,
+                                modifier = Modifier.semantics { if (!undoEnabled) stateDescription = undoWait },
+                            ) {
                                 Text(stringResource(R.string.chat_install_undo))
                             }
                             FilledTonalButton(onOpen) { Text(stringResource(R.string.action_open)) }
@@ -213,7 +219,8 @@ internal fun suggestionState(app: StoreAppOut, origin: SuggestionOrigin, premium
  * knows it). The one rule for both the transcript filter and the bubble, so a turn is never kept for a card that
  * is not drawn.
  *
- * Dismissal ("Not now") waves off a suggestion only; an install stays, it is a record of what happened.
+ * Dismissal ("Not now") hides a card that is an Offer or an Upgrade now, whatever its origin (an undone install
+ * is an Offer again); an Added or Ready card stays, it is a record of what happened.
  * [premiumActive] null means the plan is not known yet: no Offer or Upgrade card draws then, since either would
  * promise something about a plan nobody has read; an app already installed and usable still draws.
  *
@@ -230,11 +237,12 @@ internal fun shownSuggestions(
 ): List<ShownSuggestion> {
     val installed = message.installedApps.map { it to SuggestionOrigin.Installed }
     val suggested = message.suggestedApps
-        .filter { it !in message.installedApps && it !in dismissed }
+        .filter { it !in message.installedApps }
         .map { it to SuggestionOrigin.Suggested }
     return (installed + suggested).mapNotNull { (id, origin) ->
         val app = apps.firstOrNull { it.id == id }?.takeIf { id in bundled } ?: return@mapNotNull null
         val usable = app.installed && app.entitled == true
+        if (id in dismissed && !usable) return@mapNotNull null
         if (premiumActive == null && !usable) return@mapNotNull null
         ShownSuggestion(app, origin)
     }
