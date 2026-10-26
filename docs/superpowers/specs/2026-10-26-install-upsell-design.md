@@ -58,13 +58,15 @@ the user can add") (ruling 12). For a free user:
 ```
 Apps the user can add (not usable yet). The user is on the free plan; an app marked (Premium) needs the paid Premium
 plan. When the user asks for something one of these does, call apps.suggest with its id instead of saying you cannot.
-When the user names one of these apps and asks to add it, or agrees to an app you offered, call apps.install.
+Whenever your reply brings up one of these apps or Premium, call apps.suggest for that app in the same turn: its card
+is the only way the user can add the app or see Premium, so never describe one without it. When the user names one of
+these apps and asks to add it, or agrees to an app you offered, call apps.install.
 - expenses (Premium): Log an expense. ...
 - notes (Premium, already installed; Premium lapsed): Save a note. ...
 - habits: Track a habit. ...
 Premium, honestly: say in one or two sentences that the app is part of Premium and what it would do for this request,
 using only what its line above says. The card lets the user see Premium. Never state or guess a price, a discount, a
-trial or a deadline; never call Premium free; never press. If a free app or a plain answer does the job, do that
+trial or a deadline; never call Premium free or present it as a deal, an offer or a promotion; never press. If a free app or a plain answer does the job, do that
 instead of mentioning Premium. Offer an app once per conversation: if the user declines or moves on, do not bring it
 up again unless they ask.
 ```
@@ -74,12 +76,18 @@ For an active Premium user the `(Premium)` marks stay, the sentence "The user is
 dropped (no offerable app needs an upgrade). A lapsed line says "already installed; Premium lapsed", so the model says the app
 needs Premium again rather than "install it" (ruling 8).
 
-### 2.3 History markers
+### 2.3 Earlier offers (amended during execution)
 
-`_history` appends markers to an assistant line: `[offered app: expenses]` for each `suggested_apps` entry and
-`[added app: habits]` for each `installed_apps` entry. A turn with markers and no text is kept as
-`assistant: [offered app: expenses]`. English, model-facing. This is what makes "cai di" resolvable and "once per
+The block ends with one more line when this conversation offered apps before (the whole conversation, from
+`offered_before`, §2.4), listing only apps still offerable:
+`Already offered in this conversation: expenses. Do not offer these again unless the user asks about them; if the
+user agrees to one of them, call apps.install with its id.` This is what makes "cai di" resolvable and "once per
 conversation" visible to the model.
+
+**Amended (ruling, live eval run 2):** the first design put `[offered app: x]` / `[added app: x]` markers into the
+`_history` lines. In a three-turn case the model echoed its earlier reply verbatim, marker included, into the
+user-visible reply, and so pitched again. History lines stay content-only (a text-less turn is skipped, as before), and
+an added app needs no note: it is live and listed under "Mini-apps installed".
 
 ### 2.4 `apps.suggest(app_id)`
 
@@ -181,7 +189,7 @@ the plan, never from the event alone, so a replay after Undo draws Offer, not Ad
 | `chat_suggest_web_buy_note` | Premium is bought in the Superin Android app. | Gói Premium được mua trong ứng dụng Superin trên Android. |
 | `chat_install_added` | Added %1$s | Đã thêm %1$s |
 | `chat_install_undo` | Undo | Hoàn tác |
-| `chat_install_open` | Open | Mở |
+| `action_open` (existing key, reused) | Open | Mở |
 
 An existing string with the same meaning is reused instead where the plan finds one.
 
