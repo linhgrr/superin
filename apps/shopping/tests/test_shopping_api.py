@@ -78,6 +78,15 @@ async def test_a_restored_item_takes_a_newly_given_quantity_and_keeps_its_own_ot
     assert (await listed(c))[0]["quantity"] == "2 loaves"
 
 
+async def test_an_add_fills_a_blank_quantity_keeps_a_set_one_and_still_answers_ids_only(shopping_client):
+    # Audit A2 §2.1-§2.2: the shared add_items fills a blank quantity and never overwrites one; POST's result stays ids.
+    c = shopping_client
+    milk, eggs = await added_ids(c, item("Milk", "dairy_eggs"), item("Eggs", "dairy_eggs", quantity="6"))
+    again = await add(c, item("milk", "dairy_eggs", quantity="2"), item("eggs", "dairy_eggs", quantity="12"))
+    assert again.json() == {"added": [], "already_listed": [milk, eggs], "restored": []}
+    assert {r["id"]: r["quantity"] for r in await listed(c)} == {milk: "2", eggs: "6"}
+
+
 async def test_the_same_name_twice_in_one_add_is_one_item_spelled_as_first_asked(shopping_client):
     ids = await added_ids(shopping_client, item("Eggs", "dairy_eggs"), item("eggs ", "other"))
     assert len(ids) == 1

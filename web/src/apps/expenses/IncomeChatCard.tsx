@@ -21,7 +21,7 @@ export function IncomeChatCard({ card, onOpen }: { card: IncomeCard; onOpen: (()
       icon={ICON}
       accent={EXPENSES_ACCENT}
       appName={t("expenses_title")}
-      event={t("expenses_card_income_logged")}
+      event={t(card.event === "income_updated" ? "expenses_card_income_updated" : "expenses_card_income_logged")}
       onClick={onOpen}
       actions={onOpen && <CardAction label={t("expenses_card_open_income")} onClick={onOpen} describedBy={titleId} />}
     >

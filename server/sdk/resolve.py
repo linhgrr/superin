@@ -30,6 +30,7 @@ HINTS: dict[str, str] = {
         " something new use habits.create."
     ),
     "expense": f"No expense has that id. {_ASK}",
+    "income": f"No income has that id. {_ASK}",
     "item": f"No item has that id. {_ASK}",
     "task": f"No task has that id. {_ASK}",
     "entry": f"No journal entry has that id. {_ASK}",

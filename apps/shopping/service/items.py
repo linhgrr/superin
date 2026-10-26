@@ -1,3 +1,5 @@
+from typing import NamedTuple
+
 from server.sdk import AppContext, same_name
 
 from .models import ShoppingItem, ShoppingItemIn
@@ -6,6 +8,15 @@ from .models import ShoppingItem, ShoppingItemIn
 SHOPPING_CAP = 300
 # What became of each item an add asked for (spec section 4.2), in the order the result names them.
 OUTCOMES = ("added", "already_listed", "restored")
+
+
+class Done(NamedTuple):
+    """What became of one item an add asked for. requested is the quantity this add gave for an item already listed
+    with a different one (audit A2 §2.1): nothing was written, and the user decides. None otherwise."""
+
+    outcome: str
+    item: ShoppingItem
+    requested: str | None = None
 
 
 def _find(rows: list[ShoppingItem], name: str) -> ShoppingItem | None:
@@ -20,12 +31,13 @@ async def all_items(ctx: AppContext) -> list[ShoppingItem]:
     return await ctx.repo(ShoppingItem).find().sort("created_at", "_id").limit(SHOPPING_CAP).to_list()
 
 
-async def add_items(ctx: AppContext, wanted: list[ShoppingItemIn]) -> list[tuple[str, ShoppingItem]] | None:
+async def add_items(ctx: AppContext, wanted: list[ShoppingItemIn]) -> list[Done] | None:
     """What became of each item asked for, in the order asked; None when the new ones would pass the cap.
 
-    A name already on the list to buy is reported, not added again. One bought before comes back
-    unchecked, keeping its aisle and taking a quantity only when this add gives one. The same name
-    twice in one add is one item, as first spelt.
+    A name already on the list to buy is reported, not added again: a quantity this add gives fills one it has
+    none of, and one that differs from its stored quantity comes back as requested, never written. One bought
+    before comes back unchecked, keeping its aisle and taking a quantity only when this add gives one. The same
+    name twice in one add is one item, as first spelt. Quantities are free text and are never summed.
     """
     rows = await all_items(ctx)
     # A duplicate already stored (a race, a rename) is settled in favour of the one still to buy.
@@ -39,21 +51,37 @@ async def add_items(ctx: AppContext, wanted: list[ShoppingItemIn]) -> list[tuple
     if len(rows) + sum(_find(listed, item.name) is None for item in asked) > SHOPPING_CAP:
         return None
     repo = ctx.repo(ShoppingItem)
-    done: list[tuple[str, ShoppingItem]] = []
+    done: list[Done] = []
     for item in asked:
         found = _find(listed, item.name)
         if found is not None and not found.checked:
-            done.append(("already_listed", found))
-            continue
-        if found is not None:
+            if found.quantity is None and item.quantity:
+                # Nothing to overwrite: the add's amount fills the blank, as a restore's does (audit A2 §2.1).
+                found = await repo.update(str(found.id), {"quantity": item.quantity})
+            elif item.quantity and item.quantity != found.quantity:
+                # Two amounts: the stored one stays, and the user decides between them (shopping.update).
+                done.append(Done("already_listed", found, item.quantity))
+                continue
+            # None: deleted since the read above; then it is simply added again.
+            if found is not None:
+                done.append(Done("already_listed", found))
+                continue
+        elif found is not None:
             fields = {"checked": False} | ({"quantity": item.quantity} if item.quantity else {})
             back = await repo.update(str(found.id), fields)
             # None: deleted since the read above; then it is simply added again.
             if back is not None:
-                done.append(("restored", back))
+                done.append(Done("restored", back))
                 continue
-        done.append(("added", await repo.insert(name=item.name, quantity=item.quantity, aisle=item.aisle)))
+        done.append(Done("added", await repo.insert(name=item.name, quantity=item.quantity, aisle=item.aisle)))
     return done
+
+
+async def edit_item(ctx: AppContext, item_id: str, fields: dict) -> ShoppingItem | None:
+    """Set these fields; with nothing to set, just read the item. The one edit path, shared by PATCH and
+    shopping.update (audit A2 §2.3). None for a missing, malformed or another user's id (ScopedRepo's collapse)."""
+    repo = ctx.repo(ShoppingItem)
+    return await repo.update(item_id, fields) if fields else await repo.get(item_id)
 
 
 async def clear_checked(ctx: AppContext) -> int:

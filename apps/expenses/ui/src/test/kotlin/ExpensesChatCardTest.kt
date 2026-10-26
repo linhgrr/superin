@@ -618,8 +618,21 @@ class ExpensesChatCardTest {
         )
         val card = ChatCard(appId = "expenses", title = "Lương", params = params, id = "c1")
         assertEquals(
-            IncomeCard("i1", "Lương", "20000000", "VND", LocalDate.of(2026, 10, 21), "-250000", "c1"),
+            IncomeCard(
+                "i1",
+                "Lương",
+                "20000000",
+                "VND",
+                LocalDate.of(2026, 10, 21),
+                "-250000",
+                IncomeEvent.Logged,
+                "c1",
+            ),
             incomeCardOf(card),
+        )
+        assertEquals(
+            IncomeEvent.Updated,
+            incomeCardOf(card.copy(params = params + ("event" to "income_updated")))?.event,
         )
         for (key in params.keys) assertNull(key, incomeCardOf(card.copy(params = params - key)))
         assertNull(incomeCardOf(card.copy(params = params + ("day" to "21/10"))))
@@ -657,8 +670,9 @@ class ExpensesChatCardTest {
 
     @Test
     fun `the income card shows the title, the plus amount and what is left, and Open opens it`() {
-        val logged = IncomeCard("i1", "Salary", "3000", "USD", LocalDate.of(2026, 10, 5), "2200", "c1")
-        val over = IncomeCard("i2", "Refund", "20", "USD", LocalDate.of(2026, 10, 6), "-150", "c2")
+        val logged =
+            IncomeCard("i1", "Salary", "3000", "USD", LocalDate.of(2026, 10, 5), "2200", IncomeEvent.Logged, "c1")
+        val over = IncomeCard("i2", "Refund", "20", "USD", LocalDate.of(2026, 10, 6), "-150", IncomeEvent.Logged, "c2")
         var opened = 0
         compose.setContent {
             SuperinTheme {
@@ -682,5 +696,14 @@ class ExpensesChatCardTest {
         // Only the first card has Open.
         compose.onNodeWithText(string(R.string.expenses_card_open_income)).performClick()
         assertEquals(1, opened)
+    }
+
+    @Test
+    fun `the updated income event reads Income updated`() {
+        val updated =
+            IncomeCard("i1", "Salary", "3200", "USD", LocalDate.of(2026, 10, 5), "2400", IncomeEvent.Updated, "c1")
+        compose.setContent { SuperinTheme { IncomeChatCard(updated, onOpen = null) } }
+        compose.onNodeWithText("Income updated", useUnmergedTree = true).assertIsDisplayed()
+        compose.onAllNodesWithText(string(R.string.expenses_card_income_logged)).assertCountEquals(0)
     }
 }

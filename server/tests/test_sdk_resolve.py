@@ -11,6 +11,7 @@ ENTITIES = {
     "loan",
     "habit",
     "expense",
+    "income",
     "item",
     "task",
     "entry",
@@ -50,8 +51,9 @@ def test_every_entity_has_one_fixed_ascii_hint_and_a_call_may_override_it():
     assert "call again with its key" in HINTS["category"] and "expenses.category_create" in HINTS["category"]
     assert HINTS["fund"].startswith("No fund has that id.") and "habits.create" in HINTS["habit"]
     assert not_found("task", [], hint="Nothing matches q.")["hint"] == "Nothing matches q."
-    with pytest.raises(ValueError, match="income"):
-        not_found("income", [])
+    assert HINTS["income"].startswith("No income has that id.")
+    with pytest.raises(ValueError, match="invoice"):
+        not_found("invoice", [])
 
 
 def test_exists_carries_the_rows_id_and_its_extras():

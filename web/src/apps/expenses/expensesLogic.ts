@@ -250,8 +250,8 @@ export function draftWithCurrency(d: ExpenseDraft, code: string, funds: readonly
   return { ...d, currency: code, fund: fund !== null && fundsIn(funds, code).some((f) => f.id === fund) ? fund : null };
 }
 
-/** IncomeLogic.kt INCOME_EVENT: the income card's event (apps/expenses/service/tools.py `_income_card`). */
-export const INCOME_EVENT = "income_logged";
+/** IncomeLogic.kt INCOME_EVENTS: the income card's events (apps/expenses/service/tools.py `_income_card`, audit A3). */
+export const INCOME_EVENTS: readonly string[] = ["income_logged", "income_updated"];
 
 /** IncomeLogic.kt INCOME_GLYPH (ruling 13), drawn where an expense row draws its category. */
 export const INCOME_GLYPH = "💵";
@@ -645,6 +645,9 @@ export function expensesToolLabel(tool: string): string | null {
     case "expenses.goal_update": return "expenses_tool_goal_update";
     case "expenses.goals": return "expenses_tool_goals";
     case "expenses.income": return "expenses_tool_income";
+    case "expenses.incomes": return "expenses_tool_incomes";
+    case "expenses.income_update": return "expenses_tool_income_update";
+    case "expenses.income_delete": return "expenses_tool_income_delete";
     default: return null;
   }
 }
@@ -1333,15 +1336,16 @@ export function goalCardOf(card: components["schemas"]["ChatCard"]): GoalCard | 
 export const goalCardFill = (card: GoalCard): number =>
   Math.min(Math.max(Number(card.progress) / Number(card.target), 0), 1);
 
-/** ExpensesChatCard.kt IncomeCard: what expenses.income puts in its card (spec §5.2). `left` below 0 is over. */
+/** ExpensesChatCard.kt IncomeCard: what expenses.income and expenses.income_update put in their card. */
 export type IncomeCard = {
-  incomeId: string; title: string; amount: string; currency: string; day: string; left: string; cardId: string | null;
+  incomeId: string; title: string; amount: string; currency: string; day: string; left: string;
+  event: "income_logged" | "income_updated"; cardId: string | null;
 };
 
 /** An income card with every one of its seven params readable, else null (the entry then draws the default). */
 export function incomeCardOf(card: components["schemas"]["ChatCard"]): IncomeCard | null {
   const p = card.params ?? {};
-  if (p.event !== INCOME_EVENT) return null;
+  if (!INCOME_EVENTS.includes(p.event ?? "")) return null;
   const incomeId = p.incomeId || null;
   const title = p.title || null;
   const currency = p.currency || null;
@@ -1349,7 +1353,8 @@ export function incomeCardOf(card: components["schemas"]["ChatCard"]): IncomeCar
   const left = decimalOrNull(p.left);
   const day = dayOrNull(p.day);
   if (incomeId === null || title === null || currency === null || amount === null || left === null || day === null) return null;
-  return { incomeId, title, amount, currency, day, left, cardId: card.id ?? null };
+  const event = p.event === "income_updated" ? "income_updated" : "income_logged";
+  return { incomeId, title, amount, currency, day, left, event, cardId: card.id ?? null };
 }
 
 /** ExpensesAppEntry.kt IncomeTarget: Spending on `month` ("YYYY-MM"), with `income`'s sheet once it is loaded. */
@@ -1357,7 +1362,7 @@ export type IncomeTarget = { income: string; month: string };
 
 /** An income card's params (`incomeId` and `day`, parallel to an expense card's `expenseId` and `spentOn`), else null. */
 export function incomeTargetOf(params: Readonly<Record<string, string>>): IncomeTarget | null {
-  if (params.event !== INCOME_EVENT) return null;
+  if (!INCOME_EVENTS.includes(params.event ?? "")) return null;
   const income = params.incomeId || null;
   const day = dayOrNull(params.day);
   return income !== null && day !== null ? { income, month: monthOf(day) } : null;

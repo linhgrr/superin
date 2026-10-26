@@ -73,6 +73,9 @@
     <string name="expenses_tool_goal_update">Edited a fund</string>
     <string name="expenses_tool_goals">Checked your funds</string>
     <string name="expenses_tool_income">Logged an income</string>
+    <string name="expenses_tool_incomes">Checked your incomes</string>
+    <string name="expenses_tool_income_update">Updated an income</string>
+    <string name="expenses_tool_income_delete">Deleted an income</string>
     <string name="expenses_empty_title">No expenses this month</string>
     <string name="expenses_empty_body">Tell Superin what you spent, or tap Add expense.</string>
     <string name="expenses_vs_previous_up">↑ %1$s vs %2$s</string>
@@ -295,6 +298,7 @@
     <string name="expenses_income_deleted">Income deleted</string>
     <!-- The income chat card (spec §5.2, ruling 14) -->
     <string name="expenses_card_income_logged">Income logged</string>
+    <string name="expenses_card_income_updated">Income updated</string>
     <string name="expenses_card_income_left">Left this month: %1$s</string>
     <string name="expenses_card_income_over">Over by %1$s this month</string>
     <string name="expenses_card_open_income">Open</string>

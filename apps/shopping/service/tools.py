@@ -1,7 +1,7 @@
-from server.sdk import NEWEST_CANDIDATES, AppContext, not_found, tool
+from server.sdk import NEWEST_CANDIDATES, AppContext, exists, not_found, same_name, tool
 
-from .items import OUTCOMES, add_items, all_items, clear_checked
-from .models import AISLES, AddItems, ItemIds, ShoppingItem
+from .items import OUTCOMES, Done, add_items, all_items, clear_checked, edit_item
+from .models import AISLES, AddItems, ItemIds, ItemName, Quantity, ShoppingItem
 
 # The card's rows: with event and count, exactly the 10 params a card may carry (spec section 4.2).
 CARD_ROWS = 8
@@ -19,6 +19,10 @@ _ADD = (
     " aisle: pick the aisle a supermarket would shelve it in; other when none fits."
     " A name already on the list is not added twice: the result says which items were added, which"
     " were already_listed (still to buy) and which were restored (bought before, back on the list now)."
+    " An already_listed item keeps a quantity it already had; one listed without a quantity takes this add's."
+    " When its row has requested, the user asked for a different amount: tell them what is listed and ask whether"
+    " to change it (shopping.update). Never add the amounts together yourself. list_full means the list holds 300"
+    " items and nothing was added: ask the user to clear bought items."
 )
 
 
@@ -26,12 +30,17 @@ def _row(item: ShoppingItem) -> dict:
     return {"id": str(item.id), "name": item.name, "quantity": item.quantity}
 
 
-def _card(done: list[tuple[str, ShoppingItem]]) -> dict:
+def _outcome_row(done: Done) -> dict:
+    # requested only on an already_listed row whose add asked for another amount (audit A2 §2.2).
+    return _row(done.item) | ({"requested": done.requested} if done.requested else {})
+
+
+def _card(done: list[Done]) -> dict:
     # Shopping's own keys, read only by its ChatCard (apps/shopping/ui). Data and codes, never prose.
     # The rows are what this add put on the list to buy; when it put nothing there, the names it found
     # already listed, so the card still shows them.
-    fresh = [item for outcome, item in done if outcome != "already_listed"]
-    shown = fresh or [item for _, item in done]
+    fresh = [d.item for d in done if d.outcome != "already_listed"]
+    shown = fresh or [d.item for d in done]
     # Each row is "<24-hex id>:<name>": the client splits at index 24, so a ':' in a name is safe.
     rows = {f"i{n}": f"{item.id}:{item.name}" for n, item in enumerate(shown[:CARD_ROWS])}
     return {
@@ -47,7 +56,7 @@ async def shopping_add(ctx: AppContext, items: AddItems) -> dict:
     done = await add_items(ctx, items)
     if done is None:
         return {"error": "list_full"}
-    out: dict = {o: [_row(item) for outcome, item in done if outcome == o] for o in OUTCOMES}
+    out: dict = {o: [_outcome_row(d) for d in done if d.outcome == o] for o in OUTCOMES}
     out["display"] = _card(done)
     return out
 
@@ -74,6 +83,53 @@ async def _to_buy(ctx: AppContext) -> tuple[list[dict], int]:
     how many there are."""
     rows = [i for i in await all_items(ctx) if not i.checked]
     return [_row(i) | {"checked": False} for i in rows[::-1][:NEWEST_CANDIDATES]], len(rows)
+
+
+async def _miss(ctx: AppContext) -> dict:
+    """An item id that is no item of the user's (audit A2 §2.3): the newest items still to buy."""
+    candidates, total = await _to_buy(ctx)
+    return not_found("item", candidates, total=total)
+
+
+@tool(
+    "shopping.update",
+    "Change one item on the shopping list by its id (from shopping.list or shopping.add's result): its name or its"
+    " quantity. name is the thing to buy without the amount. quantity is the amount exactly as the user typed it,"
+    ' such as "2 hop" or "1 kg"; clear_quantity=true removes it. Leave out what stays the same. Returns the item: id,'
+    " name, quantity, checked. quantity_and_clear means both were sent and nothing changed. exists means another"
+    " item still to buy already has that name and nothing changed: tell the user. not_found lists the newest items"
+    " still to buy as candidates: pick the one the user meant and call again with its id, or ask them. Set a quantity"
+    ' only to what the user said it should be ("doi thanh 2 hop", "make it 3"). When they asked to add an item'
+    ' that is already listed with another amount ("them 2 hop sua" with 1 hop listed), first ask whether they mean'
+    " that many in all or that many more; never pick for them. An empty quantity changes nothing; use"
+    " clear_quantity.",
+)
+async def shopping_update(
+    ctx: AppContext,
+    item_id: str,
+    name: ItemName | None = None,
+    quantity: Quantity = None,
+    clear_quantity: bool = False,
+) -> dict:
+    if quantity is not None and clear_quantity:
+        return {"error": "quantity_and_clear"}
+    item = await ctx.repo(ShoppingItem).get(item_id)
+    if item is None:
+        return await _miss(ctx)
+    if name is not None:
+        # A rename onto another item still to buy would list one thing twice: the add guard's compare (audit A2 §2.3).
+        rows = await all_items(ctx)
+        twin = next((r for r in rows if not r.checked and r.id != item.id and same_name(name, r.name)), None)
+        if twin is not None:
+            return exists("item", _row(twin))
+    fields: dict = {} if name is None else {"name": name}
+    if quantity is not None or clear_quantity:
+        fields["quantity"] = quantity  # None clears it, as PATCH's null does
+    updated = await edit_item(ctx, str(item.id), fields)
+    if updated is None:  # deleted while this ran
+        return await _miss(ctx)
+    # No card: a small edit, and its trace row is enough (audit A2 §2.3).
+    return _row(updated) | {"checked": updated.checked}
 
 
 async def _report(ctx: AppContext, key: str, results: list[tuple[str, ShoppingItem | None]]) -> dict:
@@ -128,4 +184,4 @@ async def shopping_clear_checked(ctx: AppContext) -> dict:
     return {"removed": await clear_checked(ctx)}
 
 
-TOOLS = [shopping_add, shopping_list, shopping_check, shopping_remove, shopping_clear_checked]
+TOOLS = [shopping_add, shopping_list, shopping_update, shopping_check, shopping_remove, shopping_clear_checked]
