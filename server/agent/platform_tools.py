@@ -58,14 +58,16 @@ _SUGGEST = (
     "Offer the user an app from 'Apps the user can add' that would do what they asked, when they have not asked to "
     "add it. app_id is an id from that list. The user sees a card and decides. Returns suggested, with needs_premium "
     "true when the card offers Premium instead of an install, or already_offered when this conversation offered it "
-    "before (then do not offer it again). A wrong id answers not_found with candidates."
+    "before (then do not offer it again). An app already installed, or added earlier in this turn, answers "
+    "already_installed: use its tools. A wrong id answers not_found with candidates."
 )
 _INSTALL = (
     "Add an app from 'Apps the user can add' to the user's apps. Only when the user named this app and asked to add "
     "it, or agreed to your offer of it; otherwise call apps.suggest. app_id is an id from that list. Returns "
     "installed; its tools are yours from the next step, so carry on with what the user asked. A Premium app while "
-    "the user is on the free plan answers needs_premium and adds nothing; the user then sees an upgrade card. A "
-    "wrong id answers not_found with candidates."
+    "the user is on the free plan answers needs_premium and adds nothing; the user then sees an upgrade card. An "
+    "app that is already installed answers installed with already true: use its tools. A wrong id answers "
+    "not_found with candidates."
 )
 _ALREADY_OFFERED = (
     "You already offered this app in this conversation and its card is above. Do not offer it again; answer what "
@@ -96,8 +98,9 @@ def suggest_tool(offers: AppOffers) -> ToolDef:
     @tool(SUGGEST_TOOL, _SUGGEST, read_only=True)
     async def apps_suggest(ctx: AppContext, app_id: str) -> dict:
         offer = offers.offers.get(app_id)
-        if offer is None:
-            if app_id in offers.live:
+        if offer is None or app_id in offers.unlocked:
+            # `unlocked`: installed earlier in this turn, so its tools are the model's already.
+            if app_id in offers.live or app_id in offers.unlocked:
                 return {"error": "already_installed", "app_id": app_id, "hint": _LIVE}
             return not_found("app", offers.candidates())
         if app_id in offers.offered_before or app_id in offers.offered_now:
@@ -125,14 +128,18 @@ def install_tool(offers: AppOffers) -> ToolDef:
                 return {"installed": app_id, "already": True, "hint": _INSTALLED}
             return not_found("app", offers.candidates())
         if offers.needs_premium(offer):
-            offers.offered_now.add(app_id)
-            return {
+            out = {
                 "error": "needs_premium",
                 "app_id": app_id,
                 "name": offer.name,
                 "upgrade": "premium",
                 "hint": _NEEDS_PREMIUM,
             }
+            if app_id in offers.offered_now:
+                # The loop draws no second card for an app already carded this turn.
+                out["already_carded"] = True
+            offers.offered_now.add(app_id)
+            return out
         wrote = await add_install(ctx.user_id, app_id)
         offers.unlocked.add(app_id)
         if not wrote:

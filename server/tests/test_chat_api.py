@@ -185,6 +185,27 @@ async def test_a_free_user_is_told_the_plan_and_never_sees_a_premium_apps_tools(
     assert sorted(seen["tools"]) == ["apps__install", "apps__suggest"]
 
 
+async def test_a_premium_apps_tools_do_not_exist_for_a_free_user(clean_db):
+    # Hidden would not be enough: a tool registered behind `prepare` still dispatches if the model names it.
+    calls: list = []
+
+    def respond(messages, info):
+        calls.append(messages)
+        if len(calls) == 1:
+            return ModelResponse(parts=[ToolCallPart("demo__echo", {"text": "hi"})])
+        return ModelResponse(parts=[TextPart("ok")])
+
+    app = _app()
+    app.state.registry.apps["demo"].manifest.premium = True
+    app.state.model = FunctionModel(respond)
+    async for c in _client(app):
+        await c.post("/v1/chat", json={"message": "hi"}, headers=auth_headers("u-free2"))
+        actions = await AgentAction.find(AgentAction.user_id == "u-free2").count()
+    retry = calls[1][-1].parts[0]
+    assert type(retry).__name__ == "RetryPromptPart" and "demo__echo" in str(retry.content)
+    assert actions == 0
+
+
 async def test_a_lapsed_premium_install_is_offered_as_an_upgrade(clean_db):
     seen: dict = {}
     app = _app()

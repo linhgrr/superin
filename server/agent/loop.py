@@ -33,6 +33,7 @@ from datetime import UTC, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from pydantic import BaseModel, Field
 from pydantic_ai import Agent
 from pydantic_ai.exceptions import UsageLimitExceeded
 from pydantic_ai.messages import (
@@ -131,11 +132,18 @@ async def _history(ctx: AppContext, conversation_id: str, *, max_chars: int, lim
     return lines
 
 
+class _Offered(BaseModel):
+    """The one field `_offered_in` reads, so a long conversation's text and tool records never leave Mongo."""
+
+    suggested_apps: list[str] = Field(default_factory=list)
+
+
 async def _offered_in(ctx: AppContext, conversation_id: str) -> set[str]:
     """Every app this conversation offered, however long it is (spec §2.4); only messages with an offer are read."""
     rows = (
         await ctx.repo(Message)
         .find(Message.conversation_id == conversation_id, {"suggested_apps.0": {"$exists": True}})
+        .project(_Offered)
         .to_list()
     )
     return {app_id for row in rows for app_id in row.suggested_apps}
@@ -602,7 +610,7 @@ async def _tool_finished(
             yield ChatEvent.app_suggestion(app_id)
         elif name == INSTALL_TOOL and ok and not result.get("already"):
             yield ChatEvent.app_installed(app_id)
-        elif name == INSTALL_TOOL and result.get("error") == "needs_premium":
+        elif name == INSTALL_TOOL and result.get("error") == "needs_premium" and not result.get("already_carded"):
             # The user asked for it this time, so the upgrade card draws even after an earlier offer (spec §2.5).
             yield ChatEvent.app_suggestion(app_id)
         return

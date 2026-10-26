@@ -66,6 +66,22 @@ async def test_suggest_never_raises_on_a_bad_id():
     assert live["error"] == "already_installed"
 
 
+async def test_suggesting_an_app_installed_earlier_this_turn_says_already_installed(apps_db):
+    offers = _offers()
+    await _call(install_tool(offers), app_id="habits")
+    out = await _call(suggest_tool(offers), app_id="habits")
+    assert out["error"] == "already_installed" and offers.offered_now == set()
+
+
+async def test_a_premium_install_after_a_card_this_turn_is_marked_already_carded(apps_db):
+    offers = _offers()
+    await _call(suggest_tool(offers), app_id="expenses")
+    out = await _call(install_tool(offers), app_id="expenses")
+    assert out["error"] == "needs_premium" and out["already_carded"] is True
+    first = await _call(install_tool(_offers()), app_id="expenses")
+    assert "already_carded" not in first
+
+
 async def test_install_adds_the_app_and_unlocks_its_tools(apps_db):
     offers = _offers()
     out = await _call(install_tool(offers), app_id="habits")
@@ -129,3 +145,5 @@ def test_both_descriptions_follow_the_contract():
         assert tool_def.description.isascii()
         assert "Apps the user can add" in tool_def.description
         assert "not_found" in tool_def.description
+    assert "already_installed" in suggest_tool(_offers()).description
+    assert "already true" in install_tool(_offers()).description
