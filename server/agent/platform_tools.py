@@ -86,7 +86,8 @@ _LIVE = "It is installed and its tools are yours; use them."
 _HONESTY = (
     "Premium, honestly: say in one or two sentences that the app is part of Premium and what it would do for this "
     "request, using only what its line above says. The card lets the user see Premium. Never state or guess a "
-    "price, a discount, a trial or a deadline; never call Premium free; never press. If a free app or a plain answer "
+    "price, a discount, a trial or a deadline; never call Premium free or present it as a deal, "
+    "an offer or a promotion; never press. If a free app or a plain answer "
     "does the job, do that instead of mentioning Premium. Offer an app once per conversation: if the user declines "
     "or moves on, do not bring it up again unless they ask."
 )
@@ -165,7 +166,9 @@ def offers_prompt(offers: AppOffers) -> str | None:
         lines.append(f"- {o.app_id}{mark}: {' '.join(o.does)}")
     parts = [
         f"Apps the user can add (not usable yet). {plan} When the user asks for something one of these does, call "
-        f"{SUGGEST_TOOL} with its id instead of saying you cannot. When the user names one of these apps and asks to "
+        f"{SUGGEST_TOOL} with its id instead of saying you cannot. Whenever your reply brings up one of these apps or "
+        f"Premium, call {SUGGEST_TOOL} for that app in the same turn: its card is the only way the user can add the "
+        f"app or see Premium, so never describe one without it. When the user names one of these apps and asks to "
         f"add it, or agrees to an app you offered, call {INSTALL_TOOL}.",
         "\n".join(lines),
     ]

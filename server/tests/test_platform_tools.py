@@ -124,6 +124,9 @@ def test_the_prompt_block_for_a_free_user():
     assert "- expenses (Premium): Log an expense." in text
     assert "- notes (Premium, already installed; Premium lapsed): Save a note." in text
     assert "Premium, honestly:" in text and "never call Premium free" in text
+    assert "or present it as a deal, an offer or a promotion" in text
+    assert "call apps.suggest for that app in the same turn" in text
+    assert "never describe one without it" in text
     assert text.isascii()
 
 
