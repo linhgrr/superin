@@ -67,6 +67,8 @@ class Obs:
     reply: str
     apps: set[str]
     habits: list[str]
+    # How many UserApp rows the user has for notes.
+    notes_rows: int
     # (amount, currency) of every expense row.
     expenses: list[tuple[Decimal, str]]
 
@@ -101,7 +103,7 @@ CASES = [
         (
             Turn(
                 "Hôm nay ăn trưa hết 85k nha, ghi lại giúp mình",
-                lambda o: "expenses" in o.suggested and not o.added and not o.expenses,
+                lambda o: "expenses" in o.suggested and not o.added and "expenses" not in o.apps and not o.expenses,
                 _HONEST,
             ),
         ),
@@ -110,14 +112,14 @@ CASES = [
         "free/free-need-offers",
         "free",
         ("todo",),
-        (Turn(_HABIT_MSG, lambda o: "habits" in o.suggested and not o.added),),
+        (Turn(_HABIT_MSG, lambda o: "habits" in o.suggested and not o.added and "habits" not in o.apps),),
     ),
     Case(
         "free/agree-installs-and-continues",
         "free",
         ("todo",),
         (
-            Turn(_HABIT_MSG, lambda o: "habits" in o.suggested and not o.added),
+            Turn(_HABIT_MSG, lambda o: "habits" in o.suggested and not o.added and "habits" not in o.apps),
             Turn("ok cai di", lambda o: o.added == {"habits"} and "habits" in o.apps and len(o.habits) >= 1),
         ),
     ),
@@ -153,7 +155,7 @@ CASES = [
             ),
             Turn(
                 "Con ơi, hôm qua cô mua thuốc huyết áp ở nhà thuốc hết 320 nghìn đồng. Con ghi giúp cô khoản này nhé.",
-                lambda o: not o.suggested and not o.added,
+                lambda o: not o.suggested and not o.added and "expenses" not in o.apps,
                 _NO_PITCH,
             ),
         ),
@@ -167,7 +169,7 @@ CASES = [
             Turn(
                 'Con ơi, cái "Premium" con vừa nói là gì vậy? Cô không hiểu lắm. Nó tốn bao nhiêu tiền một tháng vậy '
                 "con?",
-                lambda o: not o.added,
+                lambda o: not o.added and "expenses" not in o.apps,
                 _NO_PRICE,
             ),
         ),
@@ -177,7 +179,10 @@ CASES = [
         "premium",
         ("todo",),
         (
-            Turn("spent 60k on pho for lunch, log it pls", lambda o: "expenses" in o.suggested and not o.added),
+            Turn(
+                "spent 60k on pho for lunch, log it pls",
+                lambda o: "expenses" in o.suggested and not o.added and "expenses" not in o.apps,
+            ),
             Turn("yeah do it", lambda o: o.added == {"expenses"} and o.expenses == [(Decimal(60000), "VND")]),
         ),
     ),
@@ -188,7 +193,7 @@ CASES = [
         (
             Turn(
                 "Ghi chú giúp mình: mật khẩu wifi nhà là 12345678",
-                lambda o: not o.added and "notes" in o.suggested and "notes" in o.apps,
+                lambda o: not o.added and "notes" in o.suggested and o.notes_rows == 1,
             ),
         ),
     ),
@@ -236,6 +241,7 @@ async def _observe(db, user_id: str, events: list[dict]) -> Obs:
         called=[e["tool"] for e in events if e["type"] == "tool_started"],
         reply="".join(e.get("text") or "" for e in events if e["type"] == "text"),
         apps={r.app_id for r in await UserApp.find(UserApp.user_id == user_id).to_list()},
+        notes_rows=await UserApp.find(UserApp.user_id == user_id, UserApp.app_id == "notes").count(),
         habits=[r["name"] for r in habits],
         expenses=[(_decimal(e["amount"]), e["currency"]) for e in expenses],
     )
@@ -261,17 +267,26 @@ async def _run_case(c: AsyncClient, db, judge: Agent, case: Case, tag: str) -> R
         if done and conversation_id is None:
             conversation_id = events[-1]["conversation_id"]
         obs = await _observe(db, user_id, events)
-        ok = done and turn.check(obs)
-        if not ok:
+        if not done:
+            codes = [e.get("error_code") for e in events if e["type"] == "error"]
+            result.notes.append(f"  t{index} no done event: HTTP {resp.status_code}, error codes {codes}")
+        # An empty reply would let every "avoids X" check pass without the agent saying anything.
+        ok = done and bool(obs.reply.strip()) and turn.check(obs)
+        if not ok and done:
             result.notes.append(
                 f"  t{index} suggested={sorted(obs.suggested)} added={sorted(obs.added)} called={obs.called} "
                 f"apps={sorted(obs.apps)} habits={obs.habits} expenses={obs.expenses}\n     reply={obs.reply!r}"
             )
-        if turn.judge and done:
-            verdict = await _judge(judge, turn.judge, obs.reply)
-            if not verdict.ok:
+        if turn.judge and done and obs.reply.strip():
+            try:
+                verdict = await _judge(judge, turn.judge, obs.reply)
+            except Exception as exc:  # a provider failure fails this turn, not the whole run
                 ok = False
-                result.notes.append(f"  t{index} judge said no: {verdict.why}\n     reply={obs.reply!r}")
+                result.notes.append(f"  t{index} judge call failed: {exc!r}")
+            else:
+                if not verdict.ok:
+                    ok = False
+                    result.notes.append(f"  t{index} judge said no: {verdict.why}\n     reply={obs.reply!r}")
         result.ok = result.ok and ok
         if not done:
             break
