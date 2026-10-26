@@ -173,6 +173,18 @@ class AppContext:
     app_id: str | None = None
     # The chat request's IANA zone (already validated), when this ctx serves a chat turn.
     timezone: str | None = None
+    # The chat turn this context serves (chat-ask spec §3.3), bound by run_turn: its conversation, the id of its user
+    # message, and the option values that message tapped. None and () outside a chat turn, where no delete can be
+    # confirmed.
+    conversation_id: str | None = None
+    turn_id: str | None = None
+    answer: tuple[str, ...] = ()
+    # The id of the conversation's user message right before this turn's: a token is good only in the turn after the
+    # one that issued it. None for a conversation's first message, and outside a chat turn.
+    previous_turn: str | None = None
+    # When this turn taps an ask's options, every option value of that ask: a token among them that the tap left out
+    # was declined. () otherwise.
+    asked: tuple[str, ...] = ()
 
     def repo(self, model: type[TDoc]) -> ScopedRepo[TDoc]:
         return ScopedRepo(model, self.user_id)

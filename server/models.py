@@ -145,6 +145,31 @@ class DeletedId(Document):
         ]
 
 
+class PendingConfirm(Document):
+    """A chat delete waiting for the user's yes (chat-ask spec §3.3), issued by sdk.confirm_gate.
+
+    Ids and keys only, never content. Single use: claiming it sets used_at, and the TTL index drops it once expired.
+    """
+
+    user_id: str
+    token: str
+    conversation_id: str | None = None
+    tool: str
+    # The canonical JSON of what the tool would delete (confirm.canonical_key): a yes to one row never deletes another.
+    key: str
+    # The id of the user message whose turn issued it: a token is good only in the turn right after it.
+    issued_turn: str | None = None
+    expires_at: datetime
+    used_at: datetime | None = None
+
+    class Settings:
+        name = "pending_confirms"
+        indexes = [
+            IndexModel([("token", 1)], unique=True),
+            IndexModel([("expires_at", 1)], expireAfterSeconds=0),
+        ]
+
+
 # How long premium outlives a passed premium_until. Google renews at the expiry instant and the
 # renewal's RTDN lands seconds later (prod, 2026-10-06: a Journal delete ~5 s after the old
 # expiry got premium_required), so a strict compare locks a paying user out at every renewal.
@@ -270,6 +295,7 @@ CORE_DOCUMENTS = [
     RefreshTokenFamily,
     AccountDeletion,
     DeletedId,
+    PendingConfirm,
     Entitlement,
     UserMemory,
     Device,

@@ -31,6 +31,7 @@ from server.models import (
     Entitlement,
     NotificationPref,
     NotifiedEvent,
+    PendingConfirm,
     RateCounter,
     RefreshToken,
     RefreshTokenFamily,
@@ -66,6 +67,7 @@ _CORE_OWNED: list[type[Document]] = [
     NotifiedEvent,
     ScheduledJob,
     DeletedId,
+    PendingConfirm,
 ]
 
 

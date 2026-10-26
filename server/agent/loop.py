@@ -29,6 +29,7 @@ import asyncio
 import json
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import aclosing
+from dataclasses import replace
 from datetime import UTC, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -186,6 +187,42 @@ async def _offered_in(ctx: AppContext, conversation_id: str) -> set[str]:
     return {app_id for row in rows for app_id in row.suggested_apps}
 
 
+async def _bind_turn(ctx: AppContext, request: ChatRequest, conversation_id: str, prompt: Message) -> AppContext:
+    """ctx bound to this chat turn, for a delete's confirm gate (chat-ask spec §3.3).
+
+    It carries the turn's conversation and user message, the user message right before it (a token is good only in
+    the turn after the one that issued it), the values this turn tapped, and every option value of the ask it answers
+    (a token offered there but not tapped was declined). api.check_answer already proved the ask is the conversation's
+    latest.
+    """
+    before = (
+        await ctx.repo(Message)
+        .find(
+            Message.conversation_id == conversation_id,
+            Message.role == "user",
+            Message.id < prompt.id,
+        )
+        .sort("-_id")
+        .limit(1)
+        .to_list()
+    )
+    answer: tuple[str, ...] = ()
+    asked: tuple[str, ...] = ()
+    if request.answer is not None:
+        answer = tuple(request.answer.values)
+        answered = await ctx.repo(Message).get(request.answer.to)
+        if answered is not None and answered.conversation_id == conversation_id and answered.ask is not None:
+            asked = tuple(option.value for option in answered.ask.options)
+    return replace(
+        ctx,
+        conversation_id=conversation_id,
+        turn_id=str(prompt.id),
+        answer=answer,
+        previous_turn=str(before[0].id) if before else None,
+        asked=asked,
+    )
+
+
 def _bounded(value: Any, limit: int = _RECORD_FIELD_CHARS) -> Any:
     """Cap a value's JSON size before it goes into a stored ToolCallRecord.
 
@@ -286,6 +323,9 @@ async def run_turn(
             async for event in _replay(ctx, prompt):
                 yield event
             return
+
+        # What a delete's confirm gate checks (chat-ask spec §3.3). Bound before the toolset, which closes over ctx.
+        ctx = await _bind_turn(ctx, request, conversation_id, prompt)
 
         # `build_toolset` is per-request and only ever sees `tool_defs` — the
         # caller's own toolset. The model can never widen it: a

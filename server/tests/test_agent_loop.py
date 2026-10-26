@@ -1382,3 +1382,58 @@ async def test_no_refund_once_text_streamed_earlier_in_the_turn(agent_db, monkey
     refund = _Refund()
     await _ask_never_valid(refund, _replies(ModelResponse(parts=[TextPart("unused")])))
     assert refund.calls == 0
+
+
+_seen: dict = {}
+
+
+@tool("todo.peek", "records the context it was called with")
+async def todo_peek(ctx: AppContext) -> dict:
+    _seen.update(
+        conversation=ctx.conversation_id,
+        turn=ctx.turn_id,
+        previous=ctx.previous_turn,
+        answer=ctx.answer,
+        asked=ctx.asked,
+    )
+    return {"ok": True}
+
+
+async def test_a_tool_sees_its_conversation_its_turn_and_the_values_tapped(agent_db):
+    _seen.clear()
+    conversation = await Conversation(user_id=CTX.user_id).insert()
+    cid = str(conversation.id)
+    before = await Message(user_id=CTX.user_id, conversation_id=cid, role="user", content="Xoa ghi chu").insert()
+    question = ChatAsk(
+        question="Xoa ghi chu?",
+        options=[ChatAskOption(label="Xoa", value="tok", destructive=True), ChatAskOption(label="Giu", value="keep")],
+    )
+    asking = await Message(
+        user_id=CTX.user_id, conversation_id=cid, role="assistant", content=question.question, ask=question
+    ).insert()
+    model = _replies(
+        ModelResponse(parts=[ToolCallPart(wire_name("todo.peek"), {})]),
+        ModelResponse(parts=[TextPart("ok")]),
+    )
+    request = ChatRequest(message="Xoa", conversation_id=cid, answer=ChatAnswer(to=str(asking.id), values=["tok"]))
+    await _collect(run_turn(CTX, request, [todo_peek.__tool__], Settings(), NoopMemory(), model=model))
+    prompt = await Message.find_one(Message.role == "user", Message.content == "Xoa")
+    assert _seen == {
+        "conversation": cid,
+        "turn": str(prompt.id),
+        "previous": str(before.id),
+        "answer": ("tok",),
+        "asked": ("tok", "keep"),
+    }
+
+
+async def test_a_conversations_first_turn_has_no_previous_turn_and_nothing_asked(agent_db):
+    _seen.clear()
+    model = _replies(
+        ModelResponse(parts=[ToolCallPart(wire_name("todo.peek"), {})]),
+        ModelResponse(parts=[TextPart("ok")]),
+    )
+    await _collect(
+        run_turn(CTX, ChatRequest(message="Xoa"), [todo_peek.__tool__], Settings(), NoopMemory(), model=model)
+    )
+    assert (_seen["previous"], _seen["answer"], _seen["asked"]) == (None, (), ())
