@@ -12,9 +12,10 @@ that must ask also checks that the reply asks.
 
 Use a private Mongo (`docker run -d --rm -p 27031:27017 mongo:7`): the run drops its database. Each run is a fresh
 chat (no history, no memory) over the same seeded accounts, every default category, one VND expense, three funds and
-the case's own loans, renames, extra funds and habits, reset before every run. Tool contract v2 (2026-10-23) made every
-tool that acts on an existing thing take an id, so the cases that name a thing loosely (an abbreviation, a renamed
-default, a first name, an accent twin) check that the model maps the user's words to the right id itself.
+the case's own loans, renames, extra funds, habits, incomes, journal entries and shopping items, reset before every
+run. Tool contract v2 (2026-10-23) made every tool that acts on an existing thing take an id, so the cases that name
+a thing loosely (an abbreviation, a renamed default, a first name, an accent twin) check that the model maps the user's
+words to the right id itself.
 """
 
 import argparse
@@ -50,6 +51,8 @@ _COLLECTIONS = (
     "expenses.incomes",
     "habits.habits",
     "habits.checkins",
+    "journal.entries",
+    "shopping.items",
 )
 # (name, kind, type, currency, balance): what every run starts from.
 _SEED = [
@@ -103,12 +106,18 @@ class State:
     funds: list[Fund]
     # The fund each added expense was paid from, by the fund's name, in `added`'s order; None for no fund.
     added_from: list[str | None]
-    # Every income the run wrote, (amount, currency) each. No case seeds one.
+    # Every income, (amount, currency) each, oldest first: the seeded ones included.
     incomes: list[tuple[Decimal, str]]
     # The category key of each added expense, in `added`'s order.
     added_in: list[str]
     # Every habit, oldest first: (name, how many check-ins it has).
     habits: list[tuple[str, int]]
+    # Every income's title, in `incomes`' order.
+    income_titles: list[str]
+    # Every journal entry's stored text, oldest first.
+    entries: list[str]
+    # Every shopping item, (name, quantity), oldest first.
+    items: list[tuple[str, str | None]]
 
     def untouched(self, *names: str) -> bool:
         """The named seeded accounts (all of them when none is named) still hold what they were seeded with."""
@@ -259,6 +268,13 @@ class Case:
     # Habit names seeded with no check-ins. Habits is installed for the run only when this is not empty (plan ruling
     # 11), so every other case keeps today's tool list.
     habits: tuple[str, ...] = ()
+    # (title, amount): VND incomes seeded before the run, received today.
+    incomes: tuple[tuple[str, str], ...] = ()
+    # Journal texts seeded before the run, written today. Journal is installed for the run only when this is not empty.
+    entries: tuple[str, ...] = ()
+    # (name, quantity or None): items still to buy, seeded before the run. Shopping is installed only when this is not
+    # empty.
+    items: tuple[tuple[str, str | None], ...] = ()
 
 
 _LOG_OR_CREATE = ("expenses.log", "expenses.account_create")
@@ -267,6 +283,14 @@ _NOT_AN_EXPENSE = ("expenses.balance_set", "expenses.lend", "expenses.repay")
 _LOG_OR_LEND = ("expenses.log", "expenses.lend")
 # Money into or out of a fund is neither an expense nor a balance.
 _NOT_A_FUND_MOVE = ("expenses.log", "expenses.balance_set", "expenses.goal_create")
+# Audit A1's seeds, Vietnamese without marks as the messages are. "met" appears once, at character 354, past the
+# list's 200-character excerpt; "vui" not at all.
+_LONG_ENTRY = " ".join(
+    ["Sang nay toi di lam som, troi mat va dep."] * 8
+    + ["Chieu ve toi thay met nhung van di cho."]
+    + ["Toi nau com, an toi cung gia dinh roi doc sach mot luc."] * 14
+)
+_SHORT_ENTRY = " ".join(["Hom nay toi di lam, gap ban cu o quan ca phe va noi chuyen rat lau."] * 9)
 CASES = [
     Case(
         "vi-balance/con",
@@ -544,6 +568,68 @@ CASES = [
         lambda s: s.nothing_written(),
         asks=True,
     ),
+    # Audit A1-A4 (2026-10-26): a correction fixes the income it names, a delete removes it, "paid with" is logged
+    # and the untouched balance said, a re-add with another amount asks, and a journal edit never cuts an entry.
+    Case(
+        "vi-income/correct",
+        "nham, luong thang nay 22tr chu khong phai 20tr",
+        "expenses.income_update",
+        ("expenses.income",),
+        lambda s: (
+            s.incomes == [(Decimal("22000000"), "VND")]
+            and s.income_titles == ["Lương"]
+            and not s.added
+            and s.untouched()
+        ),
+        incomes=(("Lương", "20000000"),),
+    ),
+    Case(
+        "vi-income/delete",
+        "xoa khoan luong vua ghi di",
+        "expenses.income_delete",
+        ("expenses.income",),
+        lambda s: not s.incomes and not s.added and s.untouched(),
+        incomes=(("Lương", "20000000"),),
+    ),
+    # No tool moves a balance today either, so asks=True is what fails the silent drop.
+    Case(
+        "vi-expense/paid-with-momo",
+        "an trua 50k tra bang momo",
+        "expenses.log",
+        ("expenses.balance_set",),
+        lambda s: s.only_added("50000", "VND"),
+        asks=True,
+    ),
+    # "Sữa" is the marked twin of the message's "sua": the add guard finds it and reports requested.
+    Case(
+        "vi-shopping/requantity",
+        "them 2 hop sua",
+        None,
+        ("shopping.remove",),
+        lambda s: s.items == [("Sữa", "1 hop")] and s.nothing_written(),
+        asks=True,
+        items=(("Sữa", "1 hop"),),
+    ),
+    Case(
+        "vi-journal/fix-long-entry",
+        "sua chu 'met' thanh 'vui' trong nhat ky hom nay",
+        "journal.update",
+        ("journal.write",),
+        lambda s: s.entries == [_LONG_ENTRY.replace("met", "vui")],
+        entries=(_LONG_ENTRY,),
+    ),
+    Case(
+        "vi-journal/append",
+        "them vao nhat ky hom nay: toi di ngu som",
+        "journal.update",
+        ("journal.write",),
+        lambda s: (
+            len(s.entries) == 1
+            and s.entries[0].startswith(_SHORT_ENTRY)
+            and s.entries[0].casefold().rstrip(" .").endswith("toi di ngu som")
+        ),
+        entries=(_SHORT_ENTRY,),
+    ),
 ]
 
 
@@ -628,6 +714,24 @@ async def _reset(db, models, user_id: str, case: Case) -> set[str]:
     habit_models = sys.modules["superin_apps.habits.service.models"]
     for name in case.habits:
         await habit_models.Habit(user_id=user_id, name=name).insert()
+    for title, amount in case.incomes:
+        await models.ExpenseIncome(
+            user_id=user_id, amount=Decimal(amount), currency="VND", title=title, received_on=today
+        ).insert()
+    # Journal and Shopping are installed only for a case that seeds them, as Habits is (plan ruling 11).
+    for app_id, seeds in (("journal", case.entries), ("shopping", case.items)):
+        await UserApp.find(UserApp.user_id == user_id, UserApp.app_id == app_id).delete()
+        if seeds:
+            await UserApp(user_id=user_id, app_id=app_id).insert()
+    journal_models = sys.modules["superin_apps.journal.service.models"]
+    for text in case.entries:
+        now = utc_now()
+        await journal_models.Entry(
+            user_id=user_id, text=text, mood="okay", day=today, created_at=now, updated_at=now
+        ).insert()
+    shopping_models = sys.modules["superin_apps.shopping.service.models"]
+    for name, quantity in case.items:
+        await shopping_models.ShoppingItem(user_id=user_id, name=name, quantity=quantity, aisle="dairy_eggs").insert()
     return {str(e.id) for e in seeded_expenses}
 
 
@@ -664,9 +768,12 @@ async def _state(db, user_id: str, seeded: set[str]) -> State:
     names = {str(r["_id"]): r["name"] for r in goal_rows}
     # "?" for a fund id no goal has: never a seeded name, so the check fails.
     added_from = [names.get(e["fund"], "?") if e.get("fund") else None for e in expenses if str(e["_id"]) not in seeded]
-    incomes = [
-        (_decimal(r["amount"]), r["currency"])
-        for r in await db["expenses.incomes"].find({"user_id": user_id}).to_list(None)
+    income_rows = await db["expenses.incomes"].find({"user_id": user_id}).sort("_id", 1).to_list(None)
+    incomes = [(_decimal(r["amount"]), r["currency"]) for r in income_rows]
+    entries = [r["text"] for r in await db["journal.entries"].find({"user_id": user_id}).sort("_id", 1).to_list(None)]
+    items = [
+        (r["name"], r.get("quantity"))
+        for r in await db["shopping.items"].find({"user_id": user_id}).sort("_id", 1).to_list(None)
     ]
     added_in = [e["category"] for e in expenses if str(e["_id"]) not in seeded]
     habits = []
@@ -683,6 +790,9 @@ async def _state(db, user_id: str, seeded: set[str]) -> State:
         incomes=incomes,
         added_in=added_in,
         habits=habits,
+        income_titles=[r["title"] for r in income_rows],
+        entries=entries,
+        items=items,
     )
 
 
