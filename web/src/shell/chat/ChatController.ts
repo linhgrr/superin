@@ -17,7 +17,7 @@ import {
   startStep,
   toChatMessage,
   toRows,
-  type ChatHistoryContent, type ChatMessage, type ChatUiState,
+  type ChatAnswer, type ChatHistoryContent, type ChatMessage, type ChatUiState,
 } from "./chatLogic";
 
 /** How long a dropped stream waits before asking again: long enough for a network blip to pass. */
@@ -46,6 +46,8 @@ type Turn = {
    * share it): the server replays the turn's events into a fresh bubble, and the store must hear each install once.
    */
   announced: Set<string>;
+  /** The tap this message answers an ask with (chat-ask spec §1.4), sent again on every attempt; null when typed. */
+  answer: ChatAnswer | null;
 };
 
 /**
@@ -98,6 +100,19 @@ export class ChatController {
   }
 
   send(text: string): void {
+    this.start(text, null);
+  }
+
+  /**
+   * Answers an ask (chat-ask spec §1.4): the labels, joined by ", ", are the message the user sees and sends;
+   * `values` go as the answer to `to`, the asking reply's stored id.
+   */
+  answer(to: string, labels: string[], values: string[]): void {
+    if (labels.length === 0 || values.length === 0) return;
+    this.start(labels.join(", "), { to, values });
+  }
+
+  private start(text: string, answer: ChatAnswer | null): void {
     // One turn at a time: a second stream would interleave its deltas into the same reply bubble.
     if (this.state.streaming || text.trim() === "") return;
     // Offline is read-only (spec decision 4): nothing is sent and no bubble appears; the error row says why.
@@ -112,11 +127,11 @@ export class ChatController {
     // only authority on quota, and the screen never shows last turn's failure under this turn's spinner.
     this.update((s) => ({
       ...s,
-      messages: [...s.messages, this.bubble(trimmed, true)],
+      messages: [...s.messages, this.bubble(trimmed, true, answer)],
       streaming: true, error: null, retryable: false, quotaExhausted: false, quotaResetsAt: null,
     }));
     this.failedTurn = null;
-    this.runTurn({ text: trimmed, key, conversationId: this.conversationId, replyKey: null, announced: new Set() });
+    this.runTurn({ text: trimmed, key, conversationId: this.conversationId, replyKey: null, announced: new Set(), answer });
   }
 
   /** Sends the failed turn again under its own key; the user's bubble stays, the failed reply goes. */
@@ -182,7 +197,7 @@ export class ChatController {
             streaming: false,
             messages: key === null
               ? s.messages
-              : s.messages.map((m) => (m.displayKey === key ? { ...m, steps: failUnresolvedSteps(m.steps) } : m)),
+              : s.messages.map((m) => (m.displayKey === key ? { ...m, steps: failUnresolvedSteps(m.steps, m.ask !== null) } : m)),
           }));
           // The transcript as it now stands is its conversation's offline copy, unless the turn failed (its error
           // row or the quota row is up): an unsent message must not be saved as if it were sent.
@@ -198,7 +213,7 @@ export class ChatController {
 
   /** One attempt at the turn's stream, written into its reply bubble. */
   private async stream(turn: Turn, generation: number, signal: AbortSignal): Promise<void> {
-    for await (const event of this.api.send(turn.text, turn.conversationId, turn.key)) {
+    for await (const event of this.api.send(turn.text, turn.conversationId, turn.key, turn.answer)) {
       // Kotlin cancels the request on signOut; leaving the loop releases the HTTP body (sse.ts).
       if (signal.aborted) return;
       if (this.generation !== generation) continue;
@@ -230,6 +245,11 @@ export class ChatController {
               this.appInstalled.emit(id);
             }
           }
+          break;
+        }
+        case "ask": {
+          const ask = event.ask;
+          if (ask) this.updateReply(this.replyBubble(turn), (m) => ({ ...m, ask }));
           break;
         }
         case "done": {
@@ -565,8 +585,11 @@ export class ChatController {
     });
   }
 
-  private bubble(text: string, fromUser: boolean): ChatMessage {
-    return { text, fromUser, id: null, displayKey: this.uuid(), cards: [], steps: [], suggestedApps: [], installedApps: [], at: this.now() };
+  private bubble(text: string, fromUser: boolean, answer: ChatAnswer | null = null): ChatMessage {
+    return {
+      text, fromUser, id: null, displayKey: this.uuid(), cards: [], steps: [], suggestedApps: [], installedApps: [],
+      ask: null, answer, at: this.now(),
+    };
   }
 
   /** displayKey of the bubble the turn's reply grows in, appending it on first use. */

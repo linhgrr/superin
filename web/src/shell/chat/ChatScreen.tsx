@@ -29,7 +29,7 @@ import { ChatHistorySheet } from "./ChatHistorySheet";
 import { ChatReportSheet } from "./ChatReportSheet";
 import type { ChatUiState } from "./chatLogic";
 import { usingText } from "./ChatToolTrace";
-import { chatStatus, installedEntries, quotaLine, relativeTimeOf, retryTexts, visibleMessages } from "./presentation";
+import { askStates, chatStatus, installedEntries, quotaLine, relativeTimeOf, retryTexts, visibleMessages } from "./presentation";
 
 type EntitlementOut = components["schemas"]["EntitlementOut"];
 
@@ -62,6 +62,8 @@ export type ChatScreenProps = {
   onBrowseStore(): void;
   onUpgrade(): void;
   onSend(text: string): void;
+  /** A tap on an ask's options: the asking reply's id, the labels the user sees, the values sent. */
+  onAnswer(to: string, labels: string[], values: string[]): void;
   onRetry(): void;
   /** Opens the history sheet; also its retry. */
   onOpenHistory(): void;
@@ -113,6 +115,7 @@ export function ChatRoute({
   const actions = useMemo(
     () => ({
       onSend: (text: string) => controller.send(text),
+      onAnswer: (to: string, labels: string[], values: string[]) => controller.answer(to, labels, values),
       onRetry: () => controller.retry(),
       onOpenHistory: () => controller.openHistory(),
       onCloseHistory: () => controller.closeHistory(),
@@ -159,7 +162,7 @@ export function ChatRoute({
  */
 export function ChatScreen({
   state, platform, now, givenName, apps, pendingInstalls, installed, entitledAppIds, entitlement, online, onInstall, onUninstall, onBrowseStore, onUpgrade, onSend,
-  onRetry, onOpenHistory, onCloseHistory, onOpenConversation, onDeleteConversation, onLoadMoreHistory, onNewConversation, onLoadOlder,
+  onAnswer, onRetry, onOpenHistory, onCloseHistory, onOpenConversation, onDeleteConversation, onLoadMoreHistory, onNewConversation, onLoadOlder,
   onReport, onDismissSuggestion, onCopy, onOpenCard, onConsumePrefill, onFocusHandled, onClearNotice,
 }: ChatScreenProps) {
   const tr = useT();
@@ -184,6 +187,8 @@ export function ChatScreen({
     [state.messages, apps, dismissed, premiumActive],
   );
   const retryText = useMemo(() => retryTexts(visible), [visible]);
+  // From the transcript, not the visible rows: an ask is open only while nothing at all follows it.
+  const asks = useMemo(() => askStates(state.messages), [state.messages]);
   const newest = visible.at(-1);
   const pendingTurn = state.streaming && newest?.fromUser === true;
   const status = chatStatus(state);
@@ -424,6 +429,12 @@ export function ChatScreen({
                         onUpgrade={onUpgrade}
                         onUninstall={onUninstall}
                         onOpenApp={(id) => onOpenCard(routeOf(id))}
+                        askState={asks[m.displayKey] ?? null}
+                        askEnabled={online && !state.streaming}
+                        onAnswer={(labels, values) => {
+                          if (m.id !== null) onAnswer(m.id, labels, values);
+                        }}
+                        onOther={() => composer.current?.focus()}
                       />
                     </motion.div>
                   ))}

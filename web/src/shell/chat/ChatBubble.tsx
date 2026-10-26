@@ -12,11 +12,12 @@ import { AgentAvatar } from "@/platform/ui/Mascot";
 import { fadeMotion, fast, rowMotion } from "@/platform/ui/motion";
 import { routeForCard } from "../cardRouting";
 import type { StoreAppOut } from "../store/storeApi";
+import { ChatAskChips } from "./ChatAskChips";
 import type { ChatMessage } from "./chatLogic";
 import { ChatMarkdown } from "./ChatMarkdown";
 import { AppSuggestionCard } from "./ChatSuggestionCard";
 import { ChatToolTrace } from "./ChatToolTrace";
-import { shownSuggestions, suggestionState } from "./presentation";
+import { shownSuggestions, suggestionState, type AskState } from "./presentation";
 
 const BUNDLED_IDS: ReadonlySet<string> = new Set(Object.keys(BUNDLED_BY_ID));
 
@@ -97,7 +98,8 @@ function CopyButton({ text, onCopy }: { text: string; onCopy: (text: string) => 
  */
 export function ChatBubble({
   message, platform, apps, entitledAppIds, dismissed, pendingInstalls, retry, thinking, timeOf, onCopy, onReport, onOpenCard,
-  onInstall, onDismissSuggestion, premiumActive, turnRunning, onUpgrade, onUninstall, onOpenApp,
+  onInstall, onDismissSuggestion, premiumActive, turnRunning, onUpgrade, onUninstall, onOpenApp, askState, askEnabled, onAnswer,
+  onOther,
 }: {
   message: ChatMessage;
   /** Handed to every card, so a plugin's card talks through the one Http. */
@@ -127,6 +129,13 @@ export function ChatBubble({
   onUpgrade: () => void;
   onUninstall: (appId: string) => void;
   onOpenApp: (appId: string) => void;
+  /** Where this reply's ask stands (askStates), or null when it has none to draw. */
+  askState: AskState | null;
+  /** False while a turn streams or offline: an answer is a send. */
+  askEnabled: boolean;
+  onAnswer: (labels: string[], values: string[]) => void;
+  /** "Other…": the composer takes focus, and nothing is sent. */
+  onOther: () => void;
 }) {
   const t = useT();
   if (message.fromUser) {
@@ -168,6 +177,11 @@ export function ChatBubble({
         {thinking && (
           <motion.div key="dots" {...rowMotion}>
             <ThinkingDots />
+          </motion.div>
+        )}
+        {message.ask && askState && (
+          <motion.div key="ask" {...rowMotion} className="self-stretch">
+            <ChatAskChips ask={message.ask} state={askState} enabled={askEnabled} onAnswer={onAnswer} onOther={onOther} />
           </motion.div>
         )}
         {message.cards.length >= 2 && (

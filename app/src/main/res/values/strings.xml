@@ -72,6 +72,9 @@
     <string name="chat_quota_apps_still_work">Your apps still work:</string>
     <string name="chat_apps_used">Used %1$s</string>
     <string name="chat_step_failed">Couldn\'t finish · %1$s</string>
+    <string name="chat_step_waiting">Waiting for you · %1$s</string>
+    <string name="chat_ask_other">Other…</string>
+    <string name="chat_ask_send">Send</string>
     <string name="cd_superin_thinking">Superin is thinking</string>
     <plurals name="chat_cards_done">
         <item quantity="one">Done · %d action</item>

@@ -61,6 +61,7 @@ ICONS = [
     "add_circle",
     "notifications_off",
     "check",
+    "hourglass_empty",
 ]
 
 # Icons a plugin owns rather than the SDK: an app's own identity, shipped in its

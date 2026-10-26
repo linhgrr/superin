@@ -21,7 +21,8 @@ export type ChatStatus = { kind: "idle" } | { kind: "thinking" } | { kind: "usin
 export function chatStatus(state: ChatUiState): ChatStatus {
   if (!state.streaming) return { kind: "idle" };
   const last = state.messages.findLast((m) => !m.fromUser);
-  const running = last?.steps.findLast((s) => s.ok === null);
+  // A waiting step is the user's to answer, not a call still running (chat-ask spec §2).
+  const running = last?.steps.findLast((s) => s.ok === null && !s.waiting);
   return running ? { kind: "using", tool: running.tool } : { kind: "thinking" };
 }
 
@@ -266,4 +267,29 @@ export function quotaLine(
   const remaining = remainingIfLow(entitlement);
   if (remaining === null) return null;
   return remaining === 0 ? { out: true, resetsAt } : { out: false, remaining, resetsAt };
+}
+
+/** Where an ask stands (chat-ask spec §4.1). */
+export type AskState = { kind: "open" } | { kind: "answered"; values: string[] } | { kind: "closed" };
+
+/**
+ * Each asking reply's state, by displayKey, read from the transcript so it survives a reload (ChatPresentation.kt
+ * askStates). Only an ask with a stored id is drawn: an answer must name it, and a live one gets its id from `done`
+ * (plan ruling 16). The message after it decides: none, open; a user message answering this ask, answered; anything
+ * else, closed. The null checks are loose: an offline copy saved before asks existed has neither field.
+ */
+export function askStates(messages: readonly ChatMessage[]): Record<string, AskState> {
+  const out: Record<string, AskState> = {};
+  messages.forEach((m, i) => {
+    if (m.fromUser || m.ask == null || m.id === null) return;
+    const next = messages[i + 1];
+    const answer = next?.fromUser ? next.answer : null;
+    out[m.displayKey] =
+      next === undefined
+        ? { kind: "open" }
+        : answer && answer.to === m.id
+          ? { kind: "answered", values: answer.values }
+          : { kind: "closed" };
+  });
+  return out;
 }

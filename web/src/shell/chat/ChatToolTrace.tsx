@@ -27,20 +27,24 @@ export function usingText(t: Translator, tool: string, apps: readonly StoreAppOu
 }
 
 function stepText(t: Translator, step: ToolStep, apps: readonly StoreAppOut[]): string {
+  const subject = () => nameOf(t, appIdOfTool(step.tool, appIdsOf(apps)) ?? step.tool, apps);
+  if (step.waiting) return t.t("chat_step_waiting", subject());
   if (step.ok === null) return usingText(t, step.tool, apps);
-  if (!step.ok) return t.t("chat_step_failed", nameOf(t, appIdOfTool(step.tool, appIdsOf(apps)) ?? step.tool, apps));
+  if (!step.ok) return t.t("chat_step_failed", subject());
   return doneStepText(step.tool, BUNDLED_BY_ID, apps, t.t);
 }
 
 function StepRow({ step, apps }: { step: ToolStep; apps: readonly StoreAppOut[] }) {
   const t = useT();
-  const [icon, tint] =
-    step.ok === null
+  // Waiting is neutral: no error colour, an hourglass (chat-ask spec §2).
+  const [icon, tint] = step.waiting
+    ? (["superin_ic_hourglass_empty", "text-label2"] as const)
+    : step.ok === null
       ? (["superin_ic_progress_activity", "text-tint"] as const)
       : step.ok
         ? (["superin_ic_check_circle", "text-accent-green"] as const)
         : (["superin_ic_error", "text-red"] as const);
-  const running = step.ok === null;
+  const running = step.ok === null && !step.waiting;
   return (
     <div className="flex items-center gap-2">
       {/* Spinner, check and error crossfade, stacked in one 18px cell. No initial={false}: motion would
@@ -67,7 +71,7 @@ function StepRow({ step, apps }: { step: ToolStep; apps: readonly StoreAppOut[] 
 /**
  * What a turn did with the apps (ChatToolTrace.kt): a "Used Todo" row that toggles one row per
  * step. Pinned open while a call runs or the turn has no prose, since the steps are then the only
- * account of the turn; togglable otherwise.
+ * account of the turn; togglable otherwise. A step waiting on the user's answer is settled, so it does not pin.
  */
 export function ChatToolTrace({ steps, apps, noReplyText, avatarThinking }: {
   steps: ToolStep[];
@@ -78,7 +82,8 @@ export function ChatToolTrace({ steps, apps, noReplyText, avatarThinking }: {
 }) {
   const t = useT();
   const [expanded, setExpanded] = useState(false);
-  const pinnedOpen = noReplyText || steps.some((s) => s.ok === null);
+  // A waiting step is settled: only a running one keeps the steps pinned open.
+  const pinnedOpen = noReplyText || steps.some((s) => s.ok === null && !s.waiting);
   const showSteps = pinnedOpen || expanded;
   const names = appsUsed(steps, appIdsOf(apps)).map((s) => nameOf(t, s, apps));
   const row = (

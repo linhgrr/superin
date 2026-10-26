@@ -68,6 +68,9 @@
     <string name="chat_quota_apps_still_work">Các app của bạn vẫn dùng được:</string>
     <string name="chat_apps_used">Đã dùng %1$s</string>
     <string name="chat_step_failed">Chưa hoàn tất · %1$s</string>
+    <string name="chat_step_waiting">Đang chờ bạn · %1$s</string>
+    <string name="chat_ask_other">Khác…</string>
+    <string name="chat_ask_send">Gửi</string>
     <string name="cd_superin_thinking">Superin đang nghĩ</string>
     <plurals name="chat_cards_done">
         <item quantity="other">Xong · %d thao tác</item>

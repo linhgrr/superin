@@ -8,7 +8,7 @@ export type MessagePage = S["MessagePage"];
 export type ReportReason = S["ReportRequest"]["reason"];
 
 export interface ChatApi {
-  send(message: string, conversationId: string | null, clientMessageId: string): AsyncIterable<ChatEvent>;
+  send(message: string, conversationId: string | null, clientMessageId: string, answer: S["ChatAnswer"] | null): AsyncIterable<ChatEvent>;
   conversations(cursor?: string | null, limit?: number): Promise<ConversationPage>;
   messages(conversationId: string, cursor?: string | null, limit?: number): Promise<MessagePage>;
   deleteConversation(id: string): Promise<void>;
@@ -22,7 +22,7 @@ const clock = (): "12h" | "24h" => {
 
 export function createChatApi(http: Http): ChatApi {
   return {
-    async *send(message, conversationId, clientMessageId) {
+    async *send(message, conversationId, clientMessageId, answer) {
       const res = await http.fetch("/v1/chat", {
         method: "POST",
         headers: { accept: "text/event-stream" },
@@ -32,6 +32,7 @@ export function createChatApi(http: Http): ChatApi {
           timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
           clock: clock(),
           client_message_id: clientMessageId,
+          answer,
         }),
       });
       yield* chatEvents(res.body!);
