@@ -21,7 +21,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -389,6 +391,23 @@ class ChatViewModelTest {
         vm.send("x")
         dispatcher.scheduler.advanceUntilIdle()
         assertEquals(listOf(card), vm.state.value.messages.last().cards)
+    }
+
+    @Test
+    fun `an app_installed event lands on the reply once and tells the store`() = runTest(dispatcher) {
+        val installed = ChatEvent(type = ChatEvent.Type.app_installed, appId = "habits")
+        val vm = ChatViewModel(FakeChatApi(listOf(installed, installed, text("Added Habits."), done("m", "c"))))
+        val told = mutableListOf<String>()
+        // Unconfined: the collector must be subscribed before the turn emits, or the event has no listener.
+        backgroundScope.launch(UnconfinedTestDispatcher(dispatcher.scheduler)) {
+            vm.appsInstalled.collect { told += it }
+        }
+
+        vm.send("track my habits")
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(listOf("habits"), vm.state.value.messages.last().installedApps)
+        assertEquals(listOf("habits"), told)
     }
 
     @Test
@@ -832,6 +851,35 @@ class ChatViewModelTest {
         assertEquals(listOf(ToolStep("todo.add", ok = true)), reply.steps)
         assertEquals("Mua sữa", reply.cards.single().title)
         assertEquals(listOf("notes"), reply.suggestedApps)
+    }
+
+    @Test
+    fun `a reloaded turn keeps the apps the agent added`() = runTest(dispatcher) {
+        val api = FakeChatApi(
+            transcripts = mapOf(
+                "c1" to listOf(
+                    MessageOut(
+                        id = "m2",
+                        role = "assistant",
+                        content = "Added Habits.",
+                        createdAt = "2026-10-03T10:00:01Z",
+                        installedApps = listOf("habits"),
+                    ),
+                ),
+            ),
+        )
+        val vm = ChatViewModel(api)
+        val told = mutableListOf<String>()
+        // Unconfined: the collector must be subscribed before the turn emits, or the event has no listener.
+        backgroundScope.launch(UnconfinedTestDispatcher(dispatcher.scheduler)) {
+            vm.appsInstalled.collect { told += it }
+        }
+
+        vm.loadConversation("c1")
+        advanceUntilIdle()
+
+        assertEquals(listOf("habits"), vm.state.value.messages.last().installedApps)
+        assertTrue("a history load never tells the store", told.isEmpty())
     }
 
     @Test
@@ -1362,6 +1410,27 @@ class ChatViewModelTest {
         assertEquals(listOf(true, false), state.messages.map { it.fromUser })
         assertEquals("Logged", state.messages.last().text)
         assertEquals(listOf(ToolStep("expenses.add", ok = true)), state.messages.last().steps)
+    }
+
+    @Test
+    fun `an install announced before a stream drop is not announced again by the re-attach`() = runTest(dispatcher) {
+        val installed = ChatEvent(type = ChatEvent.Type.app_installed, appId = "habits")
+        val api = AttemptsChatApi(
+            Attempt(listOf(installed), fail = java.io.IOException("reset")),
+            Attempt(listOf(installed, text("Added Habits."), done("m", "c"))),
+        )
+        val vm = ChatViewModel(api)
+        val told = mutableListOf<String>()
+        backgroundScope.launch(UnconfinedTestDispatcher(dispatcher.scheduler)) {
+            vm.appsInstalled.collect { told += it }
+        }
+
+        vm.send("track my habits")
+        advanceUntilIdle()
+
+        assertEquals(2, api.keys.size)
+        assertEquals(listOf("habits"), vm.state.value.messages.last().installedApps)
+        assertEquals(listOf("habits"), told)
     }
 
     @Test

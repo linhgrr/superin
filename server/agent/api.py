@@ -22,7 +22,7 @@ from sse_starlette.sse import EventSourceResponse
 from server.agent.loop import run_turn
 from server.agent.memory import FactMemory, NoopMemory
 from server.agent.models import AgentAction, Conversation, Message, Report
-from server.agent.platform_tools import first_sentence, suggest_tool
+from server.agent.platform_tools import AppOffers, Offer, first_sentence, install_tool, suggest_tool
 from server.agent.protocol import (
     ActivityOut,
     ChatEvent,
@@ -35,10 +35,9 @@ from server.agent.protocol import (
     to_message_out,
 )
 from server.agent.quota import chat_quota
+from server.entitlements import app_access, entitled_apps
 from server.errors import AppError
-from server.loader import LoadedApp
 from server.logging_config import get_logger
-from server.models import UserApp
 from server.pagination import DEFAULT_LIMIT, MAX_LIMIT, Page, encode_cursor, older_than
 from server.sdk import AppContext, get_app_context
 
@@ -75,28 +74,6 @@ class MessagePage(Page[MessageOut]):
 
 class ActivityPage(Page[ActivityOut]):
     """Declared so codegen emits a Kotlin page type for the activity log."""
-
-
-async def _live_apps(request: Request, ctx: AppContext) -> list[LoadedApp]:
-    """The mini-apps this user has installed AND is currently entitled to.
-
-    Installed-only filtering (UserApp) is necessary but not sufficient: a
-    premium app's own REST routes (`server/entitlements.py`'s
-    `installed_context`, attached at mount) and its install route (`server/store.py`) both
-    re-check live entitlement on every call — a lapsed subscription loses
-    access immediately, not just at install. Chat is the third such surface.
-    Filters instead of raising: one installed app losing entitlement must not
-    break the rest of the turn, only remove that app from it.
-
-    Returns the apps rather than their tools because the turn needs two
-    projections of this one list -- the toolset, and the names that go into the
-    prompt so the assistant can answer "which apps have I installed?" -- and both
-    must come out of the same filter. Naming a premium mini-app whose
-    entitlement has lapsed would disclose something the user can no longer use.
-    """
-    from server.entitlements import entitled_apps
-
-    return await entitled_apps(request.app.state, ctx.user_id)
 
 
 async def require_model(request: Request) -> None:
@@ -139,20 +116,39 @@ async def chat(
 ) -> EventSourceResponse:
     settings = request.app.state.settings
     model = request.app.state.model
-    apps = await _live_apps(request, ctx)
-    registry = request.app.state.registry
-    # The raw install set, not `apps`: a lapsed-premium app is installed, so it is never
-    # offered for install (refinement R4-2).
-    # ponytail: a second UserApp read beside entitled_apps'; fold them if chat latency matters.
-    installed_ids = {row.app_id for row in await UserApp.find(UserApp.user_id == ctx.user_id).to_list()}
-    installable = {
-        app_id: [first_sentence(t.description) for t in loaded.tools]
-        for app_id, loaded in registry.apps.items()
-        if app_id not in installed_ids
+    state = request.app.state
+    registry = state.registry
+    # One read of installs and plan for the whole turn (install-upsell spec §2.1). Entitlement filtering matters
+    # beyond the toolset: a premium app's own routes re-check it on every call, and naming a lapsed one would
+    # disclose something the user can no longer use. One installed app losing entitlement only removes it from the turn.
+    access = await app_access(state, ctx.user_id, plan_for_all=True)
+    apps = await entitled_apps(state, ctx.user_id, access)
+    live = frozenset(loaded.manifest.id for loaded in apps)
+    offers = AppOffers(
+        offers={
+            app_id: Offer(
+                app_id,
+                loaded.manifest.name,
+                loaded.manifest.premium,
+                # Installed but not live: a premium app whose plan lapsed (refinement R4-2, reversed by spec §2.2).
+                lapsed=app_id in access.installed,
+                does=[first_sentence(t.description) for t in loaded.tools],
+            )
+            for app_id, loaded in registry.apps.items()
+            if app_id not in live
+        },
+        premium_active=access.premium_active,
+        live=live,
+    )
+    # What apps.install could add and the user could use at once; a premium app's tools never exist for a free user.
+    offers.unlockable = {
+        app_id: list(registry.apps[app_id].tools)
+        for app_id, offer in offers.offers.items()
+        if not offer.lapsed and not offers.needs_premium(offer)
     }
     tool_defs = [tool_def for loaded in apps for tool_def in loaded.tools]
-    if installable:
-        tool_defs.append(suggest_tool(installable.keys()))
+    if offers.offers:
+        tool_defs += [suggest_tool(offers), install_tool(offers)]
     memory = (
         FactMemory(model=model, settings=settings) if settings.memory_enabled and model is not None else NoopMemory()
     )
@@ -164,7 +160,7 @@ async def chat(
         settings,
         memory,
         installed_apps=[loaded.manifest.name for loaded in apps],
-        installable_apps=installable,
+        offers=offers,
         model=model,
     )
 

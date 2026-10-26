@@ -5,13 +5,13 @@ import type { StoreAppOut } from "../store/storeApi";
 import { INITIAL_CHAT_STATE, type ChatMessage, type ChatUiState } from "./chatLogic";
 import {
   appIdOfTool, appsUsed, chatStatus, dayOfYear, doneStepText, groupHistory, historyBucket, installableEntries, installedEntries,
-  partOfDay, quotaLine, readableToolName, relativeTimeOf, retryTexts, shownSuggestions, stepLabel, suggestions, visibleMessages,
+  partOfDay, quotaLine, readableToolName, relativeTimeOf, retryTexts, shownSuggestions, stepLabel, suggestionState, suggestions, visibleMessages,
 } from "./presentation";
 import type { components } from "@/generated/api";
 
 const tz = "Asia/Ho_Chi_Minh";
 const msg = (fromUser: boolean, steps: ChatMessage["steps"] = []): ChatMessage => ({
-  text: fromUser ? "hi" : "", fromUser, id: null, displayKey: "k", cards: [], steps, suggestedApps: [], at: 0,
+  text: fromUser ? "hi" : "", fromUser, id: null, displayKey: "k", cards: [], steps, suggestedApps: [], installedApps: [], at: 0,
 });
 const state = (over: Partial<ChatUiState>): ChatUiState => ({ ...INITIAL_CHAT_STATE, ...over });
 const entry = (
@@ -20,7 +20,7 @@ const entry = (
   prompts: AppPrompt[] = [{ textKey: "p1", sendNow: false }, { textKey: "p2", sendNow: true }],
 ) => ({ appId, prompts, toolLabel: (tool: string) => labels[tool] ?? null }) as unknown as AppEntry;
 const app = (id: string, installed = true): StoreAppOut =>
-  ({ id, name: id, icon: "", premium: false, installed, notifications: false }) as StoreAppOut;
+  ({ id, name: id, icon: "", premium: false, installed, entitled: installed, notifications: false }) as StoreAppOut;
 
 test("parts of day split at five, noon and six", () => {
   expect(partOfDay(4)).toBe("evening");
@@ -187,27 +187,106 @@ const notes = { notes: entry("notes") };
 
 test("a suggestion-only turn for an app this build does not bundle draws no row at all", () => {
   const messages = suggestion("notes");
-  expect(shownSuggestions(messages[1], {}, [app("notes", false)], new Set())).toEqual([]);
-  expect(visibleMessages(messages, {}, [app("notes", false)], new Set()).map((m) => m.displayKey)).toEqual(["u1"]);
+  expect(shownSuggestions(messages[1], {}, [app("notes", false)], new Set(), false)).toEqual([]);
+  expect(visibleMessages(messages, {}, [app("notes", false)], new Set(), false).map((m) => m.displayKey)).toEqual(["u1"]);
   // Bundled, but the catalogue has not answered: no name to show, so no card and no row either.
-  expect(visibleMessages(messages, notes, [], new Set()).map((m) => m.displayKey)).toEqual(["u1"]);
+  expect(visibleMessages(messages, notes, [], new Set(), false).map((m) => m.displayKey)).toEqual(["u1"]);
 });
 
 test("waving off a suggestion-only turn removes its whole row", () => {
   const messages = suggestion("notes");
   const apps = [app("notes", false)];
-  expect(shownSuggestions(messages[1], notes, apps, new Set()).map((a) => a.id)).toEqual(["notes"]);
-  expect(visibleMessages(messages, notes, apps, new Set()).map((m) => m.displayKey)).toEqual(["u1", "a1"]);
-  expect(visibleMessages(messages, notes, apps, new Set(["notes"])).map((m) => m.displayKey)).toEqual(["u1"]);
+  expect(shownSuggestions(messages[1], notes, apps, new Set(), false).map((s) => s.app.id)).toEqual(["notes"]);
+  expect(visibleMessages(messages, notes, apps, new Set(), false).map((m) => m.displayKey)).toEqual(["u1", "a1"]);
+  expect(visibleMessages(messages, notes, apps, new Set(["notes"]), false).map((m) => m.displayKey)).toEqual(["u1"]);
 });
 
 test("once the suggested app is installed, try again re-sends the message before it", () => {
   const messages = suggestion("notes");
   // Installed, the card stays (it now says so) and its turn keeps its row.
-  expect(shownSuggestions(messages[1], notes, [app("notes", true)], new Set()).map((a) => a.id)).toEqual(["notes"]);
+  expect(shownSuggestions(messages[1], notes, [app("notes", true)], new Set(), false).map((s) => s.app.id)).toEqual(["notes"]);
   expect(retryTexts(messages)).toEqual({ a1: "take a note" });
   // Only a turn with a suggestion has something to try again, and only after a user message.
   expect(retryTexts([messages[1], { ...msg(true), text: "hi", displayKey: "u2" }, { ...msg(false), text: "ok", displayKey: "a2" }])).toEqual({});
+});
+
+// ChatSuggestionCardTest.kt's card-state rules.
+const row = (id: string, o: Partial<StoreAppOut> = {}): StoreAppOut =>
+  ({ id, name: id, icon: "", premium: false, installed: false, entitled: o.installed ?? false, notifications: false, ...o }) as StoreAppOut;
+const reply = (suggested: string[] = [], installedApps: string[] = []): ChatMessage =>
+  ({ ...msg(false), suggestedApps: suggested, installedApps });
+
+test("an install and a suggestion of one app draw one card, the install", () => {
+  const habits = row("habits", { installed: true });
+  const shown = shownSuggestions(
+    reply(["habits", "todo"], ["habits"]),
+    { habits: entry("habits"), todo: entry("todo") },
+    [habits, row("todo")],
+    new Set(),
+    false,
+  );
+  expect(shown).toEqual([
+    { app: habits, origin: "installed" },
+    { app: row("todo"), origin: "suggested" },
+  ]);
+});
+
+test("a dismissal waves off an offer but never an added app", () => {
+  const habits = row("habits", { installed: true });
+  const shown = shownSuggestions(
+    reply(["todo"], ["habits"]),
+    { habits: entry("habits"), todo: entry("todo") },
+    [habits, row("todo")],
+    new Set(["habits", "todo"]),
+    false,
+  );
+  expect(shown).toEqual([{ app: habits, origin: "installed" }]);
+});
+
+test("not now after an undo hides the card", () => {
+  const shown = shownSuggestions(
+    reply([], ["habits"]),
+    { habits: entry("habits") },
+    [row("habits")],
+    new Set(["habits"]),
+    false,
+  );
+  expect(shown).toEqual([]);
+});
+
+test("while the plan is unknown no offer or upgrade card draws", () => {
+  const installed = row("habits", { installed: true });
+  const shown = shownSuggestions(
+    reply(["todo", "notes", "habits"], ["habits"]),
+    { habits: entry("habits"), todo: entry("todo"), notes: entry("notes") },
+    [installed, row("todo"), row("notes", { premium: true })],
+    new Set(),
+    null,
+  );
+  expect(shown).toEqual([{ app: installed, origin: "installed" }]);
+});
+
+test("a premium app for a free user is an upgrade, installed or not", () => {
+  const premiumApp = row("notes", { premium: true });
+  expect(suggestionState(premiumApp, "suggested", false)).toBe("upgrade");
+  expect(suggestionState({ ...premiumApp, installed: true, entitled: false }, "installed", false)).toBe("upgrade");
+});
+
+test("an app the agent added is Added, one the user installed from an offer is Ready", () => {
+  const usable = row("todo", { installed: true });
+  expect(suggestionState(usable, "installed", false)).toBe("added");
+  expect(suggestionState(usable, "suggested", false)).toBe("ready");
+});
+
+test("after undo an added app is offered again", () => {
+  expect(suggestionState(row("todo"), "installed", false)).toBe("offer");
+});
+
+test("Premium active turns an upgrade into an offer", () => {
+  const premiumApp = row("notes", { premium: true });
+  expect(suggestionState(premiumApp, "suggested", true)).toBe("offer");
+  // An installed row that is still locked stays an upgrade: the plan alone does not unlock it.
+  expect(suggestionState({ ...premiumApp, installed: true, entitled: false }, "installed", true)).toBe("upgrade");
 });
 
 type EntitlementOut = components["schemas"]["EntitlementOut"];

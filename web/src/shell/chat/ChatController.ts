@@ -1,5 +1,6 @@
 "use client";
 import { useSyncExternalStore } from "react";
+import { event } from "@/platform/event";
 import { ApiError, toUserMessage } from "@/platform/errors";
 import { isOnline, OFFLINE_WRITE } from "@/platform/online";
 import { failing, loadFailed, type ScreenState } from "@/platform/screenState";
@@ -35,7 +36,17 @@ type HistoryData = Extract<ScreenState<ChatHistoryContent>, { kind: "data" }>;
  * `conversationId` is the turn's own, not the screen's. `replyKey` is the reply bubble's displayKey,
  * not its index: loadOlderMessages prepends to the same list. Null until the first event draws it.
  */
-type Turn = { text: string; key: string; conversationId: string | null; replyKey: string | null };
+type Turn = {
+  text: string;
+  key: string;
+  conversationId: string | null;
+  replyKey: string | null;
+  /**
+   * Apps already announced to `onAppInstalled` for this message, kept across a re-attach and a retry (they
+   * share it): the server replays the turn's events into a fresh bubble, and the store must hear each install once.
+   */
+  announced: Set<string>;
+};
 
 /**
  * ChatViewModel.kt, framework-free. `viewModelScope` becomes `scope`: every async body captures its
@@ -52,9 +63,16 @@ export class ChatController {
   private generation = 0;
   /** The turn whose answer was lost, for retry(); null once retried or left. */
   private failedTurn: Turn | null = null;
+  private readonly appInstalled = event<string>();
   private readonly now: () => number;
   private readonly delay: (ms: number) => Promise<void>;
   private readonly uuid: () => string;
+
+  /**
+   * Each app id the agent installs, once per turn, live only (never on a history load): the shell tells the
+   * Store so its catalogue follows. An event, not state: a re-subscribe must not replay it.
+   */
+  onAppInstalled = this.appInstalled.on;
 
   constructor(
     private api: ChatApi,
@@ -98,7 +116,7 @@ export class ChatController {
       streaming: true, error: null, retryable: false, quotaExhausted: false, quotaResetsAt: null,
     }));
     this.failedTurn = null;
-    this.runTurn({ text: trimmed, key, conversationId: this.conversationId, replyKey: null });
+    this.runTurn({ text: trimmed, key, conversationId: this.conversationId, replyKey: null, announced: new Set() });
   }
 
   /** Sends the failed turn again under its own key; the user's bubble stays, the failed reply goes. */
@@ -198,6 +216,19 @@ export class ChatController {
           if (id) {
             this.updateReply(this.replyBubble(turn), (m) =>
               m.suggestedApps.includes(id) ? m : { ...m, suggestedApps: [...m.suggestedApps, id] });
+          }
+          break;
+        }
+        case "app_installed": {
+          const id = event.app_id;
+          if (id) {
+            this.updateReply(this.replyBubble(turn), (m) =>
+              m.installedApps.includes(id) ? m : { ...m, installedApps: [...m.installedApps, id] });
+            // From the turn's own set: a replayed event after a re-attach must not tell the store twice.
+            if (!turn.announced.has(id)) {
+              turn.announced.add(id);
+              this.appInstalled.emit(id);
+            }
           }
           break;
         }
@@ -535,7 +566,7 @@ export class ChatController {
   }
 
   private bubble(text: string, fromUser: boolean): ChatMessage {
-    return { text, fromUser, id: null, displayKey: this.uuid(), cards: [], steps: [], suggestedApps: [], at: this.now() };
+    return { text, fromUser, id: null, displayKey: this.uuid(), cards: [], steps: [], suggestedApps: [], installedApps: [], at: this.now() };
   }
 
   /** displayKey of the bubble the turn's reply grows in, appending it on first use. */

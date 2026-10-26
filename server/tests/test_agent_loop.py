@@ -17,11 +17,11 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from server.agent.loop import run_turn
 from server.agent.memory import NoopMemory
 from server.agent.models import AGENT_DOCUMENTS, AgentAction, Conversation, Message
-from server.agent.platform_tools import first_sentence, suggest_tool
+from server.agent.platform_tools import AppOffers, Offer, first_sentence, install_tool, suggest_tool
 from server.agent.protocol import ChatRequest
 from server.agent.registry import wire_name
 from server.config import Settings
-from server.models import AccountDeletion
+from server.models import AccountDeletion, UserApp
 from server.sdk import AppContext, tool
 from server.tests.conftest import TEST_DB, capture_system_prompt
 
@@ -61,7 +61,7 @@ async def todo_miss(ctx: AppContext, task_id: str) -> dict:
 @pytest.fixture
 async def agent_db(clean_db):
     client = AsyncIOMotorClient(Settings().mongodb_uri)
-    await init_beanie(database=client[TEST_DB], document_models=[AccountDeletion, *AGENT_DOCUMENTS])
+    await init_beanie(database=client[TEST_DB], document_models=[AccountDeletion, UserApp, *AGENT_DOCUMENTS])
     yield
     client.close()
 
@@ -76,6 +76,18 @@ def _replies(*scripted):
         return scripted[index]
 
     return FunctionModel(respond)
+
+
+def _offers(**kw) -> AppOffers:
+    return AppOffers(
+        offers={
+            "notes": Offer("notes", "Notes", False, False, ["Save a new note.", "Search the user's notes."]),
+            "todo": Offer("todo", "Todo", False, False, ["Add a task."]),
+            "expenses": Offer("expenses", "Expenses", True, False, ["Log an expense."]),
+        },
+        premium_active=False,
+        **kw,
+    )
 
 
 async def _collect(events):
@@ -727,7 +739,7 @@ async def test_a_suggestion_becomes_an_event_and_is_kept_with_the_turn(agent_db)
     )
     events = await _collect(
         run_turn(
-            CTX, ChatRequest(message="save this idea"), [suggest_tool({"notes"})], Settings(), NoopMemory(), model=model
+            CTX, ChatRequest(message="save this idea"), [suggest_tool(_offers())], Settings(), NoopMemory(), model=model
         )
     )
 
@@ -741,15 +753,178 @@ async def test_a_suggestion_becomes_an_event_and_is_kept_with_the_turn(agent_db)
 
 async def test_a_suggestion_for_an_app_that_is_not_installable_is_refused(agent_db):
     model = _replies(
-        ModelResponse(parts=[ToolCallPart(wire_name("apps.suggest"), {"app_id": "todo"})]),
+        ModelResponse(parts=[ToolCallPart(wire_name("apps.suggest"), {"app_id": "bogus"})]),
         ModelResponse(parts=[TextPart("ok")]),
     )
     events = await _collect(
-        run_turn(CTX, ChatRequest(message="x"), [suggest_tool({"notes"})], Settings(), NoopMemory(), model=model)
+        run_turn(CTX, ChatRequest(message="x"), [suggest_tool(_offers())], Settings(), NoopMemory(), model=model)
     )
 
     assert not [e for e in events if e.type in ("app_suggestion", "tool_started", "tool_finished")]
     assert events[-1].type == "done"
+
+
+async def test_an_install_unlocks_the_apps_tools_for_the_next_step(agent_db):
+    offers = _offers(unlockable={"todo": [todo_add.__tool__]})
+    seen: list[list[str]] = []
+
+    def respond(messages, info):
+        seen.append([t.name for t in info.function_tools])
+        step = len(seen)
+        if step == 1:
+            return ModelResponse(parts=[ToolCallPart(wire_name("apps.install"), {"app_id": "todo"})])
+        if step == 2:
+            return ModelResponse(parts=[ToolCallPart(wire_name("todo.add"), {"title": "Mua sua"})])
+        return ModelResponse(parts=[TextPart("Da them")])
+
+    tools = [suggest_tool(offers), install_tool(offers)]
+    events = await _collect(
+        run_turn(
+            CTX,
+            ChatRequest(message="cai todo roi them mua sua"),
+            tools,
+            Settings(),
+            NoopMemory(),
+            offers=offers,
+            model=FunctionModel(respond),
+        )
+    )
+    assert wire_name("todo.add") not in seen[0]
+    assert wire_name("todo.add") in seen[1]
+    assert [e.app_id for e in events if e.type == "app_installed"] == ["todo"]
+    assert [e.tool for e in events if e.type == "tool_started"] == ["todo.add"]  # the platform tool is no step
+    assistant = await CTX.repo(Message).find(Message.role == "assistant").first_or_none()
+    assert assistant.installed_apps == ["todo"]
+    assert [r.tool for r in await CTX.repo(AgentAction).find().to_list()] == ["todo.add"]
+
+
+async def test_needs_premium_draws_the_upgrade_card_and_installs_nothing(agent_db):
+    offers = _offers()
+    model = _replies(
+        ModelResponse(parts=[ToolCallPart(wire_name("apps.install"), {"app_id": "expenses"})]),
+        ModelResponse(parts=[TextPart("Expenses is part of Premium.")]),
+    )
+    events = await _collect(
+        run_turn(
+            CTX,
+            ChatRequest(message="cai app chi tieu"),
+            [install_tool(offers)],
+            Settings(),
+            NoopMemory(),
+            offers=offers,
+            model=model,
+        )
+    )
+    assert [e.app_id for e in events if e.type == "app_suggestion"] == ["expenses"]
+    assert not [e for e in events if e.type in ("app_installed", "tool_started", "tool_finished")]
+
+
+async def test_a_suggest_then_install_of_a_premium_app_in_one_turn_draws_one_card(agent_db):
+    offers = _offers()
+    model = _replies(
+        ModelResponse(parts=[ToolCallPart(wire_name("apps.suggest"), {"app_id": "expenses"})]),
+        ModelResponse(parts=[ToolCallPart(wire_name("apps.install"), {"app_id": "expenses"})]),
+        ModelResponse(parts=[TextPart("Premium")]),
+    )
+    events = await _collect(
+        run_turn(
+            CTX,
+            ChatRequest(message="cai app chi tieu"),
+            [suggest_tool(offers), install_tool(offers)],
+            Settings(),
+            NoopMemory(),
+            offers=offers,
+            model=model,
+        )
+    )
+    assert [e.app_id for e in events if e.type == "app_suggestion"] == ["expenses"]
+    assert not [e for e in events if e.type == "app_installed"]
+
+
+async def test_an_app_offered_earlier_in_the_conversation_draws_no_second_card(agent_db):
+    conversation = await Conversation(user_id=CTX.user_id).insert()
+    await Message(
+        user_id=CTX.user_id, conversation_id=str(conversation.id), role="assistant", suggested_apps=["notes"]
+    ).insert()
+    offers = _offers()
+    model = _replies(
+        ModelResponse(parts=[ToolCallPart(wire_name("apps.suggest"), {"app_id": "notes"})]),
+        ModelResponse(parts=[TextPart("ok")]),
+    )
+    events = await _collect(
+        run_turn(
+            CTX,
+            ChatRequest(message="x", conversation_id=str(conversation.id)),
+            [suggest_tool(offers)],
+            Settings(),
+            NoopMemory(),
+            offers=offers,
+            model=model,
+        )
+    )
+    assert not [e for e in events if e.type == "app_suggestion"]
+    assert offers.offered_before == {"notes"}
+
+
+async def test_history_lines_carry_no_markers_and_a_textless_turn_is_skipped(agent_db):
+    conversation = await Conversation(user_id=CTX.user_id).insert()
+    cid = str(conversation.id)
+    await Message(user_id=CTX.user_id, conversation_id=cid, role="user", content="ghi chi tieu 50k").insert()
+    await Message(user_id=CTX.user_id, conversation_id=cid, role="assistant", suggested_apps=["expenses"]).insert()
+    await Message(
+        user_id=CTX.user_id, conversation_id=cid, role="assistant", content="Done.", installed_apps=["habits"]
+    ).insert()
+    seen: dict = {}
+    await _collect(
+        run_turn(
+            CTX,
+            ChatRequest(message="ok", conversation_id=cid),
+            [],
+            Settings(),
+            NoopMemory(),
+            model=capture_system_prompt(seen),
+        )
+    )
+    assert "assistant: Done." in seen["prompt"]
+    assert "[offered app" not in seen["prompt"] and "[added app" not in seen["prompt"]
+    assert seen["prompt"].count("assistant:") == 1
+
+
+async def test_an_earlier_offer_is_named_in_the_prompt_block(agent_db):
+    conversation = await Conversation(user_id=CTX.user_id).insert()
+    cid = str(conversation.id)
+    await Message(user_id=CTX.user_id, conversation_id=cid, role="assistant", suggested_apps=["notes"]).insert()
+    seen: dict = {}
+    await _collect(
+        run_turn(
+            CTX,
+            ChatRequest(message="ok", conversation_id=cid),
+            [],
+            Settings(),
+            NoopMemory(),
+            offers=_offers(),
+            model=capture_system_prompt(seen),
+        )
+    )
+    assert "Already offered in this conversation: notes." in seen["prompt"]
+
+
+async def test_a_replay_repeats_the_install_event(agent_db):
+    offers = _offers(unlockable={"todo": [todo_add.__tool__]})
+    model = _replies(
+        ModelResponse(parts=[ToolCallPart(wire_name("apps.install"), {"app_id": "todo"})]),
+        ModelResponse(parts=[TextPart("Added")]),
+    )
+    request = ChatRequest(message="add todo", client_message_id="k-install")
+    live = await _collect(
+        run_turn(CTX, request, [install_tool(offers)], Settings(), NoopMemory(), offers=offers, model=model)
+    )
+    replayed = await _collect(
+        run_turn(CTX, request, [install_tool(offers)], Settings(), NoopMemory(), offers=offers, model=model)
+    )
+    assert [e.app_id for e in live if e.type == "app_installed"] == ["todo"]
+    assert [e.app_id for e in replayed if e.type == "app_installed"] == ["todo"]
+    assert replayed[-1].type == "done"
 
 
 async def test_the_prompt_lists_the_apps_the_user_can_install(agent_db):
@@ -761,11 +936,11 @@ async def test_the_prompt_lists_the_apps_the_user_can_install(agent_db):
             [],
             Settings(),
             NoopMemory(),
-            installable_apps={"notes": ["Save a new note.", "Search the user's notes."]},
+            offers=_offers(),
             model=capture_system_prompt(seen),
         )
     )
-    assert "Apps the user can install" in seen["prompt"]
+    assert "Apps the user can add" in seen["prompt"]
     assert "- notes: Save a new note. Search the user's notes." in seen["prompt"]
     assert seen["prompt"].isascii()
 
@@ -775,7 +950,7 @@ async def test_with_nothing_left_to_install_the_prompt_has_no_such_section(agent
     await _collect(
         run_turn(CTX, ChatRequest(message="x"), [], Settings(), NoopMemory(), model=capture_system_prompt(seen))
     )
-    assert "Apps the user can install" not in seen["prompt"]
+    assert "Apps the user can add" not in seen["prompt"]
 
 
 def test_first_sentence_keeps_its_full_stop_and_drops_the_rest():
@@ -843,7 +1018,7 @@ async def test_an_app_suggestion_is_not_activity(agent_db):
         ModelResponse(parts=[TextPart("ok")]),
     )
     await _collect(
-        run_turn(CTX, ChatRequest(message="x"), [suggest_tool({"notes"})], Settings(), NoopMemory(), model=model)
+        run_turn(CTX, ChatRequest(message="x"), [suggest_tool(_offers())], Settings(), NoopMemory(), model=model)
     )
     assert await CTX.repo(AgentAction).find().count() == 0
 

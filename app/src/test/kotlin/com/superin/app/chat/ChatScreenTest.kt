@@ -309,7 +309,7 @@ class ChatScreenTest {
         val state = mutableStateOf(suggestion("notes"))
         renderScreen(
             state,
-            mutableStateOf(null),
+            mutableStateOf(plan()),
             bundled = mapOf("notes" to TestAppEntry("notes")),
             apps = listOf(notesApp(installed = false)),
             onDismissSuggestion = { state.value = state.value.copy(dismissedSuggestions = setOf(it)) },
@@ -342,7 +342,7 @@ class ChatScreenTest {
         val state = mutableStateOf(suggestionAt("notes"))
         renderScreen(
             state,
-            mutableStateOf(null),
+            mutableStateOf(plan()),
             bundled = mapOf("notes" to TestAppEntry("notes")),
             apps = listOf(notesApp(installed = false)),
             onDismissSuggestion = { state.value = state.value.copy(dismissedSuggestions = setOf(it)) },

@@ -150,22 +150,59 @@ export function installedEntries(
 export const installableEntries = (bundled: Bundled, apps: readonly StoreAppOut[]): StoreAppOut[] =>
   apps.filter((a) => !a.installed && Object.hasOwn(bundled, a.id)).slice(0, 2);
 
+/** Where a chat card's app came from: the agent proposed it, or the agent already installed it. */
+export type SuggestionOrigin = "suggested" | "installed";
+
+/** One card to draw under a reply: the catalogue row and how the turn brought it up. */
+export type ShownSuggestion = { app: StoreAppOut; origin: SuggestionOrigin };
+
+/** What the card says and offers (spec section 3), derived from the live catalogue row each time, never stored. */
+export type SuggestionState = "offer" | "upgrade" | "added" | "ready";
+
 /**
- * The suggested apps whose card will draw (ChatSuggestionCard.kt): not waved off, and an app this build
- * can offer (bundled, and the catalogue knows it). The one rule for both the transcript filter and the
- * bubble, so a turn is never kept for a card that is not drawn. While the catalogue is loading or failing
- * a suggestion-only turn draws no row: there is no app name to show until it arrives.
+ * The card's state from the row as the Store holds it now, so an install, an undo or a plan change redraws it.
+ * An app the user can use is Added when the agent installed it this turn, Ready when they installed it from an
+ * offer. A Premium app is an Upgrade for a free user whether or not its row is installed (a locked install stays
+ * locked); everything else is an Offer.
  */
-export const shownSuggestions = (
+export function suggestionState(app: StoreAppOut, origin: SuggestionOrigin, premiumActive: boolean): SuggestionState {
+  if (app.installed && app.entitled === true) return origin === "installed" ? "added" : "ready";
+  if (app.premium && (app.installed || !premiumActive)) return "upgrade";
+  return "offer";
+}
+
+/**
+ * The cards that will draw under a message (ChatSuggestionCard.kt): the apps the agent installed first, then the
+ * ones it proposed minus any it also installed (one card per app), each an app this build can draw (bundled, and
+ * the catalogue knows it). The one rule for both the transcript filter and the bubble, so a turn is never kept
+ * for a card that is not drawn.
+ *
+ * Dismissal ("Not now") hides a card that is an Offer or an Upgrade now, whatever its origin (an undone install
+ * is an Offer again); an Added or Ready card stays, it is a record of what happened.
+ * `premiumActive` null means the plan is not known yet: no Offer or Upgrade card draws then, since either would
+ * promise something about a plan nobody has read; an app already installed and usable still draws. While the
+ * catalogue is loading or failing a turn holding only cards draws no row: there is no app name to show.
+ */
+export function shownSuggestions(
   message: ChatMessage,
   bundled: Bundled,
   apps: readonly StoreAppOut[],
   dismissed: ReadonlySet<string>,
-): StoreAppOut[] =>
-  message.suggestedApps.flatMap((id) => {
+  premiumActive: boolean | null,
+): ShownSuggestion[] {
+  const installed = message.installedApps.map((id) => [id, "installed"] as const);
+  const suggested = message.suggestedApps
+    .filter((id) => !message.installedApps.includes(id))
+    .map((id) => [id, "suggested"] as const);
+  return [...installed, ...suggested].flatMap(([id, origin]) => {
     const app = apps.find((a) => a.id === id);
-    return app && !dismissed.has(id) && Object.hasOwn(bundled, id) ? [app] : [];
+    if (!app || !Object.hasOwn(bundled, id)) return [];
+    const usable = app.installed && app.entitled === true;
+    if (dismissed.has(id) && !usable) return [];
+    if (premiumActive === null && !usable) return [];
+    return [{ app, origin }];
   });
+}
 
 /**
  * The transcript's rows (ChatScreen.kt `visible`). The reply bubble is appended empty and filled as
@@ -177,13 +214,14 @@ export const visibleMessages = (
   bundled: Bundled,
   apps: readonly StoreAppOut[],
   dismissed: ReadonlySet<string>,
+  premiumActive: boolean | null,
 ): ChatMessage[] =>
   messages.filter(
     (m) =>
       m.text.trim() !== "" ||
       m.cards.length > 0 ||
       m.steps.length > 0 ||
-      shownSuggestions(m, bundled, apps, dismissed).length > 0,
+      shownSuggestions(m, bundled, apps, dismissed, premiumActive).length > 0,
   );
 
 /** What "Try again" re-sends, per turn with a suggestion (by `displayKey`): the user message before it. One pass. */

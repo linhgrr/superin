@@ -153,6 +153,9 @@ function SignedIn({ services, settings }: { services: Services; settings: Settin
     if (sheetFor === null) navigate("billing");
   });
   useEffect(() => services.storeApps.onOpenBilling(onOpenBilling), [services]);
+  // An app the agent installed from chat lands in the catalogue as the Store's own install would, so My apps,
+  // card routing and entitledAppIds update at once.
+  useEffect(() => services.chat.onAppInstalled((id) => services.storeApps.installedByAgent(id)), [services]);
   // A notification tapped while the app is open (the worker's openRoute). A tab replaces; anything else pushes, so
   // Back returns where the user was. The plugin already on screen opens afresh instead (a new visit remounts it,
   // its saved copy painted first), so what the notification is about is read again.
@@ -291,6 +294,7 @@ function SignedIn({ services, settings }: { services: Services; settings: Settin
                 entitledAppIds={services.storeApps.entitledAppIds()}
                 entitlement={entitlement}
                 onInstall={(appId) => services.storeApps.install(appId)}
+                onUninstall={(appId) => services.storeApps.uninstall(appId)}
                 onBrowseStore={() => navigate("store", { replace: true })}
                 onUpgrade={() => navigate("billing")}
               />

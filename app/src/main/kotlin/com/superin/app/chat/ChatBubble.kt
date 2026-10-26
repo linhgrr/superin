@@ -63,6 +63,11 @@ internal fun ChatBubble(
     onDismissSuggestion: (appId: String) -> Unit = {},
     retry: (() -> Unit)? = null,
     onReport: (messageId: String) -> Unit = {},
+    premiumActive: Boolean? = null,
+    turnRunning: Boolean = false,
+    onUpgrade: () -> Unit = {},
+    onUninstall: (appId: String) -> Unit = {},
+    onOpenApp: (appId: String) -> Unit = {},
 ) {
     if (message.fromUser) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
@@ -73,7 +78,8 @@ internal fun ChatBubble(
     } else {
         AgentTurn(
             message, entitledAppIds, bundled, platform, apps, onOpen, thinking,
-            dismissed, pendingInstalls, onInstall, onDismissSuggestion, retry, onReport,
+            dismissed, pendingInstalls, onInstall, onDismissSuggestion, retry, onReport, premiumActive,
+            turnRunning, onUpgrade, onUninstall, onOpenApp,
         )
     }
 }
@@ -133,6 +139,11 @@ private fun AgentTurn(
     onDismissSuggestion: (appId: String) -> Unit,
     retry: (() -> Unit)?,
     onReport: (messageId: String) -> Unit,
+    premiumActive: Boolean?,
+    turnRunning: Boolean,
+    onUpgrade: () -> Unit,
+    onUninstall: (appId: String) -> Unit,
+    onOpenApp: (appId: String) -> Unit,
 ) {
     val body = message.text.trim()
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
@@ -166,13 +177,19 @@ private fun AgentTurn(
         message.cards.forEach { card ->
             ChatCardItem(card, routeForCard(card, entitledAppIds, bundled.keys), platform, bundled, apps, onOpen)
         }
-        shownSuggestions(message, bundled, apps, dismissed).forEach { app ->
+        shownSuggestions(message, bundled, apps, dismissed, premiumActive).forEach { (app, origin) ->
             AppSuggestionCard(
                 app,
                 bundled.getValue(app.id),
+                // A null plan draws no offer (shownSuggestions), so only a usable Added/Ready card reaches here.
+                state = suggestionState(app, origin, premiumActive == true),
                 installing = app.id in pendingInstalls,
+                undoEnabled = !turnRunning,
                 onInstall = { onInstall(app.id) },
                 onNotNow = { onDismissSuggestion(app.id) },
+                onUpgrade = onUpgrade,
+                onUndo = { onUninstall(app.id) },
+                onOpen = { onOpenApp(app.id) },
                 onTryAgain = retry,
             )
         }

@@ -415,6 +415,13 @@ internal fun Shell(
         }
     }
 
+    // An app the agent installed from chat lands in the catalogue as the Store's own install would, so
+    // My apps, card routing and entitledAppIds update at once.
+    LaunchedEffect(chatViewModel, storeViewModel) {
+        // A plain LaunchedEffect: the flow has no replay, so a lifecycle-scoped collector would drop an event while stopped.
+        chatViewModel.appsInstalled.collect { storeViewModel.installedByAgent(it) }
+    }
+
     // The one place an Install-on-premium tap and the billing screen meet: StoreViewModel
     // has no NavController to push with, so it emits the appId and this collector is what
     // turns that into a nav call. At Shell, not inside StoreRoute or StoreScreen -- neither
@@ -571,6 +578,8 @@ internal fun Shell(
                                 onUpgrade = { navController.navigate("billing") { launchSingleTop = true } },
                                 onInstall = storeViewModel::install,
                                 onBrowseStore = { navController.openTab("store") },
+                                onUninstall = storeViewModel::uninstall,
+                                onOpenApp = { appId -> navController.navigate(AppRegistry.routeOf(appId)) },
                             )
                         }
                     }

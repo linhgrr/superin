@@ -59,6 +59,8 @@ export type ChatMessage = {
   cards: ChatCard[];
   steps: ToolStep[];
   suggestedApps: string[];
+  /** Ids of apps the agent installed in this turn (`app_installed`), live or stored. */
+  installedApps: string[];
   at: number;
 };
 
@@ -72,6 +74,7 @@ export const toChatMessage = (m: S["MessageOut"]): ChatMessage => ({
   cards: m.cards ?? [],
   steps: stepsOf(m.tool_calls ?? []),
   suggestedApps: m.suggested_apps ?? [],
+  installedApps: m.installed_apps ?? [],
 });
 
 export type ConversationRow = { id: string; title: string | null; updatedAtMillis: number };

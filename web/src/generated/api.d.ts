@@ -1410,7 +1410,7 @@ export interface components {
              * Type
              * @enum {string}
              */
-            type: "text" | "tool_started" | "tool_finished" | "card" | "app_suggestion" | "done" | "error";
+            type: "text" | "tool_started" | "tool_finished" | "card" | "app_suggestion" | "app_installed" | "done" | "error";
             /** Text */
             text?: string | null;
             /** Tool */
@@ -2005,6 +2005,8 @@ export interface components {
             cards?: components["schemas"]["ChatCard"][];
             /** Suggested Apps */
             suggested_apps?: string[];
+            /** Installed Apps */
+            installed_apps?: string[];
             /**
              * Created At
              * Format: date-time

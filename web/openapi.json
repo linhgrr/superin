@@ -6066,6 +6066,7 @@
        "tool_finished",
        "card",
        "app_suggestion",
+       "app_installed",
        "done",
        "error"
       ],
@@ -7742,6 +7743,13 @@
       },
       "type": "array",
       "title": "Suggested Apps"
+     },
+     "installed_apps": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Installed Apps"
      },
      "created_at": {
       "type": "string",

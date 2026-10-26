@@ -70,7 +70,7 @@ data class ChatEvent (
     /**
      * 
      *
-     * Values: text,tool_started,tool_finished,card,app_suggestion,done,error
+     * Values: text,tool_started,tool_finished,card,app_suggestion,app_installed,done,error
      */
     @Serializable
     enum class Type(val value: kotlin.String) {
@@ -79,6 +79,7 @@ data class ChatEvent (
         @SerialName(value = "tool_finished") tool_finished("tool_finished"),
         @SerialName(value = "card") card("card"),
         @SerialName(value = "app_suggestion") app_suggestion("app_suggestion"),
+        @SerialName(value = "app_installed") app_installed("app_installed"),
         @SerialName(value = "done") done("done"),
         @SerialName(value = "error") error("error");
     }

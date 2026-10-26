@@ -14,6 +14,10 @@ NEWEST_CANDIDATES = 20
 _ASK = "Pick the right one from candidates and call again with its id; if none is what the user meant, ask them."
 # One fixed sentence per entity, all in one voice. ASCII: the model reads them, as it reads the descriptions.
 HINTS: dict[str, str] = {
+    "app": (
+        "No app has that id. Pick the right one from candidates and call again with its id; if none does what the"
+        " user asked, say so."
+    ),
     "category": (
         "No category has that key. Pick the right one from candidates and call again with its key; to make a new one"
         " use expenses.category_create."
