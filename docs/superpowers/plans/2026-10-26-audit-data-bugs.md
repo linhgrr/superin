@@ -65,7 +65,7 @@
 - **Rulings made while writing this plan** (spec ambiguities, settled):
   1. **Task split.**
      - `HINTS["income"]` goes in Task 1 because it is the first task and Task 3 consumes it.
-     - Every server task adds tools, so the two label-conformance tests go red from Task 1 until Tasks 4 and 5 add the labels. They are `:app`'s `AppEntryConformanceTest` and web's `registry.test.ts`. That is expected; only Tasks 4 and 5 run them.
+     - **Execution order is 4 → 5 → 1 → 2 → 3 → 6** (owner-proxy plan review). Both label-conformance tests (`:app`'s `AppEntryConformanceTest`, web's `registry.test.ts`) check one way only: every `@tool` the backend registers has a label. A label for a tool not yet registered is never checked. So when the labels land first, no commit on the branch is red. Tasks 4 and 5 depend on Tasks 1–3 only through tool-name strings.
   2. **Journal's miss lists 19 rows, not 20 (spec §1.4).** Measured offline with every field at its cap and `truncated` on each row:
      - a list row is 393 characters;
      - 20 list rows are 7,900 characters, under 8,000, so `LIST_CAP` stays 20;
@@ -117,7 +117,7 @@ tools/evals/tool_routing.py                         three seeds, State fields, s
 
 ## Task order and shared files
 
-Run the tasks strictly in order, one implementer at a time (memory `sdd-no-parallel-implementers.md`).
+Run the tasks strictly in the order **4, 5, 1, 2, 3, 6**, one implementer at a time (memory `sdd-no-parallel-implementers.md`). The numbers stay as written; only the order changes.
 
 | File | Tasks |
 |---|---|
@@ -702,7 +702,9 @@ async def test_a_rename_onto_another_item_still_to_buy_answers_exists(tools, sho
         await add(tools, c, thing("Milk", "dairy_eggs"), thing("Eggs", "dairy_eggs"), thing("Bread", "bakery"))
     ).payload["added"]
     milk, eggs, bread = (a["id"] for a in added)
-    assert await tools.shopping_update(c, eggs, name="milk") == exists("item", {"id": milk, "name": "Milk", "quantity": None})
+    assert await tools.shopping_update(c, eggs, name="milk") == exists(
+        "item", {"id": milk, "name": "Milk", "quantity": None}
+    )
     # Its own name in another case, and a name only a bought item holds, are no twin.
     assert (await tools.shopping_update(c, milk, name="MILK"))["name"] == "MILK"
     await tools.shopping_check(c, item_ids=[bread])
@@ -1557,8 +1559,10 @@ async def expenses_income_update(
 async def expenses_income_delete(ctx: AppContext, income_id: str) -> dict:
     try:
         gone = await delete_income(ctx, income_id)
-    except AppError:
-        # delete_income raises only expenses_not_found: no income of the user's has that id.
+    except AppError as e:
+        # ScopedRepo.delete can also raise invalid_token (a deleted account): only a missing income is a miss.
+        if e.code != "expenses_not_found":
+            return _error(e)
         return await _income_miss(ctx)
     return {"deleted": gone.id} | gone.model_dump(mode="json", exclude={"id"})
 ```
@@ -1674,7 +1678,7 @@ ExpensesChatCardTest.kt: the updated income event reads Income updated — Compo
 
 Run:
 - `JAVA_TOOL_OPTIONS="-Djdk.net.unixdomain.tmpdir=C:/dev/.udstmp" bash /c/dev/gradle-locked.sh :apps-expenses-ui:testDebugUnitTest --tests "com.superin.apps.expenses.ExpensesChatCardTest" --tests "com.superin.apps.expenses.ExpensesAppEntryTest" --console=plain -q`. Expected: compilation FAIL, `Unresolved reference 'IncomeEvent'`.
-- `JAVA_TOOL_OPTIONS="-Djdk.net.unixdomain.tmpdir=C:/dev/.udstmp" bash /c/dev/gradle-locked.sh :app:testDebugUnitTest --tests "com.superin.app.AppEntryConformanceTest" --console=plain -q`. Expected: FAIL, `every tool a plugin's backend registers has a label` (`no toolLabel for journal.get` or the first plugin it reaches).
+- `JAVA_TOOL_OPTIONS="-Djdk.net.unixdomain.tmpdir=C:/dev/.udstmp" bash /c/dev/gradle-locked.sh :app:testDebugUnitTest --tests "com.superin.app.AppEntryConformanceTest" --console=plain -q`. Expected: PASS before and after this task. It runs ahead of Tasks 1–3, so the new tools are not registered yet. The income-card tests are the ones that fail first.
 
 - [ ] **Step 3: Strings**
 
@@ -1873,7 +1877,7 @@ Expected: FAIL.
 - The income parser test fails on the missing `event`.
 - The target test fails because `null` is not equal to the target.
 - The label test fails.
-- `registry.test.ts` fails on `every tool a plugin's backend registers has a label` (`no toolLabel for journal.get` or the first one it reaches).
+- `registry.test.ts` passes before and after this task, because it runs ahead of Tasks 1–3. The `expensesLogic.test.ts` income-card and label tests are the ones that fail first.
 
 - [ ] **Step 4: Implement**
 
@@ -2142,7 +2146,7 @@ Expected: `39 1159 611`.
 Then run `_reset` and `_state` against the private Mongo, with no chat call. Run this exact command (stdin script; it drops only `superin_routeval_smoke`):
 
 ```bash
-SUPERIN_MONGODB_URI=mongodb://localhost:27039 ~/.local/bin/uv.exe run python - <<'EOF'
+PYTHONIOENCODING=utf-8 SUPERIN_MONGODB_URI=mongodb://localhost:27039 ~/.local/bin/uv.exe run python - <<'EOF'
 import asyncio, sys
 from tools.evals import tool_routing as r
 from server.config import Settings
