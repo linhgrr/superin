@@ -1104,15 +1104,19 @@ async def _state(db, user_id: str, seeded: set[str]) -> State:
     )
 
 
-async def _turn(c, headers: dict, message: str, conversation_id: str | None, answer: dict | None) -> list[dict]:
-    """One POST /v1/chat, its events in order. A refusal (a 422 invalid_answer) has none, which fails the run."""
+async def _turn(
+    c, headers: dict, message: str, conversation_id: str | None, answer: dict | None
+) -> tuple[list[dict], str]:
+    """One POST /v1/chat: its events in order, and the response's status and start, which say why when there are no
+    events. A refusal (a 422 invalid_answer) has none, which fails the run."""
     body = {"message": message, "timezone": _ZONE, "clock": "12h"}
     if conversation_id is not None:
         body["conversation_id"] = conversation_id
     if answer is not None:
         body["answer"] = answer
     resp = await c.post("/v1/chat", json=body, headers=headers)
-    return [json.loads(line[6:]) for line in resp.text.splitlines() if line.startswith("data: ")]
+    events = [json.loads(line[6:]) for line in resp.text.splitlines() if line.startswith("data: ")]
+    return events, f"HTTP {resp.status_code}: {resp.text[:300]}"
 
 
 async def _run(c, headers: dict, db, user_id: str, case: Case, seeded: set[str]) -> tuple[bool, list[str], str, str]:
@@ -1124,12 +1128,13 @@ async def _run(c, headers: dict, db, user_id: str, case: Case, seeded: set[str])
     said: list[str] = []
     message, conversation, answer = case.message, None, None
     for turn, reply in enumerate((*case.replies, None), start=1):
-        events = await _turn(c, headers, message, conversation, answer)
+        events, response = await _turn(c, headers, message, conversation, answer)
         called += [e["tool"] for e in events if e["type"] == "tool_started"]
         said.append("".join(e.get("text") or "" for e in events if e["type"] == "text"))
-        if not events or events[-1]["type"] != "done":
-            last = events[-1] if events else None
-            return False, called, " | ".join(said), f"turn {turn} did not end with done: {last}"
+        if not events:
+            return False, called, " | ".join(said), f"turn {turn} streamed no events: {response}"
+        if events[-1]["type"] != "done":
+            return False, called, " | ".join(said), f"turn {turn} did not end with done: {events[-1]}"
         if reply is None:
             break
         ask = next((e["ask"] for e in events if e["type"] == "ask"), None)

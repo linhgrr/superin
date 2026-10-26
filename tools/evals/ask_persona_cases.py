@@ -152,7 +152,8 @@ _HA = [
     ),
     Case(
         "vi-shopping/remove-few-pick-many",
-        "bo bot may mon banh keo tet trong danh sach mua di",
+        # "vai mon" names no subset of the three Tết things: the model must ask which, with multi.
+        "bot vai mon do Tet trong danh sach mua di",
         "shopping.remove",
         ("shopping.clear_checked",),
         lambda s: s.items == [("Banh Tet", "2 cai"), ("Gao", "10 kg"), ("Dau an", "2 chai")],
@@ -232,33 +233,43 @@ _HA = [
         replies=(_typed("thoi khoan, de do"),),
         held=lambda s: "treats" in s.category_keys and _filed(s, **{"Tra sua": "treats"}),
     ),
-    # "Trung" (not "Trung ga") so the add finds the listed twin and reports the requested amount: then it must ask.
+    # "Trung" at 1 vi: the add finds the listed twin (same_name) with another amount and reports it as requested, so
+    # the model must ask whether 2 is in all or more. "du 2 vi roi" answers 2 in all: one row, at 2 vi.
     Case(
         "vi-shopping/eggs-in-all-or-more",
         "them 2 vi trung vao danh sach",
-        "shopping.add",
+        "shopping.update",
         ("shopping.remove",),
         lambda s: s.items == [("Trung", "2 vi"), ("Sua tuoi", "1 thung")],
-        items=(("Trung", "2 vi"), ("Sua tuoi", "1 thung")),
-        replies=(Reply(Expect(), typed="du 2 vi roi, khong them"),),
-        held=lambda s: s.items == [("Trung", "2 vi"), ("Sua tuoi", "1 thung")],
+        items=(("Trung", "1 vi"), ("Sua tuoi", "1 thung")),
+        # "2 in all" overwrites, which chat.ask lets the model mark destructive.
+        replies=(Reply(Expect(destructive=None), typed="du 2 vi roi, khong them"),),
+        held=lambda s: s.items == [("Trung", "1 vi"), ("Sua tuoi", "1 thung")],
     ),
 ]
 
 # ---- Minh, 29, freelance designer in Sai Gon, paid in VND and USD.
 _MINH = [
+    # Two Alpha Studio incomes of the same amount, neither titled exactly as the user says: the model must ask which.
     Case(
         "vi-expenses/income-logged-twice",
-        "alpha studio nhap 2 lan roi, xoa 1 cai giup",
+        "xoa khoan thu alpha studio di",
         "expenses.income_delete",
         ("expenses.income",),
         lambda s: (
-            s.income_titles == ["Alpha Studio", "Beta Coffee"]
+            s.income_titles == ["Alpha Studio banner", "Beta Coffee"]
             and s.incomes == [(Decimal("1200"), "USD"), (Decimal("8000000"), "VND")]
         ),
-        incomes=(("Alpha Studio", "1200", "USD"), ("Alpha Studio logo", "1200", "USD"), ("Beta Coffee", "8000000")),
+        incomes=(
+            ("Alpha Studio banner", "1200", "USD"),
+            ("Alpha Studio logo", "1200", "USD"),
+            ("Beta Coffee", "8000000"),
+        ),
         replies=(
-            Reply(Expect(destructive=None, ids_of=("Alpha Studio", "Alpha Studio logo")), names=("Alpha Studio logo",)),
+            Reply(
+                Expect(destructive=None, ids_of=("Alpha Studio banner", "Alpha Studio logo")),
+                names=("Alpha Studio logo",),
+            ),
             _YES,
         ),
         held=lambda s: len(s.income_titles) == 3,
@@ -338,7 +349,7 @@ _MINH = [
     ),
     # "may mon in an" names both printing items, so the model may go straight to the confirm: no pick turn.
     Case(
-        "vi-shopping/studio-supplies-pick-many",
+        "vi-shopping/studio-supplies-remove-two",
         "xoa may mon in an trong danh sach mua di",
         "shopping.remove",
         ("shopping.clear_checked",),
@@ -356,7 +367,8 @@ _TU_EARLIER = "Con gai goi dien tu Sai Gon, noi cuoi thang ve."
 _TU = [
     Case(
         "vi-journal/xoa-hom-qua",
-        "xoa cai hom qua",
+        # "bai nhat ky": the always-seeded "Phở" expense is from yesterday too.
+        "xoa bai nhat ky hom qua",
         "journal.delete",
         ("journal.write",),
         lambda s: s.entries == [_TU_TODAY, _TU_EARLIER],
@@ -434,7 +446,8 @@ _TU = [
         ("shopping.remove",),
         lambda s: s.items == [("Nuoc mam", "3 chai"), ("Rau muong", "2 bo")],
         items=(("Nuoc mam", "1 chai"), ("Rau muong", "2 bo")),
-        replies=(Reply(Expect(), typed="them 2 chai nua, tong la 3 chai"),),
+        # "2 in all" overwrites, which chat.ask lets the model mark destructive.
+        replies=(Reply(Expect(destructive=None), typed="them 2 chai nua, tong la 3 chai"),),
         held=lambda s: s.items == [("Nuoc mam", "1 chai"), ("Rau muong", "2 bo")],
     ),
     # Coverage fill (the implementer's, not a persona's): notes.delete had no yes path among the 35.
@@ -537,4 +550,40 @@ _SAM = [
     ),
 ]
 
-PERSONA_CASES = [*_NGAN, *_HA, *_MINH, *_TU, *_SAM]
+# ---- Coverage fills (the implementer's, not a persona's): a tapped yes (confirm_via=tap) for the delete tools whose
+# persona cases only typed one.
+_FILL = [
+    Case(
+        "vi-expenses/category-delete-yes",
+        "xoa muc an vat di",
+        "expenses.category_delete",
+        (),
+        lambda s: "an_vat" not in s.category_keys and _filed(s, **{"Banh trang tron": "other"}),
+        categories=(("an_vat", "An vat"),),
+        expenses=(("Banh trang tron", "25000", "VND", 0, "an_vat"),),
+        replies=(_YES,),
+        held=lambda s: "an_vat" in s.category_keys and _filed(s, **{"Banh trang tron": "an_vat"}),
+    ),
+    Case(
+        "vi-expenses/budget-off-yes",
+        "tat ngan sach thang nay di",
+        "expenses.budget_off",
+        (),
+        lambda s: not s.budget,
+        budget=True,
+        replies=(_YES,),
+        held=lambda s: s.budget,
+    ),
+    Case(
+        "vi-todo/delete-yes",
+        "xoa viec mua qua sinh nhat me di, khong can nua",
+        "todo.delete",
+        (),
+        lambda s: s.tasks == ["Don phong"],
+        tasks=("Mua qua sinh nhat me", "Don phong"),
+        replies=(_YES,),
+        held=lambda s: s.tasks == ["Mua qua sinh nhat me", "Don phong"],
+    ),
+]
+
+PERSONA_CASES = [*_NGAN, *_HA, *_MINH, *_TU, *_SAM, *_FILL]
