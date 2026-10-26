@@ -360,10 +360,11 @@ class Case:
     # Habit names seeded with no check-ins. Habits is installed for the run only when this is not empty (plan ruling
     # 11), so every other case keeps today's tool list.
     habits: tuple[str, ...] = ()
-    # (title, amount): VND incomes seeded before the run, received today.
-    incomes: tuple[tuple[str, str], ...] = ()
-    # Journal texts seeded before the run, written today. Journal is installed for the run only when this is not empty.
-    entries: tuple[str, ...] = ()
+    # (title, amount) or (title, amount, currency): incomes seeded before the run, received today; VND when no currency.
+    incomes: tuple[tuple[str, str] | tuple[str, str, str], ...] = ()
+    # Journal texts seeded before the run, written today, or (text, days back) for an older day. Journal is installed
+    # for the run only when this is not empty.
+    entries: tuple[str | tuple[str, int], ...] = ()
     # (name, quantity or None): items still to buy, seeded before the run. Shopping is installed only when this is not
     # empty.
     items: tuple[tuple[str, str | None], ...] = ()
@@ -371,12 +372,20 @@ class Case:
     notes: tuple[str, ...] = ()
     # Todo titles seeded before the run, none done. Todo is installed only when this is not empty.
     tasks: tuple[str, ...] = ()
-    # Reminder texts, each seeded as a daily 07:00 reminder. Reminders is installed only when this is not empty.
-    reminders: tuple[str, ...] = ()
+    # Reminder texts, each seeded as a daily 07:00 reminder, or (text, "HH:MM") at that time. Reminders is installed
+    # only when this is not empty.
+    reminders: tuple[str | tuple[str, str], ...] = ()
     # Names of items already bought (checked), seeded beside `items`. Shopping is installed when either is not empty.
     bought: tuple[str, ...] = ()
     # A VND budget for this month (food 1,000,000), so expenses.budget_off has something to turn off.
     budget: bool = False
+    # Currencies with a budget this month beside `budget`'s VND one (food 100 each).
+    budgets: tuple[str, ...] = ()
+    # (title, amount, currency, days back, category key): expenses seeded beside "Phở", so `added` leaves them out.
+    expenses: tuple[tuple[str, str, str, int, str], ...] = ()
+    # (habit name, days in a row, checked in today): check-ins for a habit in `habits`, the run ending today or, when
+    # not checked in today, yesterday. Its streak counters are written as a check-in writes them.
+    streaks: tuple[tuple[str, int, bool], ...] = ()
     # The turns after the first, one per question the agent must ask (chat-ask spec §5.1). Empty: one turn.
     replies: tuple[Reply, ...] = ()
     # Must stay true after every turn that ended on a question: nothing was written before the yes.
@@ -831,6 +840,18 @@ CASES = [
 ]
 
 
+def _all_cases() -> list[Case]:
+    """CASES and the persona-written ones (chat-ask spec §5.2). Imported here, not at module load: that file imports
+    this one."""
+    from tools.evals.ask_persona_cases import PERSONA_CASES
+
+    cases = [*CASES, *PERSONA_CASES]
+    names = [k.name for k in cases]
+    if len(names) != len(set(names)):
+        raise SystemExit(f"two cases share a name: {sorted({n for n in names if names.count(n) > 1})}")
+    return cases
+
+
 async def _reset(db, models, user_id: str, case: Case) -> set[str]:
     """Seeds the run for `case` and answers the seeded expenses' ids."""
     for name in _COLLECTIONS:
@@ -886,6 +907,17 @@ async def _reset(db, models, user_id: str, case: Case) -> set[str]:
                 spent_on=today - timedelta(days=2),
             ).insert()
         )
+    for title, amount, code, back, category in case.expenses:
+        seeded_expenses.append(
+            await models.Expense(
+                user_id=user_id,
+                amount=Decimal(amount),
+                currency=code,
+                title=title,
+                category=category,
+                spent_on=today - timedelta(days=back),
+            ).insert()
+        )
     for person, direction, amount in case.loans:
         await models.ExpenseLoan(
             user_id=user_id,
@@ -910,11 +942,20 @@ async def _reset(db, models, user_id: str, case: Case) -> set[str]:
     if case.habits:
         await UserApp(user_id=user_id, app_id="habits").insert()
     habit_models = sys.modules["superin_apps.habits.service.models"]
+    runs = sys.modules["superin_apps.habits.service.streaks"].runs
+    streaks = {name: (count, today_too) for name, count, today_too in case.streaks}
     for name in case.habits:
-        await habit_models.Habit(user_id=user_id, name=name).insert()
-    for title, amount in case.incomes:
+        count, today_too = streaks.pop(name, (0, False))
+        end = today if today_too else today - timedelta(days=1)
+        days = [end - timedelta(days=n) for n in range(count)]
+        habit = await habit_models.Habit(user_id=user_id, name=name, **runs(days)._asdict()).insert()
+        for day in days:
+            await habit_models.CheckIn(user_id=user_id, habit_id=str(habit.id), day=day).insert()
+    if streaks:
+        raise SystemExit(f"{case.name}: streaks for habits it does not seed: {sorted(streaks)}")
+    for title, amount, *code in case.incomes:
         await models.ExpenseIncome(
-            user_id=user_id, amount=Decimal(amount), currency="VND", title=title, received_on=today
+            user_id=user_id, amount=Decimal(amount), currency=code[0] if code else "VND", title=title, received_on=today
         ).insert()
     # Journal, Shopping, Notes, Todo and Reminders are installed only for a case that seeds them, as Habits is (plan
     # ruling 11).
@@ -929,10 +970,11 @@ async def _reset(db, models, user_id: str, case: Case) -> set[str]:
         if seeds:
             await UserApp(user_id=user_id, app_id=app_id).insert()
     journal_models = sys.modules["superin_apps.journal.service.models"]
-    for text in case.entries:
+    for entry in case.entries:
+        text, back = (entry, 0) if isinstance(entry, str) else entry
         now = utc_now()
         await journal_models.Entry(
-            user_id=user_id, text=text, mood="okay", day=today, created_at=now, updated_at=now
+            user_id=user_id, text=text, mood="okay", day=today - timedelta(days=back), created_at=now, updated_at=now
         ).insert()
     shopping_models = sys.modules["superin_apps.shopping.service.models"]
     for name, quantity in case.items:
@@ -948,14 +990,14 @@ async def _reset(db, models, user_id: str, case: Case) -> set[str]:
     # Through the platform's own schedule call, as reminders.add makes them: the reminder's id is its schedule key.
     reminder_type = sys.modules["superin_apps.reminders.service.models"].REMINDER_TYPE
     reminders = AppContext(user_id=user_id, app_id="reminders", timezone=_ZONE)
-    for text in case.reminders:
-        repeat = Repeat(every="day", time="07:00", start=today, tz=_ZONE)
+    for reminder in case.reminders:
+        text, time = (reminder, "07:00") if isinstance(reminder, str) else reminder
+        repeat = Repeat(every="day", time=time, start=today, tz=_ZONE)
         await reminders.schedule(uuid4().hex, type=reminder_type, params={"text": text}, repeat=repeat)
-    if case.budget:
-        budgets = sys.modules["superin_apps.expenses.service.budgets"]
-        await budgets.write_limits(
-            AppContext(user_id=user_id, app_id="expenses"), "VND", f"{today:%Y-%m}", {"food": Decimal("1000000")}
-        )
+    budgets = sys.modules["superin_apps.expenses.service.budgets"]
+    expenses = AppContext(user_id=user_id, app_id="expenses")
+    for code, food in ([("VND", "1000000")] if case.budget else []) + [(code, "100") for code in case.budgets]:
+        await budgets.write_limits(expenses, code, f"{today:%Y-%m}", {"food": Decimal(food)})
     return {str(e.id) for e in seeded_expenses}
 
 
@@ -1117,6 +1159,9 @@ async def _run(c, headers: dict, db, user_id: str, case: Case, seeded: set[str])
 
 
 async def main(runs: int, mongo: str, only: list[str]) -> None:
+    unknown = set(only) - {k.name for k in _all_cases()}
+    if unknown:
+        raise SystemExit(f"no such case: {sorted(unknown)}")
     settings = Settings(
         mongodb_uri=mongo,
         mongo_db=_DB,
@@ -1138,7 +1183,7 @@ async def main(runs: int, mongo: str, only: list[str]) -> None:
         headers = {"Authorization": f"Bearer {issue_access_token(user_id, _SECRET, 3600)}"}
         async with AsyncClient(transport=ASGITransport(app=manager.app), base_url="http://eval", timeout=120) as c:
             totals = {}
-            for case in [k for k in CASES if not only or k.name in only]:
+            for case in [k for k in _all_cases() if not only or k.name in only]:
                 passed = 0
                 for _ in range(runs):
                     seeded = await _reset(db, models, user_id, case)
@@ -1158,6 +1203,8 @@ async def main(runs: int, mongo: str, only: list[str]) -> None:
 
 
 if __name__ == "__main__":
+    # One module object: ask_persona_cases imports this module by name, and run with -m it is __main__.
+    sys.modules.setdefault("tools.evals.tool_routing", sys.modules[__name__])
     # Replies are Vietnamese: a Windows console's cp1252 stdout cannot print them.
     sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser()
