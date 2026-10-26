@@ -20,8 +20,11 @@ import com.superin.platform.sdk.ui.failing
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -121,6 +124,8 @@ data class ChatMessage(
     val steps: List<ToolStep> = emptyList(),
     /** Ids of apps the agent proposed installing in this turn (§2.7). */
     val suggestedApps: List<String> = emptyList(),
+    /** Ids of apps the agent installed in this turn (`app_installed`), live or stored. */
+    val installedApps: List<String> = emptyList(),
     /**
      * When this bubble happened.
      *
@@ -146,6 +151,7 @@ internal fun MessageOut.toChatMessage(): ChatMessage = ChatMessage(
     cards = cards.orEmpty(),
     steps = stepsOf(toolCalls.orEmpty()),
     suggestedApps = suggestedApps.orEmpty(),
+    installedApps = installedApps.orEmpty(),
 )
 
 /**
@@ -313,6 +319,13 @@ class ChatViewModel(
     private val _state = MutableStateFlow(ChatUiState())
     val state: StateFlow<ChatUiState> = _state.asStateFlow()
 
+    /**
+     * Each app id the agent installs, once, live only (never on a history load): the shell tells the Store so its
+     * catalogue follows. A SharedFlow, not state: it is an event, and a re-subscribe must not replay it.
+     */
+    private val _appsInstalled = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val appsInstalled: SharedFlow<String> = _appsInstalled.asSharedFlow()
+
     private var conversationId: String? = null
     private var conversationGeneration = 0
 
@@ -463,6 +476,17 @@ class ChatViewModel(
                     updateReply(replyBubble(turn)) { m ->
                         if (id in m.suggestedApps) m else m.copy(suggestedApps = m.suggestedApps + id)
                     }
+                }
+                ChatEvent.Type.app_installed -> event.appId?.let { id ->
+                    var fresh = false
+                    updateReply(replyBubble(turn)) { m ->
+                        if (id in m.installedApps) {
+                            m
+                        } else {
+                            m.copy(installedApps = m.installedApps + id).also { fresh = true }
+                        }
+                    }
+                    if (fresh) _appsInstalled.tryEmit(id)
                 }
                 ChatEvent.Type.done -> {
                     conversationId = event.conversationId ?: conversationId

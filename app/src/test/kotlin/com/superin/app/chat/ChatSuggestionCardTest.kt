@@ -106,4 +106,103 @@ class ChatSuggestionCardTest {
         show(app(installed = true), canTryAgain = false)
         compose.onNodeWithText(str(R.string.chat_suggest_try_again)).assertDoesNotExist()
     }
+
+    private fun row(id: String, installed: Boolean = false, premium: Boolean = false, entitled: Boolean? = installed) =
+        StoreAppOut(id = id, name = id, icon = "", premium = premium, installed = installed, entitled = entitled)
+
+    private fun reply(suggested: List<String> = emptyList(), installedApps: List<String> = emptyList()) =
+        ChatMessage("", fromUser = false, suggestedApps = suggested, installedApps = installedApps)
+
+    @Test
+    fun `an install and a suggestion of one app draw one card, the install`() {
+        val habits = row("habits", installed = true)
+        val shown = shownSuggestions(
+            reply(suggested = listOf("habits", "todo"), installedApps = listOf("habits")),
+            bundled = mapOf("habits" to PreviewEntry, "todo" to PreviewEntry),
+            apps = listOf(habits, row("todo")),
+            dismissed = emptySet(),
+            premiumActive = false,
+        )
+        assertEquals(
+            listOf(
+                ShownSuggestion(habits, SuggestionOrigin.Installed),
+                ShownSuggestion(row("todo"), SuggestionOrigin.Suggested),
+            ),
+            shown,
+        )
+    }
+
+    @Test
+    fun `a dismissal waves off a suggestion but never an install`() {
+        val habits = row("habits", installed = true)
+        val shown = shownSuggestions(
+            reply(suggested = listOf("todo"), installedApps = listOf("habits")),
+            bundled = mapOf("habits" to PreviewEntry, "todo" to PreviewEntry),
+            apps = listOf(habits, row("todo")),
+            dismissed = setOf("habits", "todo"),
+            premiumActive = false,
+        )
+        assertEquals(listOf(ShownSuggestion(habits, SuggestionOrigin.Installed)), shown)
+    }
+
+    @Test
+    fun `while the plan is unknown no offer or upgrade card draws`() {
+        val installed = row("habits", installed = true)
+        val shown = shownSuggestions(
+            reply(suggested = listOf("todo", "notes", "habits"), installedApps = listOf("habits")),
+            bundled = mapOf("habits" to PreviewEntry, "todo" to PreviewEntry, "notes" to PreviewEntry),
+            apps = listOf(installed, row("todo"), row("notes", premium = true)),
+            dismissed = emptySet(),
+            premiumActive = null,
+        )
+        assertEquals(listOf(ShownSuggestion(installed, SuggestionOrigin.Installed)), shown)
+    }
+
+    @Test
+    fun `a premium app for a free user is an upgrade, installed or not`() {
+        val premiumApp = row("notes", premium = true)
+        assertEquals(
+            SuggestionState.Upgrade,
+            suggestionState(premiumApp, SuggestionOrigin.Suggested, premiumActive = false),
+        )
+        assertEquals(
+            SuggestionState.Upgrade,
+            suggestionState(
+                premiumApp.copy(installed = true, entitled = false),
+                SuggestionOrigin.Installed,
+                premiumActive = false,
+            ),
+        )
+    }
+
+    @Test
+    fun `an app the agent added is Added, one the user installed from an offer is Ready`() {
+        val usable = row("todo", installed = true)
+        assertEquals(SuggestionState.Added, suggestionState(usable, SuggestionOrigin.Installed, premiumActive = false))
+        assertEquals(SuggestionState.Ready, suggestionState(usable, SuggestionOrigin.Suggested, premiumActive = false))
+    }
+
+    @Test
+    fun `after undo an added app is offered again`() {
+        val undone = row("todo", installed = false)
+        assertEquals(SuggestionState.Offer, suggestionState(undone, SuggestionOrigin.Installed, premiumActive = false))
+    }
+
+    @Test
+    fun `Premium active turns an upgrade into an offer`() {
+        val premiumApp = row("notes", premium = true)
+        assertEquals(
+            SuggestionState.Offer,
+            suggestionState(premiumApp, SuggestionOrigin.Suggested, premiumActive = true),
+        )
+        // An installed row that is still locked stays an upgrade: the plan alone does not unlock it.
+        assertEquals(
+            SuggestionState.Upgrade,
+            suggestionState(
+                premiumApp.copy(installed = true, entitled = false),
+                SuggestionOrigin.Installed,
+                premiumActive = true,
+            ),
+        )
+    }
 }

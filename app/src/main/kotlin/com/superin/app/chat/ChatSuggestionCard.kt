@@ -114,13 +114,41 @@ internal fun AppSuggestionCard(
     }
 }
 
+/** Where a chat card's app came from: the agent proposed it, or the agent already installed it. */
+internal enum class SuggestionOrigin { Suggested, Installed }
+
+/** One card to draw under a reply: the catalogue row and how the turn brought it up. */
+internal data class ShownSuggestion(val app: StoreAppOut, val origin: SuggestionOrigin)
+
+/** What the card says and offers (spec section 3), derived from the live catalogue row each time, never stored. */
+internal enum class SuggestionState { Offer, Upgrade, Added, Ready }
+
 /**
- * The suggested apps whose card will draw: not waved off, and an app this build can offer
- * (it has an entry to draw and to open, and the catalogue knows it). The one rule for both
- * the transcript filter and the bubble, so a turn is never kept for a card that is not drawn.
+ * The card's state from the row as the Store holds it now, so an install, an undo or a plan change redraws it.
+ * An app the user can use is Added when the agent installed it this turn, Ready when they installed it from an
+ * offer. A Premium app is an Upgrade for a free user whether or not its row is installed (a locked install stays
+ * locked); everything else is an Offer.
+ */
+internal fun suggestionState(app: StoreAppOut, origin: SuggestionOrigin, premiumActive: Boolean): SuggestionState =
+    when {
+        app.installed && app.entitled == true ->
+            if (origin == SuggestionOrigin.Installed) SuggestionState.Added else SuggestionState.Ready
+        app.premium && (app.installed || !premiumActive) -> SuggestionState.Upgrade
+        else -> SuggestionState.Offer
+    }
+
+/**
+ * The cards that will draw under [message]: the apps the agent installed first, then the ones it proposed minus
+ * any it also installed (one card per app), each an app this build can draw (it has an entry, and the catalogue
+ * knows it). The one rule for both the transcript filter and the bubble, so a turn is never kept for a card that
+ * is not drawn.
+ *
+ * Dismissal ("Not now") waves off a suggestion only; an install stays, it is a record of what happened.
+ * [premiumActive] null means the plan is not known yet: no Offer or Upgrade card draws then, since either would
+ * promise something about a plan nobody has read; an app already installed and usable still draws.
  *
  * Needs the catalogue ([apps]) loaded: while the Store is loading or failing, a reopened conversation
- * shows no suggestion cards, and a turn holding only suggestions draws no row. Deliberate -- there is
+ * shows no cards, and a turn holding only cards draws no row. Deliberate -- there is
  * no app name to show until the catalogue arrives.
  */
 internal fun shownSuggestions(
@@ -128,8 +156,18 @@ internal fun shownSuggestions(
     bundled: Map<String, AppEntry>,
     apps: List<StoreAppOut>,
     dismissed: Set<String>,
-): List<StoreAppOut> = message.suggestedApps.mapNotNull { id ->
-    apps.firstOrNull { it.id == id }?.takeIf { id !in dismissed && id in bundled }
+    premiumActive: Boolean?,
+): List<ShownSuggestion> {
+    val installed = message.installedApps.map { it to SuggestionOrigin.Installed }
+    val suggested = message.suggestedApps
+        .filter { it !in message.installedApps && it !in dismissed }
+        .map { it to SuggestionOrigin.Suggested }
+    return (installed + suggested).mapNotNull { (id, origin) ->
+        val app = apps.firstOrNull { it.id == id }?.takeIf { id in bundled } ?: return@mapNotNull null
+        val usable = app.installed && app.entitled == true
+        if (premiumActive == null && !usable) return@mapNotNull null
+        ShownSuggestion(app, origin)
+    }
 }
 
 private val PREVIEW_APP =

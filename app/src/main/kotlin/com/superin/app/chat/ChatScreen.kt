@@ -248,12 +248,12 @@ fun ChatScreen(
     // steps-only for the whole time the call is running -- exactly the window the
     // spinner exists to fill. Remembered because the draft TextField recomposes
     // this whole screen on every keystroke.
-    val visible = remember(state.messages, bundled, apps, state.dismissedSuggestions) {
+    val visible = remember(state.messages, bundled, apps, state.dismissedSuggestions, entitlement?.premiumActive) {
         state.messages.filter {
             it.text.isNotBlank() ||
                 it.cards.isNotEmpty() ||
                 it.steps.isNotEmpty() ||
-                shownSuggestions(it, bundled, apps, state.dismissedSuggestions).isNotEmpty()
+                shownSuggestions(it, bundled, apps, state.dismissedSuggestions, entitlement?.premiumActive).isNotEmpty()
         }
     }
 
@@ -465,6 +465,7 @@ fun ChatScreen(
                                         onDismissSuggestion = onDismissSuggestion,
                                         retry = retry,
                                         onReport = { reporting = it },
+                                        premiumActive = entitlement?.premiumActive,
                                     )
                                 }
                             }

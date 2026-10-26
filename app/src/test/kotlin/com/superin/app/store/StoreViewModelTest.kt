@@ -333,6 +333,27 @@ class StoreViewModelTest {
     }
 
     @Test
+    fun `an app the agent added shows as installed without a request`() = runTest(dispatcher) {
+        val paths = mutableListOf<String>()
+        val http = platformHttp(dispatcher) { request ->
+            paths += request.url.encodedPath
+            respond(LIST_BODY_NOT_INSTALLED, HttpStatusCode.OK, JSON_HEADERS)
+        }
+        val vm = storeViewModel(http)
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
+        paths.clear()
+
+        vm.installedByAgent("todo")
+        dispatcher.scheduler.advanceUntilIdle()
+
+        val row = (vm.state.value as ScreenState.Data).value.apps.single()
+        assertEquals(true, row.installed)
+        assertEquals(true, row.entitled)
+        assertTrue("no request: $paths", paths.isEmpty())
+    }
+
+    @Test
     fun `Install on an unentitled premium row opens billing instead of setting an error`() = runTest(dispatcher) {
         // premium_required is the server refusing an Install the user cannot pay for yet
         // -- the billing screen IS the response to that, not a dead error message, so this
