@@ -35,7 +35,9 @@ characters (`EntryText`). A model fixing one word sends the excerpt back, and ev
   stored text is empty. This is the Notes pattern (`apps/notes/service/tools.py:168`).
 - The 5,000 cap is checked on the whole after appending. Too long → `{"error": "too_long"}`.
 - `text` and `append` together → `{"error": "text_and_append"}`.
-- The checks run in this order: future day, then both given, then the entry exists, then `too_long`.
+- The tool reads the entry first (`repo.get`), then writes through `update_entry`; today it is one call. Checks run in
+  this order: `future_date` → `text_and_append` → not_found (`_miss`) → `excerpt_sent` (§1.3) → `too_long`. `too_long`
+  concerns `append` only; `text` is already capped by `EntryText`.
 
 ### 1.3 The excerpt guard
 - When the stored text is longer than `EXCERPT_CHARS` and the `text` sent equals `_cut(stored, EXCERPT_CHARS)`, nothing
@@ -48,8 +50,11 @@ characters (`EntryText`). A model fixing one word sends the excerpt back, and ev
 ### 1.4 `truncated`
 - `journal.list` rows and `_candidate` rows carry `truncated: true` when `_cut` shortened the text, and `false`
   otherwise.
-- Check that `LIST_CAP`'s measured 7,540 characters still fits once each row gains this field. Measure it again in the
-  test that measures it today, and lower `LIST_CAP` if it does not fit.
+- No test measures the cap today; 7,540 is only a comment (`tools.py:15-18`). Add one, modelled on
+  `apps/notes/tests/test_notes.py:411-449`. It builds rows with every field at its cap, serializes `journal.list`'s
+  result and `_miss`'s result (the miss envelope adds about 130 characters), and asserts each is under the dispatcher's
+  `DEFAULT_MAX_RESULT_CHARS`. When the miss no longer fits, lower journal's own miss row count, never the global
+  `NEWEST_CANDIDATES`; do the same for `LIST_CAP`.
 
 ### 1.5 Descriptions
 - `_TEXT`'s "Never rewrite, summarize, correct, translate or add to them" stays for `journal.write`, and so does its
@@ -107,18 +112,23 @@ luong thang nay 22tr chu khong phai 20tr" logs a second income.
 
 ### 3.2 `expenses.incomes(month?: Month)`, read-only (new)
 - Returns the month's incomes, newest first, each with `{id, amount, currency, title, received_on}` (`to_income_out`).
-  The read uses `month_incomes` under the month read's `MONTH_CAP`, and adds `more` when the cap cuts it.
+  `MONTH_CAP` (500) would cut the JSON mid-string at the dispatcher's 8,000, so the tool has its own measured cap,
+  `INCOME_LIST_CAP`. It reads `month_incomes(..., cap=INCOME_LIST_CAP + 1)` and answers `more: true` when it read the
+  extra row. A measuring test (every field at its cap) proves the cap fits, as in §1.4.
 - `month` is YYYY-MM and defaults to the user's current month.
 - The description names `expenses.income` (logging a new one) and `income_update` / `income_delete`.
 
 ### 3.3 `expenses.income_update(income_id, amount?, currency?, title?, date?)` (new)
 - `date` is named as in `expenses.income`.
-- It loads the income (a miss → `not_found("income", the current month's incomes, total=)`), merges only what was sent
-  into an `IncomeIn`, and calls `edit_income`.
+- It loads the income, merges only what was sent into an `IncomeIn`, and calls `edit_income`.
+- A miss → `_income_miss(ctx)` = `not_found("income", the newest NEWEST_CANDIDATES incomes in any month (as
+  to_income_out rows), total=count)`, like journal's `_miss`. The current month alone would be empty when last
+  month's salary is corrected on the 1st. When the row vanishes between the load and the write, the `expenses_not_found`
+  that `edit_income` raises maps to the same `_income_miss`, not to `_error`'s bare `not_found`.
 - Checks run in `expenses.income`'s order (`apps/expenses/service/tools.py:1217`): `_is_future(ctx, date)` → `future_date`
   first, then `check_day` inside `edit_income`, its `AppError` mapped by `_error` (`date_too_old`). `currency`
   relabels the amount and never converts it, as `expenses.update` says.
-- It returns `to_income_out(row) | {"left": left, "display": card}`. The card is `_income_card` with
+- It returns `to_income_out(row).model_dump(mode="json") | {"left": left, "display": card}`. The card is `_income_card` with
   `event = "income_updated"`: the function takes the event as a parameter.
 - Description: "Fix an income the user already logged, by its id (from expenses.incomes): never log a second one to
   correct the first. Send only what changes."
@@ -126,7 +136,7 @@ luong thang nay 22tr chu khong phai 20tr" logs a second income.
 ### 3.4 `expenses.income_delete(income_id)` (new)
 - Returns `{"deleted": id, ...the income as it was}`. The `deleted` key matches `expenses.delete`
   (`apps/expenses/service/tools.py:397`).
-- A miss → `not_found("income", ...)`.
+- A miss → `_income_miss(ctx)`.
 - Description: only when the user asks to remove an income.
 
 ### 3.5 Descriptions next to it
@@ -162,14 +172,13 @@ Each new tool gets a `*_tool_*` string, in EN and VI, on both clients. The confo
 
 | Tool | Key | EN | VI |
 |---|---|---|---|
-| journal.get | journal_tool_get | Reading an entry | Đọc một trang nhật ký |
-| shopping.update | shopping_tool_update | Updating an item | Sửa món cần mua |
-| expenses.incomes | expenses_tool_incomes | Reading incomes | Xem các khoản thu |
-| expenses.income_update | expenses_tool_income_update | Fixing an income | Sửa khoản thu |
-| expenses.income_delete | expenses_tool_income_delete | Deleting an income | Xoá khoản thu |
+| journal.get | journal_tool_get | Read a journal entry | Đã đọc trang nhật ký |
+| shopping.update | shopping_tool_update | Updated an item on your list | Đã sửa món trong danh sách |
+| expenses.incomes | expenses_tool_incomes | Checked your incomes | Đã xem các khoản thu |
+| expenses.income_update | expenses_tool_income_update | Updated an income | Đã sửa khoản thu |
+| expenses.income_delete | expenses_tool_income_delete | Deleted an income | Đã xoá khoản thu |
 
-- The wording copies each app's existing `*_tool_*` style: the plan reads the strings next to each key and matches
-  their tense and person.
+- The wording is past tense, like every existing `*_tool_*` label ("Logged an income" / "Đã ghi thu nhập").
 - Android: `*AppEntry.kt` mapping plus `values` and `values-vi` `strings.xml`.
 - Web: the `expensesLogic.ts` tool-label switch and the journal and shopping equivalents. The generated strings are
   regenerated from Android, never hand-edited.
@@ -184,7 +193,8 @@ Each new tool gets a `*_tool_*` string, in EN and VI, on both clients. The confo
 - Journal and Shopping get a `UserApp` row only when the case seeds them, as Habits does (`tool_routing.py:624-630`),
   so every other case keeps today's tool list.
 - `State` gains:
-  - `incomes` with titles;
+  - `income_titles: list[str]`, beside `incomes`, whose (amount, currency) tuples `only_added`, `only_loan`,
+    `nothing_written` and `only_income` keep comparing unchanged;
   - `entries: list[str]`, the stored texts;
   - `items: list[tuple[str, str | None]]`.
 
