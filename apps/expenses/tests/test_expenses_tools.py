@@ -1697,6 +1697,21 @@ async def test_income_update_answers_its_date_errors_first_and_writes_nothing(
     assert (await t.expenses_incomes(c))["incomes"][0]["received_on"] == "2026-10-05"
 
 
+async def test_income_update_with_nothing_sent_writes_nothing_and_shows_no_card(
+    expenses_client, expenses_user, monkeypatch
+):
+    t = tools()
+    fixed_today(monkeypatch)
+    c = ctx(expenses_user)
+    logged = await t.expenses_income(c, Decimal("20000000"), "Lương", "VND", date(2026, 10, 5))
+    assert await t.expenses_income_update(c, logged["id"]) == {"error": "nothing_to_change"}
+    # Checked before the read: an id that is no income gets the same answer, not a miss.
+    assert await t.expenses_income_update(c, "0" * 24) == {"error": "nothing_to_change"}
+    assert (await t.expenses_incomes(c))["incomes"] == [
+        {k: logged[k] for k in ("id", "amount", "currency", "title", "received_on")}
+    ]
+
+
 async def test_an_income_miss_lists_the_newest_incomes_in_any_month(expenses_client, expenses_user, monkeypatch):
     t = tools()
     fixed_today(monkeypatch)
@@ -1778,8 +1793,8 @@ async def test_the_income_tools_fix_and_remove_and_the_expense_tools_point_to_th
     ) in income
     update = t.expenses_income_update.__tool__
     assert update.description.startswith(
-        "Fix an income the user already logged, by its id (from expenses.incomes): never log a second one to correct"
-        " the first. Send only what changes"
+        "Fix an income the user already logged, by its id (from expenses.incomes or expenses.income's result): never"
+        " log a second one to correct the first. Send only what changes"
     )
     assert update.params_schema["required"] == ["income_id"] and not update.read_only
     assert set(update.params_schema["properties"]) == {"income_id", "amount", "currency", "title", "date"}

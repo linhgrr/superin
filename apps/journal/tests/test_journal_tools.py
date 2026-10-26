@@ -316,7 +316,7 @@ async def test_a_full_list_and_a_full_miss_fit_the_dispatchers_cap(journal_clien
 async def test_the_descriptions_send_the_model_to_get_before_rewriting_a_truncated_entry(journal_client):
     t = tools()
     get = t.journal_get.__tool__.description
-    assert get.startswith("Read one journal entry in full by its id (from journal.list)")
+    assert get.startswith("Read one journal entry in full by its id (from journal.list or journal.write's result)")
     assert "Call it before changing the text of an entry whose list row is truncated." in get
     listing = t.journal_list.__tool__.description
     assert "A row with truncated true is an excerpt; journal.get has the whole text." in listing

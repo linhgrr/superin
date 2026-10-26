@@ -19,9 +19,10 @@ _ADD = (
     " aisle: pick the aisle a supermarket would shelve it in; other when none fits."
     " A name already on the list is not added twice: the result says which items were added, which"
     " were already_listed (still to buy) and which were restored (bought before, back on the list now)."
-    " An already_listed item keeps its quantity. When its row has requested, the user asked for a different amount:"
-    " tell them what is listed and ask whether to change it (shopping.update). Never add the amounts together"
-    " yourself."
+    " An already_listed item keeps a quantity it already had; one listed without a quantity takes this add's."
+    " When its row has requested, the user asked for a different amount: tell them what is listed and ask whether"
+    " to change it (shopping.update). Never add the amounts together yourself. list_full means the list holds 300"
+    " items and nothing was added: ask the user to clear bought items."
 )
 
 
@@ -100,7 +101,8 @@ async def _miss(ctx: AppContext) -> dict:
     " still to buy as candidates: pick the one the user meant and call again with its id, or ask them. Set a quantity"
     ' only to what the user said it should be ("doi thanh 2 hop", "make it 3"). When they asked to add an item'
     ' that is already listed with another amount ("them 2 hop sua" with 1 hop listed), first ask whether they mean'
-    " that many in all or that many more; never pick for them.",
+    " that many in all or that many more; never pick for them. An empty quantity changes nothing; use"
+    " clear_quantity.",
 )
 async def shopping_update(
     ctx: AppContext,

@@ -1287,11 +1287,12 @@ async def expenses_incomes(ctx: AppContext, month: Month | None = None) -> dict:
 
 @tool(
     "expenses.income_update",
-    "Fix an income the user already logged, by its id (from expenses.incomes): never log a second one to correct"
-    " the first. Send only what changes: amount (a decimal string greater than 0 with at most 2 decimals, such as"
-    ' "22000000"), currency (ISO 4217; it relabels the amount and never converts it), title, date (YYYY-MM-DD; never'
-    " a future date, not before 2000-01-01). Returns the income, the month's left in its currency, and a card."
-    " future_date and date_too_old change nothing." + _INCOME_MISS,
+    "Fix an income the user already logged, by its id (from expenses.incomes or expenses.income's result): never "
+    "log a second one to correct the first. Send only what changes: amount (a decimal string greater than 0 with "
+    'at most 2 decimals, such as "22000000"), currency (ISO 4217; it relabels the amount and never converts it), '
+    "title, date (YYYY-MM-DD; never a future date, not before 2000-01-01). Returns the income, the month's left "
+    "in its currency, and a card. future_date and date_too_old change nothing. nothing_to_change means no field "
+    "was sent: send the field the user corrected." + _INCOME_MISS,
 )
 async def expenses_income_update(
     ctx: AppContext,
@@ -1304,6 +1305,9 @@ async def expenses_income_update(
     # expenses.income's order (audit A3 §3.3): future_date, then check_day inside edit_income.
     if date is not None and _is_future(ctx, date):
         return {"error": "future_date"}
+    # Nothing sent rewrites nothing and shows no "Income updated" card: a change that did not happen is not reported.
+    if amount is None and currency is None and title is None and date is None:
+        return {"error": "nothing_to_change"}
     row = await ctx.repo(ExpenseIncome).get(income_id)
     if row is None:
         return await _income_miss(ctx)
@@ -1328,7 +1332,8 @@ async def expenses_income_update(
 
 @tool(
     "expenses.income_delete",
-    "Delete an income for good, by its id (from expenses.incomes), only when the user asks to remove it. Returns"
+    "Delete an income for good, by its id (from expenses.incomes or expenses.income's result), only when the user"
+    " asks to remove it. Returns"
     " deleted (its id) and the income as it was." + _INCOME_MISS,
 )
 async def expenses_income_delete(ctx: AppContext, income_id: str) -> dict:

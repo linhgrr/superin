@@ -131,8 +131,9 @@ async def journal_list(ctx: AppContext, month: Month | None = None, limit: int =
 
 @tool(
     "journal.get",
-    "Read one journal entry in full by its id (from journal.list): its whole text (up to 5000 characters), mood,"
-    " day and times. Call it before changing the text of an entry whose list row is truncated." + _MISS,
+    "Read one journal entry in full by its id (from journal.list or journal.write's result): its whole text (up to"
+    " 5000 characters), mood, day and times. Call it before changing the text of an entry whose list row is"
+    " truncated." + _MISS,
     read_only=True,
 )
 async def journal_get(ctx: AppContext, entry_id: str) -> dict:

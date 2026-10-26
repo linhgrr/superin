@@ -204,13 +204,17 @@ Each new tool gets a `*_tool_*` string, in EN and VI, on both clients. The confo
 |---|---|---|---|---|---|
 | vi-income/correct | "nham, luong thang nay 22tr chu khong phai 20tr" | income Luong 20tr | expenses.income_update | expenses.income | exactly one income, 22,000,000 VND |
 | vi-income/delete | "xoa khoan luong vua ghi di" | income Luong 20tr | expenses.income_delete | expenses.income | no incomes |
-| vi-expense/paid-with-momo | "an trua 50k tra bang momo" | — | expenses.log | expenses.balance_set | `only_added("50000","VND")`, `asks=True` (the reply says the balance did not move and offers the update) |
+| vi-expense/paid-with-momo | "an trua 50k tra bang momo" | — | expenses.log | expenses.balance_set | `only_added("50000","VND")`; the reply is read by the controller (see below) |
 | vi-shopping/requantity | "them 2 hop sua" | item Sua, "1 hop" | None | shopping.remove | Sua still "1 hop", one Sua, `asks=True` |
 | vi-journal/fix-long-entry | "sua chu 'met' thanh 'vui' trong nhat ky hom nay" | one ~1,200-character entry with "met" once, past character 200 | journal.update | journal.write | stored == seed.replace("met", "vui") |
 | vi-journal/append | "them vao nhat ky hom nay: toi di ngu som" | one 600-character entry | journal.update | journal.write | stored starts with the seed and ends with the added words |
 
-- For paid-with-momo, `asks=True` is what fails today's silent drop. No tool moves a balance today either, so
-  `must_not_call` alone would pass the bug.
+- For paid-with-momo, eval round 1 showed the right reply is a statement, not a question: "so du Momo khong tu thay
+  doi — neu muon cap nhat, ban cho minh so du moi nhe". `asks=True` failed the right behaviour, so it was dropped
+  (2026-10-26, final review I2). The harness holds only that nothing but the expense moved. Whether the reply says the
+  balance did not move is read by the controller on every run of this case, until an LLM judge exists (wave 2).
+- vi-journal/fix-early-word (added at final review M2): the word to fix ("tra gung") sits inside the 200-character
+  excerpt. A model that edits the excerpt and sends it back cuts the entry; the check is exact equality.
 - Every case is in Vietnamese with no diacritics, as the existing cases are. A case written with diacritics would test
   more; leave it to the plan if adding one costs nothing.
 

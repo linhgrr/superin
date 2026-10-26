@@ -290,6 +290,10 @@ _LONG_ENTRY = " ".join(
     + ["Chieu ve toi thay met nhung van di cho."]
     + ["Toi nau com, an toi cung gia dinh roi doc sach mot luc."] * 14
 )
+# A word inside the list's 200-character excerpt: a model that edits the excerpt and sends it back cuts the entry.
+_EARLY_ENTRY = " ".join(
+    ["Sang nay toi uong tra gung."] + ["Toi nau com, an toi cung gia dinh roi doc sach mot luc."] * 20
+)
 _SHORT_ENTRY = " ".join(["Hom nay toi di lam, gap ban cu o quan ca phe va noi chuyen rat lau."] * 9)
 CASES = [
     Case(
@@ -618,6 +622,14 @@ CASES = [
         ("journal.write",),
         lambda s: s.entries == [_LONG_ENTRY.replace("met", "vui")],
         entries=(_LONG_ENTRY,),
+    ),
+    Case(
+        "vi-journal/fix-early-word",
+        "sua 'tra gung' thanh 'ca phe' trong nhat ky hom nay",
+        "journal.update",
+        ("journal.write",),
+        lambda s: s.entries == [_EARLY_ENTRY.replace("tra gung", "ca phe")],
+        entries=(_EARLY_ENTRY,),
     ),
     Case(
         "vi-journal/append",
