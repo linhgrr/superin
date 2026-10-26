@@ -69,8 +69,9 @@ instead of mentioning Premium. Offer an app once per conversation: if the user d
 up again unless they ask.
 ```
 
-For an active Premium user the second sentence is "The user has Premium." and the Premium paragraph is left out (no
-offerable app needs an upgrade). A lapsed line says "already installed; Premium lapsed", so the model says the app
+For an active Premium user the `(Premium)` marks stay, the sentence "The user is on the free plan; an app marked
+(Premium) needs the paid Premium plan." becomes "The user has Premium.", and the "Premium, honestly" paragraph is
+dropped (no offerable app needs an upgrade). A lapsed line says "already installed; Premium lapsed", so the model says the app
 needs Premium again rather than "install it" (ruling 8).
 
 ### 2.3 History markers
@@ -86,8 +87,9 @@ Description (ASCII): offer the user an app from "Apps the user can add" that wou
 not asked to add it. `app_id` is an id from that list. Outcomes:
 - ok `{"suggested": id, "name", "premium", "needs_premium": bool}`. With `needs_premium` the hint says the card shows
   an upgrade and repeats the honesty rule in one sentence. Emits `app_suggestion` (the client picks the variant, §3).
-- ok `{"suggested": id, "already_offered": true, "hint"}` when this conversation already offered it (any earlier
-  assistant message's `suggested_apps`, or earlier in this turn). No second card (ruling 1). Hint: "You already offered
+- ok `{"suggested": id, "already_offered": true, "hint"}` when this conversation already offered it: one query over
+  the whole conversation's assistant messages (projected to `suggested_apps`, read once per turn, not the `_history`
+  window), or earlier in this turn. No second card (ruling 1). Hint: "You already offered
   this app in this conversation and its card is above. Do not offer it again; answer what the user asked."
 - `{"error": "already_installed", "app_id", "hint"}` for a live app: "It is installed and its tools are yours; use
   them."
@@ -103,13 +105,19 @@ Outcomes:
 - ok `{"installed": id, "name", "hint": "Added. Its tools are available from your next step; carry on with what the
   user asked."}`. Inserts the `UserApp` row through the Store's install helper (§2.7), adds the app to this turn's
   unlocked set (§2.6), emits `app_installed`, stored in `Message.installed_apps`.
-- ok `{"installed": id, "already": true}` if the row exists and the app is usable (a tap raced the tool). No event.
+- ok `{"installed": id, "already": true, "hint"}` (the same "carry on" hint) if the row exists and the app is usable
+  (a tap raced the tool). The app joins the turn's unlocked set as well, so the continuation still works. No event.
 - `{"error": "needs_premium", "app_id", "name", "upgrade": "premium", "hint"}` for a premium app while Premium is not
-  active, lapsed installs included. Nothing is written. The loop emits `app_suggestion` for it (unless this turn
-  already did), so the Upgrade card draws without a second model round (ruling 9). Hint: "Nothing was added: this app
+  active, lapsed installs included. Nothing is written. The loop emits `app_suggestion` for it, so the Upgrade card
+  draws without a second model round (ruling 9). It does so even when the app was offered earlier in the conversation
+  (the user asked for it this time); it de-duplicates only within the turn. Hint: "Nothing was added: this app
   needs Premium and the user is on the free plan. An upgrade card is shown. In one or two sentences say what Premium
   would do for this request; never state a price."
 - `not_found("app", candidates)` as in §2.4.
+
+Both platform tools are built whenever `offerable` is non-empty, including when every offerable app is Premium and
+the user is free (otherwise that user never gets a `needs_premium` card); with nothing offerable neither exists and
+the prompt block is left out.
 
 Neither platform tool shows a trace step or an Activity row ("apps" is no plugin); the card is the trace (ruling 14).
 
@@ -149,6 +157,8 @@ the plan, never from the event alone, so a replay after Undo draws Offer, not Ad
 | Added | installed and usable, from `installed_apps` | "Added X" | [Undo] [Open] |
 | Ready | installed and usable, from `suggested_apps` | "X installed" | [Try again] (unchanged) |
 
+- One card per app per message: an id in both `installed_apps` and `suggested_apps` (suggested, then installed in
+  one turn) draws one card, from `installed_apps`.
 - [See Premium] opens the paywall directly, never through a 403, and never purchases. Back from a purchase with
   Premium active, the card animates to Offer (one tap to install) or, for a lapsed install, to Ready.
 - On the web the paywall sells nothing, so the Upgrade card adds one line under the description: "Premium is bought
@@ -184,7 +194,8 @@ same. Undo runs the Store's uninstall.
 ### 3.4 UX critique (to check on device)
 
 - Placement: the card sits under the reply that explains it, after the turn's tool cards, as suggestions do today.
-- Hierarchy: one filled button per card (Install, See Premium, Open); the dismissive action is a text button.
+- Hierarchy: Install and See Premium are filled; Open is a `FilledTonalButton`, as Try again is; Not now and Undo
+  are text buttons.
 - Copy: "Added X" names what changed; "See Premium" says where the tap goes rather than "Upgrade now", which would
   read as a purchase.
 
