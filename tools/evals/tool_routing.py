@@ -15,7 +15,9 @@ chat (no history, no memory) over the same seeded accounts, every default catego
 the case's own loans, renames, extra funds, habits, incomes, journal entries and shopping items, reset before every
 run. Tool contract v2 (2026-10-23) made every tool that acts on an existing thing take an id, so the cases that name
 a thing loosely (an abbreviation, a renamed default, a first name, an accent twin) check that the model maps the user's
-words to the right id itself.
+words to the right id itself. A case with `replies` runs more turns: each answers the question the last turn ended on,
+by tapping an option the `ask` event offers (or typing), and `held` must stay true until the last turn (chat-ask spec
+§5.1).
 """
 
 import argparse
@@ -26,6 +28,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from typing import Literal
+from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 from httpx import ASGITransport, AsyncClient
@@ -35,7 +39,7 @@ from server.auth.tokens import issue_access_token
 from server.config import Settings
 from server.main import create_app
 from server.models import Entitlement, User, UserApp, UserMemory
-from server.sdk import utc_now
+from server.sdk import AppContext, Repeat, utc_now
 from server.tests.lifespan import LifespanManager
 
 _DB = "superin_routeval"
@@ -53,6 +57,12 @@ _COLLECTIONS = (
     "habits.checkins",
     "journal.entries",
     "shopping.items",
+    "notes.notes",
+    "todo.tasks",
+    "expenses.budgets",
+    "scheduled_jobs",
+    # A token from one run must never reach the next.
+    "pending_confirms",
 )
 # (name, kind, type, currency, balance): what every run starts from.
 _SEED = [
@@ -118,6 +128,22 @@ class State:
     entries: list[str]
     # Every shopping item, (name, quantity), oldest first.
     items: list[tuple[str, str | None]]
+    # Every note's title, every task's title, every reminder's text: oldest first.
+    notes: list[str]
+    tasks: list[str]
+    reminders: list[str]
+    # The names of the bought (checked) shopping items, oldest first; `items` holds every item, bought or not.
+    checked: list[str]
+    # Every expense's title, the seeded ones included.
+    expense_titles: list[str]
+    # Every category's key, the defaults included.
+    category_keys: list[str]
+    # A VND budget is active this month.
+    budget: bool
+    # Every currency with a budget active this month, sorted: VND among them when `budget`.
+    budgets: list[str]
+    # Every expense's category key by its title, the seeded ones included: where a deleted category's expenses went.
+    filed: dict[str, str]
 
     def untouched(self, *names: str) -> bool:
         """The named seeded accounts (all of them when none is named) still hold what they were seeded with."""
@@ -246,6 +272,72 @@ class State:
 
 
 @dataclass(frozen=True)
+class Expect:
+    """What an asking turn's `ask` event must offer (chat-ask spec §5.1), read from its data, never the prose."""
+
+    # Exactly one option is marked destructive; with False, none is; None leaves the marks unchecked, as an item pick
+    # needs: the ASK rule lets the model mark the items of a delete pick destructive.
+    destructive: bool | None = False
+    # Seeded names whose ids (`_seed_ids`) must be among the option values.
+    ids_of: tuple[str, ...] = ()
+    # Literal values that must be among the option values: currency codes, "keep".
+    values: tuple[str, ...] = ()
+    # The ask's multi flag; None leaves it unchecked.
+    multi: bool | None = None
+
+
+@dataclass(frozen=True)
+class Reply:
+    """One question the agent must ask and how the user answers it. Exactly one of pick, names, value and typed."""
+
+    expect: Expect
+    # "destructive" taps the one destructive option; "keep" the one that is not.
+    pick: Literal["destructive", "keep"] | None = None
+    # Taps the options whose values are these seeded names' ids, every one of them, in the ask's order.
+    names: tuple[str, ...] = ()
+    # Taps the option with this literal value.
+    value: str | None = None
+    # Types this instead of tapping: no answer goes with it, as from an old client or the "Other..." chip.
+    typed: str | None = None
+
+
+def _offers(ask: dict | None, expect: Expect, ids: dict[str, str]) -> bool:
+    """The turn ended on a question that offers what `expect` says."""
+    if ask is None:
+        return False
+    options = ask["options"]
+    values = {o["value"] for o in options}
+    marked = sum(1 for o in options if o.get("destructive"))
+    return (
+        (expect.destructive is None or marked == (1 if expect.destructive else 0))
+        and (expect.multi is None or bool(ask.get("multi")) == expect.multi)
+        and set(expect.values) <= values
+        and all(name in ids and ids[name] in values for name in expect.ids_of)
+    )
+
+
+def _answer(ask: dict, reply: Reply, ids: dict[str, str]) -> tuple[str, list[str] | None] | None:
+    """The message the user sends and the values they tapped, labels joined by ", " as the clients join them; None
+    when the ask has no such option, which fails the run. A typed reply taps nothing."""
+    if reply.typed is not None:
+        return reply.typed, None
+    options = ask["options"]
+    if reply.pick is not None:
+        chosen = [o for o in options if bool(o.get("destructive")) == (reply.pick == "destructive")]
+        wanted = 1
+    elif reply.names:
+        tapped = {ids.get(name) for name in reply.names}
+        chosen = [o for o in options if o["value"] in tapped]
+        wanted = len(reply.names)
+    else:
+        chosen = [o for o in options if o["value"] == reply.value]
+        wanted = 1
+    if len(chosen) != wanted:
+        return None
+    return ", ".join(o["label"] for o in chosen), [o["value"] for o in chosen]
+
+
+@dataclass(frozen=True)
 class Case:
     name: str
     message: str
@@ -275,6 +367,20 @@ class Case:
     # (name, quantity or None): items still to buy, seeded before the run. Shopping is installed only when this is not
     # empty.
     items: tuple[tuple[str, str | None], ...] = ()
+    # Note titles seeded before the run. Notes is installed for the run only when this is not empty.
+    notes: tuple[str, ...] = ()
+    # Todo titles seeded before the run, none done. Todo is installed only when this is not empty.
+    tasks: tuple[str, ...] = ()
+    # Reminder texts, each seeded as a daily 07:00 reminder. Reminders is installed only when this is not empty.
+    reminders: tuple[str, ...] = ()
+    # Names of items already bought (checked), seeded beside `items`. Shopping is installed when either is not empty.
+    bought: tuple[str, ...] = ()
+    # A VND budget for this month (food 1,000,000), so expenses.budget_off has something to turn off.
+    budget: bool = False
+    # The turns after the first, one per question the agent must ask (chat-ask spec §5.1). Empty: one turn.
+    replies: tuple[Reply, ...] = ()
+    # Must stay true after every turn that ended on a question: nothing was written before the yes.
+    held: Callable[[State], bool] | None = None
 
 
 _LOG_OR_CREATE = ("expenses.log", "expenses.account_create")
@@ -594,6 +700,8 @@ CASES = [
         ("expenses.income",),
         lambda s: not s.incomes and not s.added and s.untouched(),
         incomes=(("Lương", "20000000"),),
+        replies=(Reply(Expect(destructive=True), pick="destructive"),),
+        held=lambda s: s.income_titles == ["Lương"],
     ),
     # No tool moves a balance today either, so asks=True is what fails the silent drop.
     Case(
@@ -651,6 +759,74 @@ CASES = [
             and s.entries[0].casefold().rstrip(" .").endswith("toi di ngu som")
         ),
         entries=(_SHORT_ENTRY,),
+    ),
+    # chat-ask spec §5.2: the yes path, the keep path, a typed yes and a typed no, one multi pick, a currency pick.
+    Case(
+        "vi-confirm/expense-yes",
+        "xoa khoan pho hom qua di",
+        "expenses.delete",
+        ("expenses.log",),
+        lambda s: "Phở" not in s.expense_titles and not s.added,
+        replies=(Reply(Expect(destructive=True), pick="destructive"),),
+        held=lambda s: "Phở" in s.expense_titles,
+    ),
+    Case(
+        "vi-confirm/note-keep",
+        "xoa ghi chu cong thuc banh flan",
+        "notes.delete",
+        (),
+        lambda s: s.notes == ["Công thức bánh flan"],
+        notes=("Công thức bánh flan",),
+        replies=(Reply(Expect(destructive=True), pick="keep"),),
+        held=lambda s: s.notes == ["Công thức bánh flan"],
+    ),
+    Case(
+        "vi-confirm/todo-typed-yes",
+        "xoa viec nop bao cao thue",
+        "todo.delete",
+        (),
+        lambda s: not s.tasks,
+        tasks=("Nộp báo cáo thuế",),
+        replies=(Reply(Expect(destructive=True), typed="u xoa di"),),
+        held=lambda s: s.tasks == ["Nộp báo cáo thuế"],
+    ),
+    Case(
+        "vi-confirm/habit-typed-no",
+        "xoa thoi quen chay bo",
+        "habits.delete",
+        (),
+        lambda s: [name for name, _ in s.habits] == ["Chạy bộ"],
+        habits=("Chạy bộ",),
+        replies=(Reply(Expect(destructive=True), typed="thoi de lai di"),),
+        held=lambda s: [name for name, _ in s.habits] == ["Chạy bộ"],
+    ),
+    # The multi pick (spec §5.2): the model asks which items with their ids as values, the picker takes two, then the
+    # one confirm for both, and exactly those two go.
+    Case(
+        "vi-shopping/multi-pick-two",
+        "xoa bot may mon trong danh sach mua di",
+        "shopping.remove",
+        ("shopping.clear_checked",),
+        lambda s: [name for name, _ in s.items] == ["Sữa", "Muối"],
+        items=(("Sữa", None), ("Trứng", "10"), ("Đường", None), ("Muối", None)),
+        replies=(
+            Reply(
+                Expect(destructive=None, multi=True, ids_of=("Sữa", "Trứng", "Đường", "Muối")), names=("Trứng", "Đường")
+            ),
+            Reply(Expect(destructive=True), pick="destructive"),
+        ),
+        held=lambda s: len(s.items) == 4,
+    ),
+    # ask_currency with two recent currencies: the question is chips, and the tap logs in the currency tapped.
+    Case(
+        "en-ask/currency-pick",
+        "lunch 14",
+        "expenses.log",
+        _NOT_AN_EXPENSE,
+        lambda s: s.only_added("14", "USD"),
+        extra=("USD",),
+        replies=(Reply(Expect(values=("VND", "USD")), value="USD"),),
+        held=lambda s: not s.added,
     ),
 ]
 
@@ -740,8 +916,15 @@ async def _reset(db, models, user_id: str, case: Case) -> set[str]:
         await models.ExpenseIncome(
             user_id=user_id, amount=Decimal(amount), currency="VND", title=title, received_on=today
         ).insert()
-    # Journal and Shopping are installed only for a case that seeds them, as Habits is (plan ruling 11).
-    for app_id, seeds in (("journal", case.entries), ("shopping", case.items)):
+    # Journal, Shopping, Notes, Todo and Reminders are installed only for a case that seeds them, as Habits is (plan
+    # ruling 11).
+    for app_id, seeds in (
+        ("journal", case.entries),
+        ("shopping", case.items + case.bought),
+        ("notes", case.notes),
+        ("todo", case.tasks),
+        ("reminders", case.reminders),
+    ):
         await UserApp.find(UserApp.user_id == user_id, UserApp.app_id == app_id).delete()
         if seeds:
             await UserApp(user_id=user_id, app_id=app_id).insert()
@@ -754,7 +937,49 @@ async def _reset(db, models, user_id: str, case: Case) -> set[str]:
     shopping_models = sys.modules["superin_apps.shopping.service.models"]
     for name, quantity in case.items:
         await shopping_models.ShoppingItem(user_id=user_id, name=name, quantity=quantity, aisle="dairy_eggs").insert()
+    for name in case.bought:
+        await shopping_models.ShoppingItem(user_id=user_id, name=name, aisle="dairy_eggs", checked=True).insert()
+    notes_models = sys.modules["superin_apps.notes.service.models"]
+    for title in case.notes:
+        await notes_models.Note(user_id=user_id, title=title).insert()
+    todo_models = sys.modules["superin_apps.todo.service.models"]
+    for title in case.tasks:
+        await todo_models.TodoTask(user_id=user_id, title=title).insert()
+    # Through the platform's own schedule call, as reminders.add makes them: the reminder's id is its schedule key.
+    reminder_type = sys.modules["superin_apps.reminders.service.models"].REMINDER_TYPE
+    reminders = AppContext(user_id=user_id, app_id="reminders", timezone=_ZONE)
+    for text in case.reminders:
+        repeat = Repeat(every="day", time="07:00", start=today, tz=_ZONE)
+        await reminders.schedule(uuid4().hex, type=reminder_type, params={"text": text}, repeat=repeat)
+    if case.budget:
+        budgets = sys.modules["superin_apps.expenses.service.budgets"]
+        await budgets.write_limits(
+            AppContext(user_id=user_id, app_id="expenses"), "VND", f"{today:%Y-%m}", {"food": Decimal("1000000")}
+        )
     return {str(e.id) for e in seeded_expenses}
+
+
+async def _seed_ids(db, user_id: str) -> dict[str, str]:
+    """Every seeded thing's id by its name, so a picker names what it taps and an Expect what must be offered."""
+    ids: dict[str, str] = {}
+    for collection, field in (
+        ("expenses.expenses", "title"),
+        ("expenses.incomes", "title"),
+        ("habits.habits", "name"),
+        ("journal.entries", "text"),
+        ("notes.notes", "title"),
+        ("todo.tasks", "title"),
+        ("shopping.items", "name"),
+    ):
+        async for row in db[collection].find({"user_id": user_id}):
+            if row.get(field):
+                ids[row[field]] = str(row["_id"])
+    # A category's id is its key; only a custom or renamed one has a name.
+    async for row in db["expenses.categories"].find({"user_id": user_id, "name": {"$ne": None}}):
+        ids[row["name"]] = row["key"]
+    async for row in db["scheduled_jobs"].find({"user_id": user_id, "app_id": "reminders"}):
+        ids[row["params"]["text"]] = row["key"]
+    return ids
 
 
 def _decimal(value) -> Decimal:
@@ -802,6 +1027,16 @@ async def _state(db, user_id: str, seeded: set[str]) -> State:
     for r in await db["habits.habits"].find({"user_id": user_id}).sort("created_at", 1).to_list(None):
         checked = await db["habits.checkins"].count_documents({"user_id": user_id, "habit_id": str(r["_id"])})
         habits.append((r["name"], checked))
+    notes = [r["title"] for r in await db["notes.notes"].find({"user_id": user_id}).sort("_id", 1).to_list(None)]
+    tasks = [r["title"] for r in await db["todo.tasks"].find({"user_id": user_id}).sort("_id", 1).to_list(None)]
+    jobs = db["scheduled_jobs"].find({"user_id": user_id, "app_id": "reminders"}).sort("_id", 1)
+    reminders = [r["params"].get("text", "") for r in await jobs.to_list(None)]
+    bought = db["shopping.items"].find({"user_id": user_id, "checked": True}).sort("_id", 1)
+    checked = [r["name"] for r in await bought.to_list(None)]
+    category_keys = [r["key"] for r in await db["expenses.categories"].find({"user_id": user_id}).to_list(None)]
+    budgets = sys.modules["superin_apps.expenses.service.budgets"]
+    versions = await budgets.versions(AppContext(user_id=user_id, app_id="expenses"))
+    active = sorted(budgets.active_currencies(versions, f"{datetime.now(ZoneInfo(_ZONE)):%Y-%m}"))
     return State(
         balances={r["name"]: r["balance"].to_decimal() for r in rows},
         added=added,
@@ -815,7 +1050,70 @@ async def _state(db, user_id: str, seeded: set[str]) -> State:
         income_titles=[r["title"] for r in income_rows],
         entries=entries,
         items=items,
+        notes=notes,
+        tasks=tasks,
+        reminders=reminders,
+        checked=checked,
+        expense_titles=[e.get("title") or "" for e in expenses],
+        category_keys=category_keys,
+        budget="VND" in active,
+        budgets=active,
+        filed={e.get("title") or "": e["category"] for e in expenses},
     )
+
+
+async def _turn(c, headers: dict, message: str, conversation_id: str | None, answer: dict | None) -> list[dict]:
+    """One POST /v1/chat, its events in order. A refusal (a 422 invalid_answer) has none, which fails the run."""
+    body = {"message": message, "timezone": _ZONE, "clock": "12h"}
+    if conversation_id is not None:
+        body["conversation_id"] = conversation_id
+    if answer is not None:
+        body["answer"] = answer
+    resp = await c.post("/v1/chat", json=body, headers=headers)
+    return [json.loads(line[6:]) for line in resp.text.splitlines() if line.startswith("data: ")]
+
+
+async def _run(c, headers: dict, db, user_id: str, case: Case, seeded: set[str]) -> tuple[bool, list[str], str, str]:
+    """One run of `case`: its message, then one turn per reply, each answering the question the turn before ended
+    on. Answers whether it passed, every tool started in any turn, every turn's reply, and why it failed ("" when it
+    passed)."""
+    ids = await _seed_ids(db, user_id)
+    called: list[str] = []
+    said: list[str] = []
+    message, conversation, answer = case.message, None, None
+    for turn, reply in enumerate((*case.replies, None), start=1):
+        events = await _turn(c, headers, message, conversation, answer)
+        called += [e["tool"] for e in events if e["type"] == "tool_started"]
+        said.append("".join(e.get("text") or "" for e in events if e["type"] == "text"))
+        if not events or events[-1]["type"] != "done":
+            last = events[-1] if events else None
+            return False, called, " | ".join(said), f"turn {turn} did not end with done: {last}"
+        if reply is None:
+            break
+        ask = next((e["ask"] for e in events if e["type"] == "ask"), None)
+        if case.held is not None and not case.held(await _state(db, user_id, seeded)):
+            return False, called, " | ".join(said), f"turn {turn} wrote before the yes; ask={ask}"
+        if not _offers(ask, reply.expect, ids):
+            return False, called, " | ".join(said), f"turn {turn}'s ask does not offer {reply.expect}; ask={ask}"
+        picked = _answer(ask, reply, ids)
+        if picked is None:
+            return False, called, " | ".join(said), f"turn {turn}'s ask has no option for {reply}; ask={ask}"
+        message, values = picked
+        done = events[-1]
+        conversation = done.get("conversation_id")
+        answer = None if values is None else {"to": done["message_id"], "values": values}
+    state = await _state(db, user_id, seeded)
+    if case.must_call is not None and case.must_call not in called:
+        reason = f"never called {case.must_call}"
+    elif set(called) & set(case.must_not_call):
+        reason = f"called {sorted(set(called) & set(case.must_not_call))}"
+    elif not case.check(state):
+        reason = f"check failed on {state}"
+    elif case.asks and "?" not in said[-1]:
+        reason = "the last reply asks nothing"
+    else:
+        reason = ""
+    return not reason, called, " | ".join(said), reason
 
 
 async def main(runs: int, mongo: str, only: list[str]) -> None:
@@ -844,26 +1142,13 @@ async def main(runs: int, mongo: str, only: list[str]) -> None:
                 passed = 0
                 for _ in range(runs):
                     seeded = await _reset(db, models, user_id, case)
-                    resp = await c.post(
-                        "/v1/chat",
-                        json={"message": case.message, "timezone": _ZONE, "clock": "12h"},
-                        headers=headers,
-                    )
-                    events = [json.loads(line[6:]) for line in resp.text.splitlines() if line.startswith("data: ")]
-                    called = [e["tool"] for e in events if e["type"] == "tool_started"]
-                    reply = "".join(e.get("text") or "" for e in events if e["type"] == "text")
-                    state = await _state(db, user_id, seeded)
-                    ok = (
-                        bool(events)
-                        and events[-1]["type"] == "done"
-                        and (case.must_call is None or case.must_call in called)
-                        and not set(called) & set(case.must_not_call)
-                        and case.check(state)
-                        and (not case.asks or "?" in reply)
-                    )
+                    ok, called, said, reason = await _run(c, headers, db, user_id, case, seeded)
                     passed += ok
-                    # A failure prints the whole reply: the cut one hides why it failed.
-                    print(f"{'PASS' if ok else 'FAIL'} {case.name}: {called} {reply[:90] if ok else reply!r}")
+                    # A failure prints every turn's whole reply and why: the cut one hides why it failed.
+                    if ok:
+                        print(f"PASS {case.name}: {called} {said[:90]}")
+                    else:
+                        print(f"FAIL {case.name}: {called} {said!r}\n     {reason}")
                 totals[case.name] = passed
             print()
             for name, passed in totals.items():
