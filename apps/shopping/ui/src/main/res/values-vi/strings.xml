@@ -12,6 +12,7 @@
     <!-- Mỗi tool trong service/tools.py một nhãn; AppEntryConformanceTest kiểm tra từng cặp. -->
     <string name="shopping_tool_add">Đã thêm vào danh sách mua sắm</string>
     <string name="shopping_tool_list">Đã xem danh sách mua sắm</string>
+    <string name="shopping_tool_update">Đã sửa món trong danh sách</string>
     <string name="shopping_tool_check">Đã đánh dấu món trong danh sách</string>
     <string name="shopping_tool_remove">Đã bỏ món khỏi danh sách</string>
     <string name="shopping_tool_clear_checked">Đã dọn các món đã mua</string>

@@ -5,8 +5,8 @@ from typing import Literal, get_args, get_origin, get_type_hints
 
 import pytest
 
-from server.agent.dispatch import dispatch
-from server.sdk import HINTS, AppContext, not_found
+from server.agent.dispatch import DEFAULT_MAX_RESULT_CHARS, dispatch
+from server.sdk import HINTS, NEWEST_CANDIDATES, AppContext, not_found
 
 ZONE = "Asia/Ho_Chi_Minh"
 
@@ -244,6 +244,9 @@ async def test_every_expenses_tool_is_registered(expenses_client):
         "expenses.goal_update",
         "expenses.goals",
         "expenses.income",
+        "expenses.incomes",
+        "expenses.income_update",
+        "expenses.income_delete",
     } <= names
 
 
@@ -1584,3 +1587,232 @@ async def test_the_income_tool_owns_its_nots_and_log_and_summary_point_to_it(exp
 async def test_dispatch_refuses_a_bad_income(expenses_client, expenses_user, args):
     result = await dispatch(tools().expenses_income.__tool__, ctx(expenses_user), args)
     assert result.ok is False and result.error_code == "tool_invalid_arguments"
+
+
+def expense_models():
+    return sys.modules["superin_apps.expenses.service.models"]
+
+
+async def test_incomes_lists_a_months_incomes_newest_first_with_their_ids(expenses_client, expenses_user, monkeypatch):
+    t = tools()
+    fixed_today(monkeypatch)
+    c = ctx(expenses_user)
+    old = await t.expenses_income(c, Decimal("20000000"), "Lương", "VND", date(2026, 9, 30))
+    first = await t.expenses_income(c, Decimal("5000000"), "Thưởng", "VND", date(2026, 10, 2))
+    second = await t.expenses_income(c, Decimal("300"), "Freelance", "USD", date(2026, 10, 9))
+    assert await t.expenses_incomes(c) == {
+        "month": "2026-10",
+        "incomes": [
+            {"id": second["id"], "amount": "300", "currency": "USD", "title": "Freelance", "received_on": "2026-10-09"},
+            {"id": first["id"], "amount": "5000000", "currency": "VND", "title": "Thưởng", "received_on": "2026-10-02"},
+        ],
+        "more": False,
+    }
+    assert [r["id"] for r in (await t.expenses_incomes(c, month="2026-09"))["incomes"]] == [old["id"]]
+    assert await t.expenses_incomes(ctx(expenses_user, timezone=None)) == {"error": "timezone_unknown"}
+
+
+async def test_a_full_incomes_page_and_an_income_miss_fit_the_dispatchers_cap(expenses_client, expenses_user):
+    # Audit A3 §3.2, measured as Notes' search page: every field at its cap, serialized by dispatch itself.
+    t, m = tools(), expense_models()
+    title_cap = m.IncomeTitle.__metadata__[0].max_length
+    biggest = Decimal("9999999999.99")  # Amount: 12 digits, 2 of them decimals
+    await m.ExpenseIncome.insert_many(
+        [
+            m.ExpenseIncome(
+                user_id=expenses_user,
+                amount=biggest,
+                currency="VND",
+                title=f"{n:03d}" + "x" * (title_cap - 3),
+                received_on=date(2026, 9, 1 + n % 28),
+            )
+            for n in range(t.INCOME_LIST_CAP + 1)
+        ]
+    )
+    c = ctx(expenses_user)
+    page = await dispatch(t.expenses_incomes.__tool__, c, {"month": "2026-09"})
+    assert len(page.payload["incomes"]) == t.INCOME_LIST_CAP and page.payload["more"] is True
+    assert page.ok and not page.truncated and len(page.serialized) <= DEFAULT_MAX_RESULT_CHARS
+    miss = await dispatch(t.expenses_income_update.__tool__, c, {"income_id": "0" * 24, "title": "x"})
+    assert miss.error_code == "not_found" and len(miss.payload["candidates"]) == NEWEST_CANDIDATES
+    assert miss.payload["total"] == t.INCOME_LIST_CAP + 1 and not miss.truncated
+
+
+async def test_income_update_changes_only_what_is_sent_and_cards_income_updated(
+    expenses_client, expenses_user, monkeypatch
+):
+    t = tools()
+    fixed_today(monkeypatch)
+    c = ctx(expenses_user)
+    await t.expenses_log(c, Decimal("3000000"), "Chợ", "food", "VND", date(2026, 10, 5))
+    logged = await t.expenses_income(c, Decimal("20000000"), "Lương", "VND", date(2026, 10, 5))
+    out = await t.expenses_income_update(c, logged["id"], amount=Decimal("22000000"))
+    card = out.pop("display")
+    assert out == {
+        "id": logged["id"],
+        "amount": "22000000",
+        "currency": "VND",
+        "title": "Lương",
+        "received_on": "2026-10-05",
+        "left": "19000000",
+    }
+    assert card == {
+        "app_id": "expenses",
+        "title": "Lương",
+        "params": {
+            "incomeId": logged["id"],
+            "title": "Lương",
+            "amount": "22000000",
+            "currency": "VND",
+            "day": "2026-10-05",
+            "left": "19000000",
+            "event": "income_updated",
+        },
+    }
+    # One income, corrected: never a second one.
+    month = (await expenses_client.get("/v1/apps/expenses/expenses", params={"month": "2026-10"})).json()
+    assert [(i["id"], i["amount"]) for i in month["incomes"]] == [(logged["id"], "22000000")]
+    # currency relabels and never converts; a new date moves the income to that month.
+    moved = await t.expenses_income_update(c, logged["id"], currency="USD", title="Salary", date=date(2026, 9, 30))
+    assert (moved["amount"], moved["currency"], moved["title"], moved["received_on"]) == (
+        "22000000",
+        "USD",
+        "Salary",
+        "2026-09-30",
+    )
+    assert (await t.expenses_incomes(c))["incomes"] == []
+
+
+async def test_income_update_answers_its_date_errors_first_and_writes_nothing(
+    expenses_client, expenses_user, monkeypatch
+):
+    t = tools()
+    fixed_today(monkeypatch)
+    c = ctx(expenses_user)
+    logged = await t.expenses_income(c, Decimal("20000000"), "Lương", "VND", date(2026, 10, 5))
+    # expenses.income's order (audit A3 §3.3): future_date first, even for an id that is no income.
+    assert await t.expenses_income_update(c, "0" * 24, date=date(2026, 10, 22)) == {"error": "future_date"}
+    # check_day inside edit_income, its AppError answered as a dict.
+    assert await t.expenses_income_update(c, logged["id"], date=date(1999, 12, 31)) == {"error": "date_too_old"}
+    assert (await t.expenses_incomes(c))["incomes"][0]["received_on"] == "2026-10-05"
+
+
+async def test_income_update_with_nothing_sent_writes_nothing_and_shows_no_card(
+    expenses_client, expenses_user, monkeypatch
+):
+    t = tools()
+    fixed_today(monkeypatch)
+    c = ctx(expenses_user)
+    logged = await t.expenses_income(c, Decimal("20000000"), "Lương", "VND", date(2026, 10, 5))
+    assert await t.expenses_income_update(c, logged["id"]) == {"error": "nothing_to_change"}
+    # Checked before the read: an id that is no income gets the same answer, not a miss.
+    assert await t.expenses_income_update(c, "0" * 24) == {"error": "nothing_to_change"}
+    assert (await t.expenses_incomes(c))["incomes"] == [
+        {k: logged[k] for k in ("id", "amount", "currency", "title", "received_on")}
+    ]
+
+
+async def test_an_income_miss_lists_the_newest_incomes_in_any_month(expenses_client, expenses_user, monkeypatch):
+    t = tools()
+    fixed_today(monkeypatch)
+    c = ctx(expenses_user)
+    assert await t.expenses_income_update(c, "0" * 24, title="x") == not_found("income", [])
+    # September and October: last month's salary is a candidate on the 1st (audit A3 §3.3).
+    titles = [f"sep {d}" for d in range(1, 12)] + [f"oct {d}" for d in range(1, 12)]
+    for n, title in enumerate(titles):
+        day = date(2026, 9, n + 1) if n < 11 else date(2026, 10, n - 10)
+        await t.expenses_income(c, Decimal("1000"), title, "VND", day)
+    for out in (
+        await t.expenses_income_update(c, "0" * 24, title="x"),
+        await t.expenses_income_update(c, "garbage", amount=Decimal("1")),
+        await t.expenses_income_delete(c, "0" * 24),
+    ):
+        assert (out["error"], out["entity"], out["total"], out["hint"]) == ("not_found", "income", 22, HINTS["income"])
+        assert [r["name"] for r in out["candidates"]] == titles[::-1][:NEWEST_CANDIDATES]
+    assert list(out["candidates"][0]) == ["id", "name", "amount", "currency", "received_on"]
+
+
+async def test_an_income_that_vanishes_before_the_write_answers_the_miss(expenses_client, expenses_user, monkeypatch):
+    t = tools()
+    fixed_today(monkeypatch)
+    c = ctx(expenses_user)
+    logged = await t.expenses_income(c, Decimal("20000000"), "Lương", "VND", date(2026, 10, 5))
+    real = t.edit_income
+
+    async def racing(ctx_, income_id, body):
+        await ctx_.repo(expense_models().ExpenseIncome).delete(income_id)
+        return await real(ctx_, income_id, body)
+
+    monkeypatch.setattr(t, "edit_income", racing)
+    # edit_income's expenses_not_found is the miss with candidates, never _error's bare not_found.
+    assert await t.expenses_income_update(c, logged["id"], amount=Decimal("1")) == not_found("income", [])
+
+
+async def test_income_delete_answers_the_income_as_it_was_and_it_is_gone(expenses_client, expenses_user, monkeypatch):
+    t = tools()
+    fixed_today(monkeypatch)
+    c = ctx(expenses_user)
+    logged = await t.expenses_income(c, Decimal("20000000"), "Lương", "VND", date(2026, 10, 5))
+    other = ctx("someone-else")
+    assert await t.expenses_income_update(other, logged["id"], title="x") == not_found("income", [])
+    assert await t.expenses_income_delete(other, logged["id"]) == not_found("income", [])
+    assert (await t.expenses_incomes(other, month="2026-10"))["incomes"] == []
+    assert await t.expenses_income_delete(c, logged["id"]) == {
+        "deleted": logged["id"],
+        "amount": "20000000",
+        "currency": "VND",
+        "title": "Lương",
+        "received_on": "2026-10-05",
+    }
+    assert (await t.expenses_incomes(c))["incomes"] == []
+    assert await t.expenses_income_delete(c, logged["id"]) == not_found("income", [])
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        {"income_id": "x", "amount": "0"},
+        {"income_id": "x", "title": "   "},
+        {"income_id": "x", "currency": "vnd"},
+        {"income_id": "x", "date": "yesterday"},
+        {"amount": "1"},
+    ],
+)
+async def test_dispatch_refuses_a_bad_income_update(expenses_client, expenses_user, args):
+    result = await dispatch(tools().expenses_income_update.__tool__, ctx(expenses_user), args)
+    assert result.ok is False and result.error_code == "tool_invalid_arguments"
+
+
+async def test_the_income_tools_fix_and_remove_and_the_expense_tools_point_to_them(expenses_client):
+    t = tools()
+    income = t.expenses_income.__tool__.description
+    assert "no tool does it" not in income
+    assert (
+        "To fix an income already logged use expenses.income_update, never a second expenses.income; to remove one,"
+        " expenses.income_delete; expenses.incomes lists them with ids."
+    ) in income
+    update = t.expenses_income_update.__tool__
+    assert update.description.startswith(
+        "Fix an income the user already logged, by its id (from expenses.incomes or expenses.income's result): never"
+        " log a second one to correct the first. Send only what changes"
+    )
+    assert update.params_schema["required"] == ["income_id"] and not update.read_only
+    assert set(update.params_schema["properties"]) == {"income_id", "amount", "currency", "title", "date"}
+    for phrase in ("never converts it", "future_date", "date_too_old", "not_found lists the user's newest incomes"):
+        assert phrase in update.description, phrase
+    delete = t.expenses_income_delete.__tool__
+    assert "only when the user asks to remove it" in delete.description and not delete.read_only
+    listing = t.expenses_incomes.__tool__
+    assert listing.read_only
+    for phrase in ("expenses.income_update", "expenses.income_delete", "To log a new income use expenses.income."):
+        assert phrase in listing.description, phrase
+    edit = "An income is not an expense: to change or delete one use expenses.income_update / expenses.income_delete."
+    assert edit in t.expenses_update.__tool__.description and edit in t.expenses_delete.__tool__.description
+    log = t.expenses_log.__tool__.description
+    assert (
+        "An expense moves no account's balance. When the user said how they paid ('tra bang Momo', 'quet the VCB'),"
+        " log the expense, then tell them that account's balance did not change. If they want it updated, they give"
+        " the new balance for expenses.balance_set; never work it out yourself."
+    ) in log
+    for fn in t.TOOLS:
+        assert fn.__tool__.description.isascii(), fn.__tool__.name

@@ -3,7 +3,7 @@ from decimal import Decimal
 from typing import Literal
 from zoneinfo import ZoneInfo
 
-from server.sdk import AppContext, AppError, exists, not_found, same_name, tool
+from server.sdk import NEWEST_CANDIDATES, AppContext, AppError, exists, not_found, same_name, tool
 
 from .accounts import ACCOUNT_TYPES, create_account, set_balance, to_account_out, user_accounts
 from .budgets import active_limits, versions, write_limits
@@ -29,7 +29,7 @@ from .goals import (
     to_goal_out,
     user_goals,
 )
-from .incomes import create_income, to_income_out
+from .incomes import create_income, delete_income, edit_income, month_incomes, to_income_out
 from .ledger import CurrencyNet, figures_of, month_budgets, month_of, month_range, net_worth, previous_month, totals
 from .loans import create_loan, order_loans, remaining, repay, to_loan_out, user_loans
 from .models import (
@@ -48,6 +48,7 @@ from .models import (
     ExpenseAccount,
     ExpenseCategory,
     ExpenseGoal,
+    ExpenseIncome,
     ExpenseLoan,
     ExpenseTitle,
     GoalIn,
@@ -97,6 +98,15 @@ _NOT_A_FUND = (
     " is an expense: log it with fund_id."
 )
 _NOT_AN_INCOME = " Money the user received (a salary, a bonus) is not an expense; use expenses.income."
+_NOT_AN_INCOME_EDIT = (
+    " An income is not an expense: to change or delete one use expenses.income_update / expenses.income_delete."
+)
+# Audit A4: the Phase 2 rule (balances are manual) said out loud, so a "paid with" is never dropped in silence.
+_PAID_WITH = (
+    " An expense moves no account's balance. When the user said how they paid ('tra bang Momo', 'quet the VCB'), log"
+    " the expense, then tell them that account's balance did not change. If they want it updated, they give the new"
+    " balance for expenses.balance_set; never work it out yourself."
+)
 _FUND = (
     ' fund_id is the fund the user paid it from, only when they said so ("mua do Tet 1tr5 tu quy Tet", "paid for it'
     ' from the trip fund"): match their words to a fund name yourself and pass the id from expenses.goals. Leave it'
@@ -254,7 +264,8 @@ async def _fund_miss(ctx: AppContext) -> dict:
     + _NOT_A_BALANCE
     + _NOT_A_LOAN
     + _NOT_A_FUND
-    + _NOT_AN_INCOME,
+    + _NOT_AN_INCOME
+    + _PAID_WITH,
 )
 async def expenses_log(
     ctx: AppContext,
@@ -349,7 +360,7 @@ async def expenses_summary(ctx: AppContext, month: Month | None = None) -> dict:
     "Correct a logged expense by its id (from expenses.list): any of amount (a decimal string greater than"
     " 0 with at most 2 decimals), currency (ISO 4217), title, category, spent_on (YYYY-MM-DD, not in the future)."
     " Leave out what stays the same. Returns the updated expense and a card. currency only relabels the stored"
-    " amount; it never converts it." + _CATEGORY + _KEEPS_FUND + _EXPENSE_MISS,
+    " amount; it never converts it." + _CATEGORY + _KEEPS_FUND + _EXPENSE_MISS + _NOT_AN_INCOME_EDIT,
 )
 async def expenses_update(
     ctx: AppContext,
@@ -389,7 +400,9 @@ async def expenses_update(
 
 @tool(
     "expenses.delete",
-    "Remove one logged expense by its id (from expenses.list). Returns the deleted id." + _EXPENSE_MISS,
+    "Remove one logged expense by its id (from expenses.list). Returns the deleted id."
+    + _EXPENSE_MISS
+    + _NOT_AN_INCOME_EDIT,
 )
 async def expenses_delete(ctx: AppContext, expense_id: str) -> dict:
     if await ctx.repo(Expense).delete(expense_id) is None:
@@ -1174,8 +1187,8 @@ _INCOME = (
     + ' A person paying the user back ("Nam tra to 500k") is not an income; use expenses.repay. A balance'
     ' ("VCB con 30tr") is not an income; use expenses.balance_set. Money taken out of a fund is not an income; use'
     " expenses.goal_add. The result's left is what is left of the month in that currency: its income less its"
-    " spending less what went into funds. Changing or deleting an income happens on the Expenses screen; no tool does"
-    " it."
+    " spending less what went into funds. To fix an income already logged use expenses.income_update, never a second"
+    " expenses.income; to remove one, expenses.income_delete; expenses.incomes lists them with ids."
 )
 
 
@@ -1185,9 +1198,9 @@ async def _income_left(ctx: AppContext, row) -> str:
     return next((f"{f.left:f}" for f in figures if f.currency == row.currency), f"{row.amount:f}")
 
 
-def _income_card(row, left: str) -> dict:
+def _income_card(row, left: str, event: str) -> dict:
     # Spec §5.2: exactly these 7 params, read only by Expenses' own ChatCard; `event` is inside params, as on every
-    # Expenses card. The title is the income's own: data, not prose.
+    # Expenses card: income_logged or income_updated (audit A3 §3.6). The title is the income's own: data, not prose.
     return {
         "app_id": "expenses",
         "title": row.title,
@@ -1198,7 +1211,7 @@ def _income_card(row, left: str) -> dict:
             "currency": row.currency,
             "day": row.received_on.isoformat(),
             "left": left,
-            "event": "income_logged",
+            "event": event,
         },
     }
 
@@ -1226,8 +1239,112 @@ async def expenses_income(
     left = await _income_left(ctx, row)
     out = to_income_out(row).model_dump(mode="json")
     out["left"] = left
-    out["display"] = _income_card(row, left)
+    out["display"] = _income_card(row, left, "income_logged")
     return out
+
+
+# Measured (test_a_full_incomes_page_and_an_income_miss_fit_the_dispatchers_cap): a row at every field's cap is about
+# 242 characters, so 30 with the envelope are about 7,370 of dispatch's 8,000. MONTH_CAP (500) would cut the JSON.
+INCOME_LIST_CAP = 30
+_INCOME_MISS = (
+    " not_found lists the user's newest incomes, in any month, as candidates (name is the title): pick the one the"
+    " user meant and call again with its id, or ask them."
+)
+
+
+async def _income_miss(ctx: AppContext) -> dict:
+    """An income id that is no income of the user's (audit A3 §3.3): the newest in any month, not the current month
+    alone, so last month's salary is offered on the 1st. 20 rows at every cap are about 5,100 characters."""
+    repo = ctx.repo(ExpenseIncome)
+    rows = await repo.find().sort("-received_on", "-_id").limit(NEWEST_CANDIDATES).to_list()
+    candidates = []
+    for income in rows:
+        row = to_income_out(income).model_dump(mode="json")
+        candidates.append({"id": row.pop("id"), "name": row.pop("title"), **row})
+    return not_found("income", candidates, total=await repo.count())
+
+
+@tool(
+    "expenses.incomes",
+    "List the user's incomes in one month, newest first, to find one to fix or remove: each row has its id (which"
+    " expenses.income_update and expenses.income_delete need), amount (a decimal string), currency, title and"
+    " received_on (YYYY-MM-DD). At most 30 rows; more is true when the month has more. To log a new income use"
+    " expenses.income." + _MONTH,
+    read_only=True,
+)
+async def expenses_incomes(ctx: AppContext, month: Month | None = None) -> dict:
+    month = _month(ctx, month)
+    if month is None:
+        return {"error": "timezone_unknown"}
+    start, end = month_range(month)
+    rows = await month_incomes(ctx, start, end, INCOME_LIST_CAP + 1)
+    return {
+        "month": month,
+        "incomes": [to_income_out(r).model_dump(mode="json") for r in rows[:INCOME_LIST_CAP]],
+        "more": len(rows) > INCOME_LIST_CAP,
+    }
+
+
+@tool(
+    "expenses.income_update",
+    "Fix an income the user already logged, by its id (from expenses.incomes or expenses.income's result): never "
+    "log a second one to correct the first. Send only what changes: amount (a decimal string greater than 0 with "
+    'at most 2 decimals, such as "22000000"), currency (ISO 4217; it relabels the amount and never converts it), '
+    "title, date (YYYY-MM-DD; never a future date, not before 2000-01-01). Returns the income, the month's left "
+    "in its currency, and a card. future_date and date_too_old change nothing. nothing_to_change means no field "
+    "was sent: send the field the user corrected." + _INCOME_MISS,
+)
+async def expenses_income_update(
+    ctx: AppContext,
+    income_id: str,
+    amount: Amount | None = None,
+    currency: Currency | None = None,
+    title: IncomeTitle | None = None,
+    date: Day | None = None,
+) -> dict:
+    # expenses.income's order (audit A3 §3.3): future_date, then check_day inside edit_income.
+    if date is not None and _is_future(ctx, date):
+        return {"error": "future_date"}
+    # Nothing sent rewrites nothing and shows no "Income updated" card: a change that did not happen is not reported.
+    if amount is None and currency is None and title is None and date is None:
+        return {"error": "nothing_to_change"}
+    row = await ctx.repo(ExpenseIncome).get(income_id)
+    if row is None:
+        return await _income_miss(ctx)
+    body = IncomeIn(
+        amount=row.amount if amount is None else amount,
+        currency=currency or row.currency,
+        title=title or row.title,
+        received_on=date or row.received_on,
+    )
+    try:
+        row = await edit_income(ctx, str(row.id), body)
+    except AppError as e:
+        if e.code == "expenses_not_found":  # deleted between the read and the write
+            return await _income_miss(ctx)
+        return _error(e)
+    left = await _income_left(ctx, row)
+    out = to_income_out(row).model_dump(mode="json")
+    out["left"] = left
+    out["display"] = _income_card(row, left, "income_updated")
+    return out
+
+
+@tool(
+    "expenses.income_delete",
+    "Delete an income for good, by its id (from expenses.incomes or expenses.income's result), only when the user"
+    " asks to remove it. Returns"
+    " deleted (its id) and the income as it was." + _INCOME_MISS,
+)
+async def expenses_income_delete(ctx: AppContext, income_id: str) -> dict:
+    try:
+        gone = await delete_income(ctx, income_id)
+    except AppError as e:
+        # ScopedRepo.delete can also raise invalid_token (a deleted account): only a missing income is a miss.
+        if e.code != "expenses_not_found":
+            return _error(e)
+        return await _income_miss(ctx)
+    return {"deleted": gone.id} | gone.model_dump(mode="json", exclude={"id"})
 
 
 TOOLS = [
@@ -1255,4 +1372,7 @@ TOOLS = [
     expenses_goal_update,
     expenses_goals,
     expenses_income,
+    expenses_incomes,
+    expenses_income_update,
+    expenses_income_delete,
 ]

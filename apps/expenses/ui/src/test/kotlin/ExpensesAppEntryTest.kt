@@ -353,6 +353,7 @@ class ExpensesAppEntryTest {
             "event" to "income_logged",
         )
         assertEquals(IncomeTarget(income = "i1", month = YearMonth.of(2026, 9)), incomeTargetOf(card))
+        assertEquals(IncomeTarget("i1", YearMonth.of(2026, 9)), incomeTargetOf(card + ("event" to "income_updated")))
         assertNull(incomeTargetOf(card - "event"))
         assertNull(incomeTargetOf(card - "day"))
         assertNull(incomeTargetOf(card + ("event" to "logged")))

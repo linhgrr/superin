@@ -4,7 +4,7 @@ import sys
 import pytest
 
 from server.agent.dispatch import dispatch
-from server.sdk import HINTS, AppContext, not_found
+from server.sdk import HINTS, AppContext, exists, not_found
 
 OTHER = "dev-shopping-other"
 ZERO = "0" * 24
@@ -279,6 +279,20 @@ async def test_the_add_description_steers_the_model(tools):
     assert "Split the user's message into one item per thing to buy" in description
     assert "pick the aisle a supermarket would shelve it in" in description
     assert "exactly as the user typed it" in description and "never make one up" in description
+    assert (
+        "An already_listed item keeps a quantity it already had; one listed without a quantity takes this add's."
+        " When its row has requested, the user asked for a different amount: tell them what is listed and ask whether"
+        " to change it (shopping.update). Never add the amounts together yourself. list_full means the list holds 300"
+        " items and nothing was added: ask the user to clear bought items."
+    ) in description
+    update = tools.shopping_update.__tool__.description
+    assert update.startswith(
+        "Change one item on the shopping list by its id (from shopping.list or shopping.add's result): its name or its"
+        " quantity."
+    )
+    for phrase in ("exactly as the user typed it", "clear_quantity=true removes it", "quantity_and_clear", "exists"):
+        assert phrase in update, phrase
+    assert "not_found lists the newest items still to buy as candidates" in update and update.isascii()
     assert description.isascii()
     for fn in (tools.shopping_check, tools.shopping_remove):
         text = fn.__tool__.description
@@ -297,6 +311,91 @@ async def test_the_add_schema_is_a_list_of_objects_under_defs(tools):
     assert "description" not in entry
 
 
-async def test_the_five_tools_are_registered(shopping_client):
+async def test_the_six_tools_are_registered(shopping_client):
     names = {t["name"] for t in (await shopping_client.get("/v1/debug/tools")).json()}
-    assert {"shopping.add", "shopping.list", "shopping.check", "shopping.remove", "shopping.clear_checked"} <= names
+    assert {
+        "shopping.add",
+        "shopping.list",
+        "shopping.update",
+        "shopping.check",
+        "shopping.remove",
+        "shopping.clear_checked",
+    } <= names
+
+
+async def test_a_re_add_fills_a_blank_quantity_and_keeps_it_already_listed(tools, shopping_user):
+    c = ctx(shopping_user)
+    milk = (await add(tools, c, thing("Milk", "dairy_eggs"))).payload["added"][0]["id"]
+    result = await add(tools, c, thing("milk", "dairy_eggs", quantity="2 hop"))
+    # Nothing is overwritten, so the add's amount is set; no requested (audit A2 §2.1).
+    assert result.payload["already_listed"] == [{"id": milk, "name": "Milk", "quantity": "2 hop"}]
+    assert await stored(shopping_user) == {"Milk": "2 hop"}
+
+
+async def test_a_re_add_with_another_quantity_writes_nothing_and_reports_requested(tools, shopping_user):
+    c = ctx(shopping_user)
+    milk = (await add(tools, c, thing("Sữa", "dairy_eggs", quantity="1 hop"))).payload["added"][0]["id"]
+    result = await add(tools, c, thing("sua", "dairy_eggs", quantity="2 hop"))
+    assert result.payload["already_listed"] == [{"id": milk, "name": "Sữa", "quantity": "1 hop", "requested": "2 hop"}]
+    assert await stored(shopping_user) == {"Sữa": "1 hop"}
+    assert result.card.params == {"event": "added", "count": "0", "i0": f"{milk}:Sữa"}
+    # The same amount again, or none at all, is the plain already_listed row.
+    for again in (thing("Sữa", "dairy_eggs", quantity="1 hop"), thing("Sữa", "dairy_eggs")):
+        out = await add(tools, c, again)
+        assert out.payload["already_listed"] == [{"id": milk, "name": "Sữa", "quantity": "1 hop"}]
+
+
+async def test_update_changes_only_what_it_is_sent_and_draws_no_card(tools, shopping_user):
+    c = ctx(shopping_user)
+    milk = (await add(tools, c, thing("Milk", "dairy_eggs", quantity="1 hop"))).payload["added"][0]["id"]
+    out = await tools.shopping_update(c, milk, quantity="2 hop")
+    assert out == {"id": milk, "name": "Milk", "quantity": "2 hop", "checked": False}
+    assert (await tools.shopping_update(c, milk, name="Fresh milk"))["quantity"] == "2 hop"
+    assert (await tools.shopping_update(c, milk, clear_quantity=True))["quantity"] is None
+    assert await tools.shopping_update(c, milk) == {
+        "id": milk,
+        "name": "Fresh milk",
+        "quantity": None,
+        "checked": False,
+    }
+    result = await dispatch(tools.shopping_update.__tool__, c, {"item_id": milk, "quantity": " 3 "})
+    assert result.ok and result.card is None and result.payload["quantity"] == "3"
+    assert await stored(shopping_user) == {"Fresh milk": "3"}
+
+
+async def test_update_refuses_quantity_and_clear_before_anything_else(tools, shopping_user):
+    c = ctx(shopping_user)
+    milk = (await add(tools, c, thing("Milk", "dairy_eggs", quantity="1"))).payload["added"][0]["id"]
+    for item_id in (milk, ZERO):
+        out = await tools.shopping_update(c, item_id, quantity="2", clear_quantity=True)
+        assert out == {"error": "quantity_and_clear"}
+    assert await stored(shopping_user) == {"Milk": "1"}
+
+
+async def test_a_rename_onto_another_item_still_to_buy_answers_exists(tools, shopping_user):
+    c = ctx(shopping_user)
+    added = (
+        await add(tools, c, thing("Milk", "dairy_eggs"), thing("Eggs", "dairy_eggs"), thing("Bread", "bakery"))
+    ).payload["added"]
+    milk, eggs, bread = (a["id"] for a in added)
+    assert await tools.shopping_update(c, eggs, name="milk") == exists(
+        "item", {"id": milk, "name": "Milk", "quantity": None}
+    )
+    # Its own name in another case, and a name only a bought item holds, are no twin.
+    assert (await tools.shopping_update(c, milk, name="MILK"))["name"] == "MILK"
+    await tools.shopping_check(c, item_ids=[bread])
+    assert (await tools.shopping_update(c, eggs, name="bread"))["name"] == "bread"
+    assert await stored(shopping_user) == {"MILK": None, "bread": None, "Bread": None}
+
+
+async def test_an_update_miss_lists_the_newest_items_still_to_buy(tools, shopping_user):
+    m = models()
+    await m.ShoppingItem.insert_many([m.ShoppingItem(user_id=shopping_user, name=f"thing {n}") for n in range(25)])
+    await m.ShoppingItem(user_id=shopping_user, name="bought", checked=True).insert()
+    c = ctx(shopping_user)
+    for wrong in (ZERO, "garbage"):
+        out = await tools.shopping_update(c, wrong, quantity="2")
+        assert (out["error"], out["entity"], out["total"], out["hint"]) == ("not_found", "item", 25, HINTS["item"])
+        assert [r["name"] for r in out["candidates"]] == [f"thing {n}" for n in range(24, 4, -1)]
+    mine = (await add(tools, c, thing("Milk", "dairy_eggs"))).payload["added"][0]["id"]
+    assert await tools.shopping_update(ctx(OTHER), mine, quantity="2") == not_found("item", [])

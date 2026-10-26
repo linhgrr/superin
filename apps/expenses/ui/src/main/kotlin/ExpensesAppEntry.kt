@@ -73,9 +73,9 @@ internal fun fundsTargetOf(params: Map<String, String>): FundsTarget? {
 /** What an income card opens (spec §5.2): Spending on [month], with [income]'s sheet once it is loaded. */
 internal data class IncomeTarget(val income: String, val month: YearMonth)
 
-/** An income card's params (`incomeId` and `day`, parallel to an expense card's `expenseId` and `spentOn`), else null. */
+/** An income card's params (either event: `incomeId` and `day`, parallel to an expense card's `expenseId` and `spentOn`), else null. */
 internal fun incomeTargetOf(params: Map<String, String>): IncomeTarget? {
-    if (params["event"] != INCOME_EVENT) return null
+    if (params["event"] !in INCOME_EVENTS) return null
     val income = params["incomeId"]?.ifEmpty { null } ?: return null
     val day = params["day"]?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return null
     return IncomeTarget(income, YearMonth.from(day))
@@ -172,6 +172,9 @@ class ExpensesAppEntry : AppEntry {
         "expenses.goal_update" -> R.string.expenses_tool_goal_update
         "expenses.goals" -> R.string.expenses_tool_goals
         "expenses.income" -> R.string.expenses_tool_income
+        "expenses.incomes" -> R.string.expenses_tool_incomes
+        "expenses.income_update" -> R.string.expenses_tool_income_update
+        "expenses.income_delete" -> R.string.expenses_tool_income_delete
         else -> null
     }
 

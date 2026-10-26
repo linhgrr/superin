@@ -12,6 +12,7 @@
     <!-- One label per tool in service/tools.py; AppEntryConformanceTest checks the pair. -->
     <string name="shopping_tool_add">Added to your shopping list</string>
     <string name="shopping_tool_list">Checked your shopping list</string>
+    <string name="shopping_tool_update">Updated an item on your list</string>
     <string name="shopping_tool_check">Ticked items off your list</string>
     <string name="shopping_tool_remove">Removed items from your list</string>
     <string name="shopping_tool_clear_checked">Cleared what you bought</string>

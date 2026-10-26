@@ -10,6 +10,7 @@
     <string name="journal_data_entries">Nội dung, tâm trạng và ngày của mỗi trang nhật ký bạn lưu</string>
     <string name="journal_tool_write">Đã lưu trang nhật ký</string>
     <string name="journal_tool_list">Đã đọc nhật ký</string>
+    <string name="journal_tool_get">Đã đọc trang nhật ký</string>
     <string name="journal_tool_update">Đã sửa trang nhật ký</string>
     <string name="journal_tool_delete">Đã xóa trang nhật ký</string>
 
