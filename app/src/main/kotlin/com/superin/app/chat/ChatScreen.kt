@@ -85,6 +85,8 @@ fun ChatRoute(
     onUpgrade: () -> Unit,
     onInstall: (appId: String) -> Unit,
     onBrowseStore: () -> Unit,
+    onUninstall: (appId: String) -> Unit = {},
+    onOpenApp: (appId: String) -> Unit = {},
 ) {
     // On the way out, not on the way in: this ViewModel is Activity-scoped, so an entry-side
     // clear would still compose the stale row once before the effect ran -- and one frame is
@@ -125,6 +127,8 @@ fun ChatRoute(
         onUpgrade = onUpgrade,
         onInstall = onInstall,
         onBrowseStore = onBrowseStore,
+        onUninstall = onUninstall,
+        onOpenApp = onOpenApp,
         onSend = vm::send,
         onOpenHistory = vm::openHistory,
         onCloseHistory = vm::closeHistory,
@@ -195,6 +199,10 @@ fun ChatScreen(
     /** Words the recognizer heard, appended to the draft once; [onDictationConsumed] spends them. */
     dictated: String? = null,
     onDictationConsumed: () -> Unit = {},
+    /** Undo on an app the agent added: the Store's uninstall. */
+    onUninstall: (appId: String) -> Unit = {},
+    /** Open on an app the agent added. */
+    onOpenApp: (appId: String) -> Unit = {},
 ) {
     var draft by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
     var appsSheetOpen by rememberSaveable { mutableStateOf(false) }
@@ -466,6 +474,10 @@ fun ChatScreen(
                                         retry = retry,
                                         onReport = { reporting = it },
                                         premiumActive = entitlement?.premiumActive,
+                                        turnRunning = state.streaming,
+                                        onUpgrade = onUpgrade,
+                                        onUninstall = onUninstall,
+                                        onOpenApp = onOpenApp,
                                     )
                                 }
                             }

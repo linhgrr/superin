@@ -40,18 +40,32 @@ class ChatSuggestionCardTest {
         var installs = 0
         var notNows = 0
         var tryAgains = 0
+        var upgrades = 0
+        var undos = 0
+        var opens = 0
     }
 
-    private fun show(app: StoreAppOut, installing: Boolean = false, canTryAgain: Boolean = true): Calls {
+    private fun show(
+        app: StoreAppOut,
+        installing: Boolean = false,
+        canTryAgain: Boolean = true,
+        state: SuggestionState = if (app.installed) SuggestionState.Ready else SuggestionState.Offer,
+        undoEnabled: Boolean = true,
+    ): Calls {
         val calls = Calls()
         compose.setContent {
             SuperinTheme {
                 AppSuggestionCard(
                     app = app,
                     entry = PreviewEntry,
+                    state = state,
                     installing = installing,
+                    undoEnabled = undoEnabled,
                     onInstall = { calls.installs++ },
                     onNotNow = { calls.notNows++ },
+                    onUpgrade = { calls.upgrades++ },
+                    onUndo = { calls.undos++ },
+                    onOpen = { calls.opens++ },
                     onTryAgain = if (canTryAgain) ({ calls.tryAgains++ }) else null,
                 )
             }
@@ -105,6 +119,56 @@ class ChatSuggestionCardTest {
     fun `installed with no earlier message to re-send has no try again`() {
         show(app(installed = true), canTryAgain = false)
         compose.onNodeWithText(str(R.string.chat_suggest_try_again)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `an upgrade card names Premium, offers not now and see premium, and never installs`() {
+        val calls = show(app(installed = false, premium = true), state = SuggestionState.Upgrade)
+        compose.onNodeWithText(
+            str(R.string.chat_suggest_upgrade_title, str(PreviewEntry.titleRes)),
+            useUnmergedTree = true,
+        ).assertExists()
+        compose.onNodeWithText(str(R.string.action_install)).assertDoesNotExist()
+        compose.onNodeWithText(str(R.string.chat_suggest_not_now)).performClick()
+        compose.onNodeWithText(str(R.string.chat_suggest_see_premium)).performClick()
+        assertEquals(1, calls.notNows)
+        assertEquals(1, calls.upgrades)
+        assertEquals(0, calls.installs)
+    }
+
+    @Test
+    fun `an added card says so and opens the app`() {
+        val calls = show(app(installed = true), state = SuggestionState.Added)
+        compose.onNodeWithText(
+            str(R.string.chat_install_added, str(PreviewEntry.titleRes)),
+            useUnmergedTree = true,
+        ).assertExists()
+        compose.onNodeWithText(str(R.string.chat_suggest_not_now)).assertDoesNotExist()
+        compose.onNodeWithText(str(R.string.chat_suggest_try_again)).assertDoesNotExist()
+        compose.onNodeWithText(str(R.string.action_open)).performClick()
+        assertEquals(1, calls.opens)
+    }
+
+    @Test
+    fun `undo waits for the turn to end, then uninstalls`() {
+        val calls = show(app(installed = true), state = SuggestionState.Added, undoEnabled = false)
+        compose.onNodeWithText(str(R.string.chat_install_undo)).assertIsNotEnabled()
+        compose.onNodeWithText(str(R.string.chat_install_undo)).performClick()
+        assertEquals(0, calls.undos)
+    }
+
+    @Test
+    fun `an enabled undo calls onUndo`() {
+        val calls = show(app(installed = true), state = SuggestionState.Added)
+        compose.onNodeWithText(str(R.string.chat_install_undo)).performClick()
+        assertEquals(1, calls.undos)
+    }
+
+    @Test
+    fun `an offer has no see premium and no open`() {
+        show(app(installed = false))
+        compose.onNodeWithText(str(R.string.chat_suggest_see_premium)).assertDoesNotExist()
+        compose.onNodeWithText(str(R.string.action_open)).assertDoesNotExist()
     }
 
     private fun row(id: String, installed: Boolean = false, premium: Boolean = false, entitled: Boolean? = installed) =
