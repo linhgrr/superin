@@ -117,13 +117,9 @@ async def _history(ctx: AppContext, conversation_id: str, *, max_chars: int, lim
     lines: list[str] = []
     budget = max_chars
     for message in recent:  # newest first, as sorted above
-        # An offer or an install is part of what was said: without it, "ok, add it" has nothing to point at.
-        marks = [f"[offered app: {a}]" for a in message.suggested_apps]
-        marks += [f"[added app: {a}]" for a in message.installed_apps]
-        said = " ".join([message.content, *marks]) if message.content else " ".join(marks)
-        if not said:
+        if not message.content:
             continue
-        line = f"{message.role}: {said}"
+        line = f"{message.role}: {message.content}"
         budget -= len(line)
         if budget < 0:
             break

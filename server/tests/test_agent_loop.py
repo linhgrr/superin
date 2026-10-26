@@ -844,7 +844,7 @@ async def test_an_app_offered_earlier_in_the_conversation_draws_no_second_card(a
     assert offers.offered_before == {"notes"}
 
 
-async def test_history_keeps_an_offer_only_turn_and_marks_installs(agent_db):
+async def test_history_lines_carry_no_markers_and_a_textless_turn_is_skipped(agent_db):
     conversation = await Conversation(user_id=CTX.user_id).insert()
     cid = str(conversation.id)
     await Message(user_id=CTX.user_id, conversation_id=cid, role="user", content="ghi chi tieu 50k").insert()
@@ -863,8 +863,28 @@ async def test_history_keeps_an_offer_only_turn_and_marks_installs(agent_db):
             model=capture_system_prompt(seen),
         )
     )
-    assert "assistant: [offered app: expenses]" in seen["prompt"]
-    assert "assistant: Done. [added app: habits]" in seen["prompt"]
+    assert "assistant: Done." in seen["prompt"]
+    assert "[offered app" not in seen["prompt"] and "[added app" not in seen["prompt"]
+    assert seen["prompt"].count("assistant:") == 1
+
+
+async def test_an_earlier_offer_is_named_in_the_prompt_block(agent_db):
+    conversation = await Conversation(user_id=CTX.user_id).insert()
+    cid = str(conversation.id)
+    await Message(user_id=CTX.user_id, conversation_id=cid, role="assistant", suggested_apps=["notes"]).insert()
+    seen: dict = {}
+    await _collect(
+        run_turn(
+            CTX,
+            ChatRequest(message="ok", conversation_id=cid),
+            [],
+            Settings(),
+            NoopMemory(),
+            offers=_offers(),
+            model=capture_system_prompt(seen),
+        )
+    )
+    assert "Already offered in this conversation: notes." in seen["prompt"]
 
 
 async def test_a_replay_repeats_the_install_event(agent_db):

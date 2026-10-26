@@ -172,6 +172,12 @@ def offers_prompt(offers: AppOffers) -> str | None:
         f"add it, or agrees to an app you offered, call {INSTALL_TOOL}.",
         "\n".join(lines),
     ]
+    again = [a for a in offers.offers if a in offers.offered_before]
+    if again:
+        parts.append(
+            f"Already offered in this conversation: {', '.join(again)}. Do not offer these again unless the user asks "
+            f"about them; if the user agrees to one of them, call {INSTALL_TOOL} with its id."
+        )
     if not offers.premium_active and any(o.premium for o in offers.offers.values()):
         parts.append(_HONESTY)
     return "\n".join(parts)

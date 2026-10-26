@@ -130,6 +130,14 @@ def test_the_prompt_block_for_a_free_user():
     assert text.isascii()
 
 
+def test_the_prompt_block_names_apps_already_offered_here():
+    text = offers_prompt(_offers(offered_before={"expenses", "gone"}))
+    assert "Already offered in this conversation: expenses. Do not offer these again" in text
+    assert "call apps.install with its id" in text
+    assert text.isascii()
+    assert "Already offered" not in offers_prompt(_offers())
+
+
 def test_the_prompt_block_for_a_premium_user_drops_the_pitch():
     offers = _offers(premium_active=True)
     offers.offers.pop("notes")  # a Premium user has no lapsed app
