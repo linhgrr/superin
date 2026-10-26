@@ -7,6 +7,8 @@ import com.superin.app.R
 import com.superin.app.serverTimeMillis
 import com.superin.platform.sdk.ApiException
 import com.superin.platform.sdk.UserMessage
+import com.superin.platform.sdk.generated.ChatAnswer
+import com.superin.platform.sdk.generated.ChatAsk
 import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.generated.ChatEvent
 import com.superin.platform.sdk.generated.ConversationOut
@@ -42,6 +44,9 @@ import java.util.UUID
  * `ok == null`, so the trace draws it running, never red: a later call of the same tool adopts the row
  * ([startStep]), and a row nothing adopted turns red when the turn ends ([failUnresolvedSteps]).
  *
+ * [waiting] marks a step of a turn that ended on a question (chat-ask spec §2): the user's answer is what it waits
+ * for, so it is neither running nor failed, and nothing resolves or adopts it.
+ *
  * [tool] is the raw tool name (`todo.add`, `todo__add` on the wire); the screen labels it through [stepLabel],
  * so the user reads their own language, not the identifier.
  */
@@ -50,6 +55,7 @@ data class ToolStep(
     val tool: String,
     val ok: Boolean? = null,
     val missed: Boolean = false,
+    val waiting: Boolean = false,
 )
 
 /**
@@ -75,7 +81,7 @@ fun startStep(steps: List<ToolStep>, tool: String): List<ToolStep> {
  * A failure becomes [ToolStep.missed], not red: the model may correct it with its next call.
  */
 fun resolveStep(steps: List<ToolStep>, tool: String, ok: Boolean): List<ToolStep> {
-    val index = steps.indexOfFirst { it.tool == tool && it.ok == null && !it.missed }
+    val index = steps.indexOfFirst { it.tool == tool && it.ok == null && !it.missed && !it.waiting }
     if (index < 0) return steps
     val resolved = if (ok) ToolStep(tool, ok = true) else ToolStep(tool, missed = true)
     return steps.mapIndexed { i, step -> if (i == index) resolved else step }
@@ -88,14 +94,21 @@ fun resolveStep(steps: List<ToolStep>, tool: String, ok: Boolean): List<ToolStep
  * screen keeps a spinner turning for a call that will never report — a spinner
  * that lies is worse than an error that does not. A miss nothing corrected (an
  * `ask_currency` the user still has to answer, a not_found the model gave up on)
- * turns red here too.
+ * turns red here too. A turn that ended on a question ([asked]) leaves them waiting instead (chat-ask spec §2),
+ * and a waiting step stays waiting.
  */
-fun failUnresolvedSteps(steps: List<ToolStep>): List<ToolStep> =
-    steps.map { if (it.ok == null) ToolStep(it.tool, ok = false) else it }
+fun failUnresolvedSteps(steps: List<ToolStep>, asked: Boolean = false): List<ToolStep> = steps.map {
+    when {
+        it.ok != null || it.waiting -> it
+        asked -> ToolStep(it.tool, waiting = true)
+        else -> ToolStep(it.tool, ok = false)
+    }
+}
 
 /** A stored turn's calls replayed through the live rules, so a reopened conversation shows the rows it streamed. */
-fun stepsOf(calls: List<ToolCallOut>): List<ToolStep> = failUnresolvedSteps(
+fun stepsOf(calls: List<ToolCallOut>, asked: Boolean = false): List<ToolStep> = failUnresolvedSteps(
     calls.fold(emptyList()) { steps, call -> resolveStep(startStep(steps, call.tool), call.tool, call.ok) },
+    asked,
 )
 
 /**
@@ -136,6 +149,10 @@ data class ChatMessage(
      * is not when the message was sent.
      */
     val at: Long = System.currentTimeMillis(),
+    /** The question this reply ended on (chat-ask spec §1.3), or null. */
+    val ask: ChatAsk? = null,
+    /** The tap this user message answered an ask with (spec §1.4); null for a typed message. */
+    val answer: ChatAnswer? = null,
 )
 
 /** A stored message as the transcript shows it, cards and steps included (spec §8.2). */
@@ -149,9 +166,11 @@ internal fun MessageOut.toChatMessage(): ChatMessage = ChatMessage(
     // The server's own stamp, never the client clock -- see ChatMessage.at.
     at = serverTimeMillis(createdAt),
     cards = cards.orEmpty(),
-    steps = stepsOf(toolCalls.orEmpty()),
+    steps = stepsOf(toolCalls.orEmpty(), asked = ask != null),
     suggestedApps = suggestedApps.orEmpty(),
     installedApps = installedApps.orEmpty(),
+    ask = ask,
+    answer = answer,
 )
 
 /**
@@ -305,6 +324,10 @@ private class Turn(
      * store must hear each install once.
      */
     val announced: MutableSet<String> = mutableSetOf(),
+    /** The tap this message answers an ask with (chat-ask spec §1.4), sent again on every attempt; null when typed. */
+    val answer: ChatAnswer? = null,
+    /** The user bubble's [ChatMessage.displayKey]: a refused answer takes it away, so its ask opens again. */
+    val userKey: String? = null,
 ) {
     /**
      * The reply bubble's [ChatMessage.displayKey], not its index: `loadOlderMessages` prepends a
@@ -339,9 +362,23 @@ class ChatViewModel(
     private var failedTurn: Turn? = null
 
     fun send(text: String) {
+        start(text, answer = null)
+    }
+
+    /**
+     * Answers an ask (chat-ask spec §1.4): the labels, joined by ", ", are the message the user sees and sends;
+     * [values] go as the answer to [to], the asking reply's stored id.
+     */
+    fun answer(to: String, labels: List<String>, values: List<String>) {
+        if (labels.isEmpty() || values.isEmpty()) return
+        start(labels.joinToString(", "), ChatAnswer(to = to, propertyValues = values))
+    }
+
+    private fun start(text: String, answer: ChatAnswer?) {
         // One turn at a time: a second stream would interleave its deltas
         // into the same reply bubble.
         if (_state.value.streaming || text.isBlank()) return
+        val mine = ChatMessage(text.trim(), fromUser = true, at = now(), answer = answer)
 
         // The server is the only authority on quota. Clearing quotaExhausted here
         // is what keeps the client's copy a cache of the server's last answer rather than
@@ -351,7 +388,7 @@ class ChatViewModel(
         // turn, so the screen never shows last turn's failure under this turn's spinner.
         _state.update {
             it.copy(
-                messages = it.messages + ChatMessage(text.trim(), fromUser = true, at = now()),
+                messages = it.messages + mine,
                 streaming = true,
                 error = null,
                 retryable = false,
@@ -360,7 +397,15 @@ class ChatViewModel(
             )
         }
         failedTurn = null
-        runTurn(Turn(text.trim(), key = UUID.randomUUID().toString(), conversationId))
+        runTurn(
+            Turn(
+                text.trim(),
+                key = UUID.randomUUID().toString(),
+                conversationId,
+                answer = answer,
+                userKey = mine.displayKey,
+            ),
+        )
     }
 
     /**
@@ -380,7 +425,7 @@ class ChatViewModel(
                 retryable = false,
             )
         }
-        runTurn(Turn(turn.text, turn.key, turn.conversationId, turn.announced))
+        runTurn(Turn(turn.text, turn.key, turn.conversationId, turn.announced, turn.answer, turn.userKey))
     }
 
     private fun runTurn(turn: Turn) {
@@ -416,6 +461,7 @@ class ChatViewModel(
                 if (conversationGeneration != generation) {
                     // stale turn: its failure belongs to a conversation the user left
                 } else if (e is ApiException && e.error.code == "quota_exceeded") {
+                    withdrawAnswer(turn)
                     val resetsAt = e.error.paramString("resets_at")?.let {
                         try {
                             serverTimeMillis(it)
@@ -427,7 +473,7 @@ class ChatViewModel(
                 } else {
                     // Only a lost answer is worth the same key again: a refusal would refuse again.
                     val lost = e !is ApiException
-                    if (lost) failedTurn = turn
+                    if (lost) failedTurn = turn else withdrawAnswer(turn)
                     _state.update { it.copy(error = e.toUserMessage(), retryable = lost) }
                 }
             } finally {
@@ -439,7 +485,11 @@ class ChatViewModel(
                             current.messages
                         } else {
                             current.messages.map { m ->
-                                if (m.displayKey == unresolvedIn) m.copy(steps = failUnresolvedSteps(m.steps)) else m
+                                if (m.displayKey == unresolvedIn) {
+                                    m.copy(steps = failUnresolvedSteps(m.steps, asked = m.ask != null))
+                                } else {
+                                    m
+                                }
                             }
                         },
                     )
@@ -459,7 +509,7 @@ class ChatViewModel(
         // turn does a handful of rebuilds, not hundreds -- not worth an
         // id-keyed map (or holding the streaming reply outside the list)
         // unless a real conversation length makes it show up.
-        api.send(turn.text, turn.conversationId, turn.key).collect { event ->
+        api.send(turn.text, turn.conversationId, turn.key, turn.answer).collect { event ->
             if (conversationGeneration != generation) return@collect
             // Exhaustive on purpose, no `else`: ChatApi already skips (runCatching)
             // any event whose type this build's enum doesn't decode, so an unknown
@@ -510,10 +560,22 @@ class ChatViewModel(
                         m.copy(steps = resolveStep(m.steps, tool, event.ok ?: false))
                     }
                 }
-                // Drawn by Task 6 of the chat-ask plan; until then the question reads as the reply's text.
-                ChatEvent.Type.ask -> Unit
+                ChatEvent.Type.ask -> {
+                    val ask = event.ask ?: return@collect
+                    updateReply(replyBubble(turn)) { m -> m.copy(ask = ask) }
+                }
             }
         }
+    }
+
+    /**
+     * A refused answer (a stale or spent ask, the quota) stored nothing, so its bubble goes: left standing, it would
+     * draw the ask as answered and locked, and a delete would look confirmed. The ask opens again, and the error or
+     * quota row says why. A lost answer keeps its bubble for Retry; a typed message keeps it too.
+     */
+    private fun withdrawAnswer(turn: Turn) {
+        if (turn.answer == null) return
+        _state.update { it.copy(messages = it.messages.filterNot { m -> m.displayKey == turn.userKey }) }
     }
 
     /** Takes a lost attempt's half-drawn reply away; the next attempt draws all of it again. */

@@ -68,6 +68,7 @@ import com.superin.platform.sdk.AppRegistry
 import com.superin.platform.sdk.InMemoryTokenStore
 import com.superin.platform.sdk.PlatformContext
 import com.superin.platform.sdk.PlatformHttp
+import com.superin.platform.sdk.generated.ChatAnswer
 import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.generated.ChatEvent
 import com.superin.platform.sdk.generated.ConversationPage
@@ -134,7 +135,12 @@ private class ScriptedChatApi(
     val deleted = mutableListOf<String>()
     val loaded = mutableListOf<String>()
 
-    override fun send(message: String, conversationId: String?, clientMessageId: String?): Flow<ChatEvent> = flow {
+    override fun send(
+        message: String,
+        conversationId: String?,
+        clientMessageId: String?,
+        answer: ChatAnswer?,
+    ): Flow<ChatEvent> = flow {
         script.forEach { emit(it) }
         hang?.await()
     }

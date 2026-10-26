@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.text.TextRange
@@ -130,6 +131,7 @@ fun ChatRoute(
         onUninstall = onUninstall,
         onOpenApp = onOpenApp,
         onSend = vm::send,
+        onAnswer = vm::answer,
         onOpenHistory = vm::openHistory,
         onCloseHistory = vm::closeHistory,
         onSelectConversation = vm::loadConversation,
@@ -203,6 +205,8 @@ fun ChatScreen(
     onUninstall: (appId: String) -> Unit = {},
     /** Open on an app the agent added. */
     onOpenApp: (appId: String) -> Unit = {},
+    /** A tap on an ask's options: the asking reply's id, the labels the user sees, the values sent. */
+    onAnswer: (to: String, labels: List<String>, values: List<String>) -> Unit = { _, _, _ -> },
 ) {
     var draft by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
     var appsSheetOpen by rememberSaveable { mutableStateOf(false) }
@@ -210,6 +214,7 @@ fun ChatScreen(
     var reporting by rememberSaveable { mutableStateOf<String?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val composerFocus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(state.focusComposer) {
         if (state.focusComposer) {
             composerFocus.requestFocus()
@@ -281,6 +286,9 @@ fun ChatScreen(
             }
         }
     }
+
+    // From the transcript, not the visible rows: an ask is open only while nothing at all follows it.
+    val asks = remember(state.messages) { askStates(state.messages) }
 
     // No reply bubble yet: the user's own is the last visible message.
     val pendingTurn = state.streaming && visible.lastOrNull()?.fromUser == true
@@ -478,6 +486,13 @@ fun ChatScreen(
                                         onUpgrade = onUpgrade,
                                         onUninstall = onUninstall,
                                         onOpenApp = onOpenApp,
+                                        askState = asks[message.displayKey],
+                                        askEnabled = !state.streaming,
+                                        onAnswer = onAnswer,
+                                        onOther = {
+                                            composerFocus.requestFocus()
+                                            keyboard?.show()
+                                        },
                                     )
                                 }
                             }

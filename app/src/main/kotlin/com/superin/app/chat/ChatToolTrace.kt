@@ -65,7 +65,8 @@ internal fun ToolTrace(
     avatarThinking: Boolean,
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
-    val pinnedOpen = noReplyText || steps.any { it.ok == null }
+    // A waiting step is settled: only a running one keeps the steps pinned open.
+    val pinnedOpen = noReplyText || steps.any { it.ok == null && !it.waiting }
     val showSteps = pinnedOpen || expanded
     val animate = ValueAnimator.areAnimatorsEnabled()
     val appIds = bundled.keys + apps.map { it.id }
@@ -165,6 +166,17 @@ private fun AppsRow(
     }
 }
 
+/** How a step reads. A miss still streaming is Running: the model may correct it (tool contract v2 §1.3). */
+private enum class StepLook { Running, Done, Failed, Waiting }
+
+private val ToolStep.look: StepLook
+    get() = when {
+        waiting -> StepLook.Waiting
+        ok == null -> StepLook.Running
+        ok == true -> StepLook.Done
+        else -> StepLook.Failed
+    }
+
 @Composable
 private fun StepRow(
     step: ToolStep,
@@ -174,23 +186,27 @@ private fun StepRow(
 ) {
     val subject = appIdOfTool(step.tool, appIds) ?: step.tool
     val colors = MaterialTheme.colorScheme
-    // Keyed on the outcome: running, done and failed cross-fade as a unit (icon, tint and words), like the
-    // web trace. A miss adopted back to running keeps `ok == null`, so it is no change at all.
-    Crossfade(targetState = step.ok, animationSpec = Motion.fast(), label = "step-outcome") { ok ->
-        val tint = when (ok) {
-            null -> colors.primary
-            true -> colors.tertiary
-            false -> colors.error
+    // Keyed on the look: running, done, failed and waiting cross-fade as a unit (icon, tint and words), like the
+    // web trace. A miss adopted back to running stays Running, so it is no change at all.
+    Crossfade(targetState = step.look, animationSpec = Motion.fast(), label = "step-outcome") { look ->
+        val tint = when (look) {
+            StepLook.Running -> colors.primary
+            StepLook.Done -> colors.tertiary
+            StepLook.Failed -> colors.error
+            // Waiting is neutral: no error colour (chat-ask spec §2).
+            StepLook.Waiting -> colors.onSurfaceVariant
         }
-        val icon = when (ok) {
-            null -> SdkR.drawable.superin_ic_progress_activity
-            true -> SdkR.drawable.superin_ic_check_circle
-            false -> SdkR.drawable.superin_ic_error
+        val icon = when (look) {
+            StepLook.Running -> SdkR.drawable.superin_ic_progress_activity
+            StepLook.Done -> SdkR.drawable.superin_ic_check_circle
+            StepLook.Failed -> SdkR.drawable.superin_ic_error
+            StepLook.Waiting -> SdkR.drawable.superin_ic_hourglass_empty
         }
-        val text = when (ok) {
-            null -> usingText(step.tool, bundled, apps)
-            false -> stringResource(R.string.chat_step_failed, nameOf(subject, bundled, apps))
-            true -> doneStepText(step.tool, bundled, apps)
+        val text = when (look) {
+            StepLook.Running -> usingText(step.tool, bundled, apps)
+            StepLook.Done -> doneStepText(step.tool, bundled, apps)
+            StepLook.Failed -> stringResource(R.string.chat_step_failed, nameOf(subject, bundled, apps))
+            StepLook.Waiting -> stringResource(R.string.chat_step_waiting, nameOf(subject, bundled, apps))
         }
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -200,12 +216,12 @@ private fun StepRow(
                 painterResource(icon),
                 contentDescription = null,
                 tint = tint,
-                modifier = Modifier.size(18.dp).spinning(ok == null),
+                modifier = Modifier.size(18.dp).spinning(look == StepLook.Running),
             )
             Text(
                 text,
                 style = MaterialTheme.typography.bodySmall,
-                color = if (ok == false) colors.error else colors.onSurface,
+                color = if (look == StepLook.Failed) colors.error else colors.onSurface,
             )
         }
     }

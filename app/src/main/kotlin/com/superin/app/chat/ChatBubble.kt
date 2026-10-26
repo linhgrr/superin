@@ -1,8 +1,11 @@
 package com.superin.app.chat
 
+import android.animation.ValueAnimator
 import android.content.ClipData
 import android.text.format.DateFormat
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.*
@@ -68,6 +71,13 @@ internal fun ChatBubble(
     onUpgrade: () -> Unit = {},
     onUninstall: (appId: String) -> Unit = {},
     onOpenApp: (appId: String) -> Unit = {},
+    /** Where this reply's ask stands ([askStates]); null draws no chips. */
+    askState: AskState? = null,
+    /** False while a turn streams: an answer is a send. */
+    askEnabled: Boolean = false,
+    onAnswer: (to: String, labels: List<String>, values: List<String>) -> Unit = { _, _, _ -> },
+    /** "Other…": the composer takes focus and the keyboard opens; nothing is sent. */
+    onOther: () -> Unit = {},
 ) {
     if (message.fromUser) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
@@ -79,7 +89,7 @@ internal fun ChatBubble(
         AgentTurn(
             message, entitledAppIds, bundled, platform, apps, onOpen, thinking,
             dismissed, pendingInstalls, onInstall, onDismissSuggestion, retry, onReport, premiumActive,
-            turnRunning, onUpgrade, onUninstall, onOpenApp,
+            turnRunning, onUpgrade, onUninstall, onOpenApp, askState, askEnabled, onAnswer, onOther,
         )
     }
 }
@@ -144,6 +154,10 @@ private fun AgentTurn(
     onUpgrade: () -> Unit,
     onUninstall: (appId: String) -> Unit,
     onOpenApp: (appId: String) -> Unit,
+    askState: AskState?,
+    askEnabled: Boolean,
+    onAnswer: (to: String, labels: List<String>, values: List<String>) -> Unit,
+    onOther: () -> Unit,
 ) {
     val body = message.text.trim()
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
@@ -165,6 +179,28 @@ private fun AgentTurn(
             }
         }
         if (thinking) ThinkingDots()
+        // Only a stored reply's ask draws chips: an answer must name it, and a live one gets its id from `done`
+        // (plan ruling 16). Inside `if`: the Column's spacedBy would charge a gap for a hidden node on every turn.
+        val ask = message.ask
+        if (ask != null) {
+            val id = message.id
+            val animate = ValueAnimator.areAnimatorsEnabled()
+            AnimatedVisibility(
+                visible = id != null && askState != null,
+                enter = if (animate) Motion.rowEnter else EnterTransition.None,
+                exit = if (animate) Motion.rowExit else ExitTransition.None,
+            ) {
+                if (id != null && askState != null) {
+                    AskChips(
+                        ask = ask,
+                        state = askState,
+                        enabled = askEnabled,
+                        onAnswer = { labels, values -> onAnswer(id, labels, values) },
+                        onOther = onOther,
+                    )
+                }
+            }
+        }
         if (message.cards.size >= 2) {
             val n = message.cards.size
             // SectionHeader assumes a full-width parent; the transcript pads its sides by
