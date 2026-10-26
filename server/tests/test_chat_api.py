@@ -14,6 +14,7 @@ from server.agent.api import chat, drain_chat_turns
 from server.agent.models import AgentAction, ChatAsk, ChatAskOption, Conversation, Message, Report
 from server.agent.protocol import ChatRequest
 from server.agent.registry import wire_name
+from server.auth.quota import ai_quota_usage
 from server.main import create_app
 from server.models import PREMIUM_GRACE, Entitlement, UserApp
 from server.sdk import AppContext, utc_now
@@ -540,6 +541,49 @@ async def test_a_turn_that_failed_replays_its_failure_not_a_success(clean_db):
     assert sse_events(first.text)[-1] == {"type": "error", "error_code": "llm_unavailable"}
     assert sse_events(retry.text)[-1] == {"type": "error", "error_code": "llm_unavailable"}
     assert calls["n"] == 2
+
+
+async def test_an_ask_that_never_comes_right_gives_the_turns_quota_unit_back(clean_db):
+    # Owner decision (plan review): a model that cannot form a valid chat.ask is not the user's turn to pay for.
+    bad = ToolCallPart(
+        wire_name("chat.ask"),
+        {"question": "Ghi 14 bang tien nao?", "options": [{"label": "VND", "value": "v"}] * 2},
+    )
+    calls = {"n": 0}
+
+    def respond(messages, info):
+        calls["n"] += 1
+        return ModelResponse(parts=[bad])
+
+    app = _app()
+    async for c in _client(app):
+        headers = auth_headers("d1")
+        assert (
+            sse_events((await c.post("/v1/chat", json={"message": "hi"}, headers=headers)).text)[-1]["type"] == "done"
+        )
+        before = await ai_quota_usage("d1", False, make_settings())
+        app.state.model = FunctionModel(respond)
+        failed = await c.post("/v1/chat", json={"message": "lunch 14"}, headers=headers)
+        after = await ai_quota_usage("d1", False, make_settings())
+
+    assert sse_events(failed.text)[-1] == {"type": "error", "error_code": "llm_unavailable"}
+    # The first call and its two retries, then the turn gives up.
+    assert calls["n"] == 3
+    assert before[0] == after[0] == 1
+
+
+async def test_a_turn_that_fails_otherwise_still_spends_its_unit(clean_db):
+    def respond(messages, info):
+        raise RuntimeError("provider down")
+
+    app = _app()
+    app.state.model = FunctionModel(respond)
+    async for c in _client(app):
+        failed = await c.post("/v1/chat", json={"message": "hi"}, headers=auth_headers("d1"))
+        used, _, _ = await ai_quota_usage("d1", False, make_settings())
+
+    assert sse_events(failed.text)[-1] == {"type": "error", "error_code": "llm_unavailable"}
+    assert used == 1
 
 
 async def test_a_message_whose_turn_never_answered_is_lost_at_once_on_retry(clean_db):

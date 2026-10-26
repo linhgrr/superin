@@ -1,8 +1,18 @@
 import pytest
 from beanie import init_beanie
 from motor.motor_asyncio import AsyncIOMotorClient
+from pydantic_ai import ModelRetry
 
-from server.agent.platform_tools import AppOffers, Offer, install_tool, offers_prompt, suggest_tool
+from server.agent.models import ChatAskOption
+from server.agent.platform_tools import (
+    ASK_RULE,
+    AppOffers,
+    Offer,
+    ask_output,
+    install_tool,
+    offers_prompt,
+    suggest_tool,
+)
 from server.config import Settings
 from server.models import UserApp
 from server.sdk import AppContext
@@ -158,3 +168,34 @@ def test_both_descriptions_follow_the_contract():
         assert "not_found" in tool_def.description
     assert "already_installed" in suggest_tool(_offers()).description
     assert "already true" in install_tool(_offers()).description
+
+
+def test_the_ask_tool_follows_the_contract():
+    output = ask_output()
+    assert (output.name, output.max_retries) == ("chat__ask", 2)
+    for phrase in (
+        "ask_currency",
+        "not_found",
+        "confirm_needed",
+        "ends your turn",
+        "1-300",
+        "2-6",
+        "1-40",
+        "1-128",
+        "unique",
+        "destructive",
+        "multi",
+        "plain text",
+    ):
+        assert phrase in output.description, phrase
+    assert output.description.isascii() and ASK_RULE.isascii()
+
+
+def test_a_repeated_label_or_value_is_sent_back_to_the_model():
+    fn = ask_output().output
+    a, b = ChatAskOption(label="A", value="a"), ChatAskOption(label="B", value="b")
+    with pytest.raises(ModelRetry, match="same label"):
+        fn("Q?", [a, ChatAskOption(label="A", value="z")])
+    with pytest.raises(ModelRetry, match="same value"):
+        fn("Q?", [a, ChatAskOption(label="Z", value="a")])
+    assert [o.value for o in fn("Q?", [a, b], multi=True).options] == ["a", "b"]

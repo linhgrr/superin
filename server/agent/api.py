@@ -14,6 +14,7 @@ turn as complete. Clients must ignore event `type`s they do not know.
 
 import asyncio
 from dataclasses import replace
+from functools import partial
 
 from fastapi import APIRouter, Depends, Query, Request, Response
 from pymongo.errors import DuplicateKeyError
@@ -35,6 +36,7 @@ from server.agent.protocol import (
     to_message_out,
 )
 from server.agent.quota import chat_quota
+from server.auth.quota import refund_ai_quota
 from server.entitlements import app_access, entitled_apps
 from server.errors import AppError
 from server.logging_config import get_logger
@@ -198,6 +200,8 @@ async def chat(
         installed_apps=[loaded.manifest.name for loaded in apps],
         offers=offers,
         model=model,
+        # Every turn that reaches the model was charged by chat_quota: a replay returns before it.
+        refund=partial(refund_ai_quota, ctx.user_id),
     )
 
     # The turn runs in a task of its own, not in the response's. A client that stops listening --

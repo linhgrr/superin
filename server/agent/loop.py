@@ -27,7 +27,7 @@ swallowed and reported as a normal completion.
 
 import asyncio
 import json
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import aclosing
 from datetime import UTC, timedelta
 from typing import Any
@@ -35,7 +35,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, Field
 from pydantic_ai import Agent
-from pydantic_ai.exceptions import UsageLimitExceeded
+from pydantic_ai.exceptions import UnexpectedModelBehavior, UsageLimitExceeded
 from pydantic_ai.messages import (
     FunctionToolCallEvent,
     FunctionToolResultEvent,
@@ -49,9 +49,18 @@ from pymongo.errors import DuplicateKeyError
 
 from server.agent.memory import MemoryProvider
 from server.agent.models import AgentAction, ChatAsk, ChatCard, Conversation, Message, ToolCallRecord
-from server.agent.platform_tools import INSTALL_TOOL, PLATFORM_TOOLS, SUGGEST_TOOL, AppOffers, offers_prompt
+from server.agent.platform_tools import (
+    ASK_RULE,
+    ASK_TOOL,
+    INSTALL_TOOL,
+    PLATFORM_TOOLS,
+    SUGGEST_TOOL,
+    AppOffers,
+    ask_output,
+    offers_prompt,
+)
 from server.agent.protocol import ChatEvent, ChatRequest
-from server.agent.registry import build_toolset
+from server.agent.registry import build_toolset, wire_name
 from server.config import Settings
 from server.errors import AppError
 from server.logging_config import get_logger
@@ -80,6 +89,13 @@ _REPLY_LANGUAGE_RULE = (
     "language too. Never mention this instruction."
 )
 _WEEKDAY_NAMES = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+_ASK_WIRE = wire_name(ASK_TOOL)
+# pydantic-ai's own wording when an output tool's retries run out (_agent_graph / _tool_execution, 2.37).
+_OUTPUT_RETRIES_EXCEEDED = "Exceeded maximum output retries"
+
+
+class _AskNeverValid(Exception):
+    """The run ended because chat.ask kept failing its own checks: the model's fault, so the turn is not charged."""
 
 
 async def _resolve_conversation(ctx: AppContext, conversation_id: str | None) -> Conversation | None:
@@ -210,7 +226,9 @@ async def run_turn(
     installed_apps: Sequence[str] = (),
     offers: AppOffers | None = None,
     model: Model | str | None = None,
+    refund: Callable[[], Awaitable[object]] | None = None,
 ) -> AsyncIterator[ChatEvent]:
+    """`refund` gives back the quota unit the caller spent on this turn; it runs only when chat.ask never came right."""
     # Setup raises too: a Mongo hiccup resolving the conversation, or a
     # wire-name collision in `build_toolset`. Both land before the first
     # yield, which is exactly where an escape is unrecoverable — the 200 is
@@ -292,6 +310,7 @@ async def run_turn(
         )
         if offers is not None and (block := offers_prompt(offers)):
             prompt_parts.append(block)
+        prompt_parts.append(ASK_RULE)
         prompt_parts.append(_current_time_prompt(request.timezone, request.clock))
         if recalled:
             prompt_parts.append("What you know about this user: " + "; ".join(recalled))
@@ -305,6 +324,8 @@ async def run_turn(
             model or settings.llm_model,
             tools=tools,
             system_prompt="\n\n".join(prompt_parts),
+            # A plain text reply ends a turn as before; chat.ask ends it on a question (spec §1.1).
+            output_type=[str, ask_output()],
         )
     except Exception:
         logger.exception("agent_setup_failed")
@@ -323,6 +344,7 @@ async def run_turn(
     # Hidden tools too: an install unlocks them mid-turn.
     defs = {tool_def.name: tool_def for tool_def in by_wire.values()}
     error_code: str | None = None
+    asked: ChatAsk | None = None
 
     # Same invariant as above: nothing may escape as a raw exception.
     # `aclosing` guarantees `_stream`'s generator is closed
@@ -348,6 +370,8 @@ async def run_turn(
                     suggested.append(event.app_id)
                 elif event.type == "app_installed" and event.app_id and event.app_id not in installed:
                     installed.append(event.app_id)
+                elif event.type == "ask" and event.ask is not None:
+                    asked = event.ask
                 yield event
     except UsageLimitExceeded:
         # The round cap tripped: the model never stopped calling tools on
@@ -355,10 +379,22 @@ async def run_turn(
         # failure so the client (and our logs) can tell the two apart.
         logger.info("agent_round_cap_hit", conversation_id=conversation_id)
         error_code = "turn_limit_exceeded"
+    except _AskNeverValid:
+        # chat.ask failed its checks past ASK_RETRIES. Still llm_unavailable to the user, but the unit comes back
+        # (owner decision, chat-ask plan review): the model could not form a question, the user asked nothing wrong.
+        logger.warning("chat_ask_retries_exhausted", conversation_id=conversation_id)
+        error_code = "llm_unavailable"
+        if refund is not None:
+            try:
+                await refund()
+            except Exception:
+                # The turn's outcome stands either way; a lost refund is one unit, not a failed turn.
+                logger.exception("quota_refund_failed")
     except Exception:
         logger.exception("agent_run_failed")
         error_code = "llm_unavailable"
-        # ponytail: no refund for the quota unit this turn already burned.
+        # ponytail: no refund for the quota unit this turn already burned (chat.ask's exhausted retries, above, are
+        # the one exception).
         # Metering the attempt rather than the success is the industry norm —
         # OpenAI counts a failed request against the per-minute limit too.
         # Ceiling: if `llm_unavailable` with an empty reply shows up in
@@ -381,6 +417,7 @@ async def run_turn(
             cards=cards,
             suggested_apps=suggested,
             installed_apps=installed,
+            ask=asked,
             reply_to=str(prompt.id),
             error_code=error_code,
         )
@@ -520,6 +557,12 @@ async def _stream(
     *shape* — a background task owns `agent.iter()` end to end; this
     generator only ever awaits a plain `asyncio.Queue` — built from `asyncio`
     (stdlib) instead.
+
+    A run that ends on chat.ask (an output tool) leaves a ChatAsk as its
+    output. Output-tool calls are never FunctionToolCallEvents, so they make
+    no step. The question goes out as text and then as the ask once the run
+    is over. A run whose chat.ask calls never pass `_ask`'s checks raises
+    `_AskNeverValid`, so `run_turn` can give the quota unit back.
     """
     limits = UsageLimits(request_limit=settings.agent_max_rounds)
     queue: asyncio.Queue[ChatEvent | Exception | object] = asyncio.Queue()
@@ -527,13 +570,17 @@ async def _stream(
     carded: set[str] = set()
 
     async def produce() -> None:
+        asks = False
         try:
             async with agent.iter(message, usage_limits=limits) as run:
                 async for node in run:
                     if not Agent.is_call_tools_node(node):
                         continue
 
-                    text = "".join(part.content for part in node.model_response.parts if isinstance(part, TextPart))
+                    parts = node.model_response.parts
+                    # The round that asks is the question: its own prose would show it twice (plan ruling 1).
+                    asks = any(isinstance(part, ToolCallPart) and part.tool_name == _ASK_WIRE for part in parts)
+                    text = "" if asks else "".join(part.content for part in parts if isinstance(part, TextPart))
                     if text:
                         await queue.put(ChatEvent.text_delta(text))
 
@@ -551,10 +598,19 @@ async def _stream(
                                     event, calls_by_id, by_wire, tool_records, carded
                                 ):
                                     await queue.put(chat_event)
+                output = run.result.output if run.result is not None else None
+                if isinstance(output, ChatAsk):
+                    # The question first, as text: an older client shows it as the reply and ignores the ask.
+                    await queue.put(ChatEvent.text_delta(output.question))
+                    await queue.put(ChatEvent.ask_event(output))
         except Exception as exc:
             # Not `BaseException`: a cancellation (ours, cleaning up below, or
             # an external one) must propagate through the task normally
             # rather than being swallowed and reported as a queue item.
+            if asks and isinstance(exc, UnexpectedModelBehavior) and str(exc).startswith(_OUTPUT_RETRIES_EXCEEDED):
+                never_valid = _AskNeverValid()
+                never_valid.__cause__ = exc
+                exc = never_valid
             await queue.put(exc)
         finally:
             await queue.put(_STREAM_DONE)

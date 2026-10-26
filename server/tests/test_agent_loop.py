@@ -1,5 +1,6 @@
 import asyncio
 import gc
+import json
 from dataclasses import fields
 from datetime import UTC, datetime
 
@@ -9,6 +10,8 @@ from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic_ai.messages import (
     ModelMessage,
     ModelResponse,
+    RetryPromptPart,
+    SystemPromptPart,
     TextPart,
     ToolCallPart,
     UserPromptPart,
@@ -18,7 +21,7 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from server.agent.loop import _history, run_turn
 from server.agent.memory import NoopMemory
 from server.agent.models import AGENT_DOCUMENTS, AgentAction, ChatAnswer, ChatAsk, ChatAskOption, Conversation, Message
-from server.agent.platform_tools import AppOffers, Offer, first_sentence, install_tool, suggest_tool
+from server.agent.platform_tools import ASK_RULE, ASK_TOOL, AppOffers, Offer, first_sentence, install_tool, suggest_tool
 from server.agent.protocol import ChatRequest
 from server.agent.registry import wire_name
 from server.config import Settings
@@ -573,7 +576,7 @@ async def test_the_prompt_handed_to_the_model_is_english_end_to_end(agent_db):
     # The labels this module contributes are present, so the ASCII assertion below is
     # actually covering them rather than passing because they were absent.
     assert "What you know about this user" in prompt
-    assert "Recent conversation" in prompt
+    assert "Recent conversation:" in prompt
 
     # The stored messages are echoed into the prompt verbatim, so strip them before
     # asserting: the user's Vietnamese is data, the instructions around it are not.
@@ -658,7 +661,7 @@ async def test_the_reply_language_is_set_last_from_the_current_message(agent_db)
     assert f'"{message[:80]}"' in last
     assert message[:81] not in seen["prompt"]
     assert seen["prompt"].index("What you know about this user") < seen["prompt"].index(last)
-    assert seen["prompt"].index("Recent conversation") < seen["prompt"].index(last)
+    assert seen["prompt"].index("Recent conversation:") < seen["prompt"].index(last)
 
 
 async def test_a_long_conversation_cannot_grow_the_prompt_without_bound(agent_db):
@@ -730,7 +733,8 @@ async def test_history_survives_one_message_larger_than_the_whole_budget(agent_d
     )
 
     assert events[-1].type == "done"
-    assert "Recent conversation" not in seen["prompt"]
+    # The block's header, with its colon: ASK_RULE names "Recent conversation" too.
+    assert "Recent conversation:" not in seen["prompt"]
 
 
 async def test_a_suggestion_becomes_an_event_and_is_kept_with_the_turn(agent_db):
@@ -1208,3 +1212,73 @@ async def test_a_replay_repeats_the_question_and_its_ask(agent_db):
     )
     assert [e.type for e in events] == ["text", "ask", "done"]
     assert events[0].text == _CURRENCY_ASK.question and events[1].ask == _CURRENCY_ASK
+
+
+def _ask_call(*labels: str, question: str = "Ghi 14 bang tien nao?") -> ToolCallPart:
+    options = [{"label": label, "value": label} for label in labels or ("VND", "USD")]
+    return ToolCallPart(wire_name(ASK_TOOL), {"question": question, "options": options})
+
+
+async def test_a_turn_that_ends_on_chat_ask_streams_the_question_then_the_ask(agent_db):
+    # The round's own prose is dropped: the question is the reply (plan ruling 1).
+    model = _replies(ModelResponse(parts=[TextPart("Let me ask which currency."), _ask_call()]))
+    events = await _collect(run_turn(CTX, ChatRequest(message="lunch 14"), [], Settings(), NoopMemory(), model=model))
+    assert [e.type for e in events] == ["text", "ask", "done"]
+    assert events[0].text == "Ghi 14 bang tien nao?"
+    assert [o.value for o in events[1].ask.options] == ["VND", "USD"]
+    stored = await Message.find_one(Message.role == "assistant")
+    assert (stored.content, stored.ask) == ("Ghi 14 bang tien nao?", events[1].ask)
+    # A platform tool: no step, no record, no activity row.
+    assert stored.tool_calls == [] and await AgentAction.find_all().count() == 0
+
+
+async def test_an_earlier_rounds_text_and_steps_still_stream_before_the_question(agent_db):
+    model = _replies(
+        ModelResponse(parts=[TextPart("Checking."), ToolCallPart(wire_name("todo.list"), {})]),
+        ModelResponse(parts=[_ask_call()]),
+    )
+    events = await _collect(
+        run_turn(CTX, ChatRequest(message="lunch 14"), [todo_list.__tool__], Settings(), NoopMemory(), model=model)
+    )
+    assert [e.type for e in events] == ["text", "tool_started", "tool_finished", "text", "ask", "done"]
+    stored = await Message.find_one(Message.role == "assistant")
+    assert stored.content == "Checking.\n\nGhi 14 bang tien nao?"
+
+
+async def test_a_bad_ask_goes_back_to_the_model_with_its_reason(agent_db):
+    seen: list[str] = []
+    calls = {"n": 0}
+
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        calls["n"] += 1
+        seen.extend(p.content for m in messages for p in m.parts if isinstance(p, RetryPromptPart))
+        return ModelResponse(parts=[_ask_call("VND", "VND") if calls["n"] == 1 else _ask_call()])
+
+    events = await _collect(
+        run_turn(CTX, ChatRequest(message="lunch 14"), [], Settings(), NoopMemory(), model=FunctionModel(respond))
+    )
+    assert [e.type for e in events] == ["text", "ask", "done"]
+    assert any("same label" in str(content) for content in seen)
+
+
+async def test_an_ask_that_never_comes_right_ends_the_turn_as_unavailable(agent_db):
+    model = _replies(ModelResponse(parts=[_ask_call("VND", "VND")]))
+    events = await _collect(run_turn(CTX, ChatRequest(message="lunch 14"), [], Settings(), NoopMemory(), model=model))
+    assert events[-1].type == "error" and events[-1].error_code == "llm_unavailable"
+    assert not [e for e in events if e.type == "ask"]
+
+
+async def test_the_model_is_offered_chat_ask_beside_plain_text_and_told_when_to_use_it(agent_db):
+    seen: dict = {}
+
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        seen["tools"] = [(t.name, t.parameters_json_schema) for t in info.output_tools]
+        seen["text"] = info.allow_text_output
+        seen["prompt"] = "\n".join(p.content for p in messages[0].parts if isinstance(p, SystemPromptPart))
+        return ModelResponse(parts=[TextPart("ok")])
+
+    await _collect(run_turn(CTX, ChatRequest(message="hi"), [], Settings(), NoopMemory(), model=FunctionModel(respond)))
+    [(name, schema)] = seen["tools"]
+    assert name == "chat__ask" and seen["text"] is True
+    assert set(schema["properties"]) == {"question", "options", "multi"} and json.dumps(schema).isascii()
+    assert ASK_RULE in seen["prompt"]
