@@ -1,6 +1,6 @@
 from zoneinfo import ZoneInfo
 
-from server.sdk import AppContext, UtcMillis, as_utc, not_found, tool
+from server.sdk import CONFIRM_RULE, AppContext, UtcMillis, as_utc, confirm_gate, not_found, tool
 
 from .models import TaskTitle, TodoTask, to_out
 from .schedule import drop_due_schedule, sync_due_schedule
@@ -37,16 +37,18 @@ def _card(task: TodoTask, event: str) -> dict:
     return {"app_id": "todo", "title": task.title, "params": params}
 
 
+def _candidate(ctx: AppContext, task: TodoTask) -> dict:
+    """A task as a miss lists it and a delete names it: todo.list's row, the title under name."""
+    row = _out(ctx, task)
+    return {"id": row.pop("id"), "name": row.pop("title"), **row}
+
+
 async def _miss(ctx: AppContext) -> dict:
     """A task id that is no task of the user's: the newest tasks, done or not (todo.update can reopen one), each as
     todo.list shows it with the title under name."""
     repo = ctx.repo(TodoTask)
     rows = await repo.find().sort("-created_at", "-_id").limit(MISS_ROWS).to_list()
-    candidates = []
-    for task in rows:
-        row = _out(ctx, task)
-        candidates.append({"id": row.pop("id"), "name": row.pop("title"), **row})
-    return not_found("task", candidates, total=await repo.count())
+    return not_found("task", [_candidate(ctx, t) for t in rows], total=await repo.count())
 
 
 @tool("todo.add", "Add a new task to the user's to-do list." + _DUE)
@@ -133,16 +135,22 @@ async def todo_update(
 
 @tool(
     "todo.delete",
-    "Delete a task by its id (from todo.list). To finish a task, use todo.update with done instead."
-    " Returns the deleted id." + _MISS,
+    "Delete a task by its id (from todo.list), only when the user asks. To finish a task, use todo.update with done"
+    " instead. Returns the deleted id. " + CONFIRM_RULE + _MISS,
 )
-async def todo_delete(ctx: AppContext, task_id: str) -> dict:
-    task = await ctx.repo(TodoTask).delete(task_id)
+async def todo_delete(ctx: AppContext, task_id: str, confirm: str | None = None) -> dict:
+    task = await ctx.repo(TodoTask).get(task_id)
     if task is None:
         return await _miss(ctx)
-    await drop_due_schedule(ctx, str(task.id))
+    target = _candidate(ctx, task)
+    asked = await confirm_gate(ctx, tool="todo.delete", key={"id": target["id"]}, target=target, confirm=confirm)
+    if asked is not None:
+        return asked
+    if await ctx.repo(TodoTask).delete(target["id"]) is None:
+        return await _miss(ctx)
+    await drop_due_schedule(ctx, target["id"])
     # The stored id, whatever spelling of it the model passed.
-    return {"deleted": str(task.id)}
+    return {"deleted": target["id"]}
 
 
 TOOLS = [todo_add, todo_list, todo_update, todo_delete]

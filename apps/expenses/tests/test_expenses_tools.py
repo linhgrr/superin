@@ -7,6 +7,7 @@ import pytest
 
 from server.agent.dispatch import DEFAULT_MAX_RESULT_CHARS, dispatch
 from server.sdk import HINTS, NEWEST_CANDIDATES, AppContext, not_found
+from server.tests.confirming import confirmed, in_chat, refusals
 
 ZONE = "Asia/Ho_Chi_Minh"
 
@@ -137,7 +138,7 @@ async def test_delete_removes(expenses_client, expenses_user):
     t = tools()
     c = ctx(expenses_user)
     logged = await t.expenses_log(c, Decimal("14"), "Lunch", "food", "USD", date(2026, 10, 5))
-    assert await t.expenses_delete(c, logged["id"]) == {"deleted": logged["id"]}
+    assert await confirmed(t.expenses_delete, c, logged["id"]) == {"deleted": logged["id"]}
     assert await t.expenses_list(c, month="2026-10") == []
 
 
@@ -337,7 +338,7 @@ async def test_category_tools_create_rename_and_delete_by_key(expenses_client, e
     # Its name is no key: only made["key"] finds it.
     assert (await t.expenses_category_update(ctx(expenses_user), "coffee", name="x"))["error"] == "not_found"
     await t.expenses_log(ctx(expenses_user), Decimal("3"), "Latte", made["key"], "USD", date(2026, 10, 5))
-    assert await t.expenses_category_delete(ctx(expenses_user), made["key"]) == {
+    assert await confirmed(t.expenses_category_delete, ctx(expenses_user), made["key"]) == {
         "deleted": made["key"],
         "moved_expenses": 1,
     }
@@ -436,7 +437,7 @@ async def test_budget_off_writes_a_tombstone_and_says_when_there_is_none(expense
     t, c = tools(), ctx(expenses_user)
     assert (await t.expenses_budget_off(c, "VND", "2026-10")) == {"error": "no_budget"}
     await budgets_module().write_limits(c, "VND", "2026-10", {"food": Decimal("10")})
-    assert await t.expenses_budget_off(c, "VND", "2026-10") == {"turned_off": "VND", "from_month": "2026-10"}
+    assert await confirmed(t.expenses_budget_off, c, "VND", "2026-10") == {"turned_off": "VND", "from_month": "2026-10"}
     assert budgets_module().active_limits(await budgets_module().versions(c), "VND", "2026-10") is None
 
 
@@ -1757,7 +1758,7 @@ async def test_income_delete_answers_the_income_as_it_was_and_it_is_gone(expense
     assert await t.expenses_income_update(other, logged["id"], title="x") == not_found("income", [])
     assert await t.expenses_income_delete(other, logged["id"]) == not_found("income", [])
     assert (await t.expenses_incomes(other, month="2026-10"))["incomes"] == []
-    assert await t.expenses_income_delete(c, logged["id"]) == {
+    assert await confirmed(t.expenses_income_delete, c, logged["id"]) == {
         "deleted": logged["id"],
         "amount": "20000000",
         "currency": "VND",
@@ -1816,3 +1817,29 @@ async def test_the_income_tools_fix_and_remove_and_the_expense_tools_point_to_th
     ) in log
     for fn in t.TOOLS:
         assert fn.__tool__.description.isascii(), fn.__tool__.name
+
+
+async def test_every_expenses_delete_asks_first_and_names_its_target(expenses_client, expenses_user, monkeypatch):
+    t, c = tools(), ctx(expenses_user)
+    fixed_today(monkeypatch)
+    logged = await t.expenses_log(c, Decimal("14"), "Lunch", "food", "USD", date(2026, 10, 5))
+    income = await t.expenses_income(c, Decimal("20000000"), "Lương", "VND", date(2026, 10, 5))
+    await budgets_module().write_limits(c, "VND", "2026-10", {"food": Decimal("10")})
+    monkeypatch.setattr(categories_module(), "CUSTOM_CATEGORIES", True)
+    made = await t.expenses_category_create(c, "Coffee", "☕")
+    for call, target in (
+        (lambda x: t.expenses_delete(x, logged["id"]), {"id": logged["id"], "name": "Lunch", "amount": "14"}),
+        (lambda x: t.expenses_income_delete(x, income["id"]), {"id": income["id"], "name": "Lương"}),
+        (lambda x: t.expenses_category_delete(x, made["key"]), {"id": made["key"], "name": "Coffee", "emoji": "☕"}),
+        (lambda x: t.expenses_budget_off(x, "VND", "2026-10"), {"currency": "VND", "from_month": "2026-10"}),
+    ):
+        asked = await call(in_chat(c, "t1"))
+        assert asked["error"] == "confirm_needed" and asked["target"].items() >= target.items(), asked
+    assert [r["error"] for r in await refusals(t.expenses_delete, c, logged["id"])] == ["confirm_needed"] * 2
+    # Other answers before any token: there is nothing to say yes to (plan ruling 15).
+    assert await t.expenses_category_delete(in_chat(c, "t1"), "other") == {"error": "category_locked"}
+    # Nothing was deleted or switched off.
+    assert len(await t.expenses_list(c, month="2026-10")) == 1
+    assert len((await t.expenses_incomes(c, month="2026-10"))["incomes"]) == 1
+    assert made["key"] in [r["key"] for r in await t.expenses_categories(c)]
+    assert budgets_module().active_limits(await budgets_module().versions(c), "VND", "2026-10") is not None

@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
-from server.sdk import AppContext, not_found, tool
+from server.sdk import CONFIRM_RULE, AppContext, confirm_gate, not_found, tool
 
 from .models import Habit, HabitName
 from .streaks import (
@@ -137,15 +137,21 @@ async def habits_undo_check_in(ctx: AppContext, habit_id: str, day: date | None 
 
 @tool(
     "habits.delete",
-    "Delete a habit and its whole check-in history, by its id (from habits.list). Only when the user"
-    " asks to stop tracking it: this cannot be undone. Returns the deleted id. The result not_found lists every"
-    " habit as candidates: pick the one the user meant, or ask them.",
+    "Delete a habit and its whole check-in history, by its id (from habits.list). Only when the user asks to stop"
+    " tracking it: this cannot be undone. Returns the deleted id. " + CONFIRM_RULE + " The result not_found lists"
+    " every habit as candidates: pick the one the user meant, or ask them.",
 )
-async def habits_delete(ctx: AppContext, habit_id: str) -> dict:
-    habit = await delete_habit(ctx, habit_id)
+async def habits_delete(ctx: AppContext, habit_id: str, confirm: str | None = None) -> dict:
+    habit = await ctx.repo(Habit).get(habit_id)
     if habit is None:
         return await _miss(ctx)
-    return {"deleted": str(habit.id)}
+    target = {"id": str(habit.id), "name": habit.name}
+    asked = await confirm_gate(ctx, tool="habits.delete", key={"id": target["id"]}, target=target, confirm=confirm)
+    if asked is not None:
+        return asked
+    if await delete_habit(ctx, target["id"]) is None:
+        return await _miss(ctx)
+    return {"deleted": target["id"]}
 
 
 TOOLS = [habits_list, habits_create, habits_check_in, habits_undo_check_in, habits_delete]

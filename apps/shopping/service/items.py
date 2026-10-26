@@ -1,5 +1,7 @@
 from typing import NamedTuple
 
+from beanie import PydanticObjectId
+
 from server.sdk import AppContext, same_name
 
 from .models import ShoppingItem, ShoppingItemIn
@@ -84,7 +86,11 @@ async def edit_item(ctx: AppContext, item_id: str, fields: dict) -> ShoppingItem
     return await repo.update(item_id, fields) if fields else await repo.get(item_id)
 
 
-async def clear_checked(ctx: AppContext) -> int:
-    """Deletes every bought item; how many. No restore markers: there is no Undo, the screen asks first."""
-    result = await ctx.repo(ShoppingItem).find({"checked": True}).delete()
+async def clear_checked(ctx: AppContext, only: list[str] | None = None) -> int:
+    """Deletes the bought items, or only those of them that `only` names (a chat's confirmed clear, chat-ask spec
+    §3.3); how many. No restore markers: there is no Undo, the screen and the chat both ask first."""
+    query: dict = {"checked": True}
+    if only is not None:
+        query["_id"] = {"$in": [PydanticObjectId(i) for i in only]}
+    result = await ctx.repo(ShoppingItem).find(query).delete()
     return result.deleted_count if result is not None else 0

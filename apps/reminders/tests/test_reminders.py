@@ -5,7 +5,8 @@ from zoneinfo import ZoneInfo
 from server import schedules
 from server.models import ScheduledJob
 from server.schedules import fire_due
-from server.sdk import HINTS, AppContext, not_found, utc_now
+from server.sdk import CONFIRM_HINT, HINTS, AppContext, not_found, utc_now
+from server.tests.confirming import confirmed, in_chat, refusals
 from server.tests.conftest import auth_headers
 
 BASE = "/v1/apps/reminders/reminders"
@@ -120,7 +121,7 @@ async def test_the_tool_lists_and_deletes(reminders_app):
 
     listed = await tools.reminders_list(_ctx())
     assert [item["id"] for item in listed] == [added["id"]]
-    assert await tools.reminders_delete(_ctx(), reminder_id=added["id"]) == {"deleted": added["id"]}
+    assert await confirmed(tools.reminders_delete, _ctx(), reminder_id=added["id"]) == {"deleted": added["id"]}
     assert await tools.reminders_delete(_ctx(), reminder_id=added["id"]) == not_found("reminder", [])
 
 
@@ -213,3 +214,14 @@ async def test_restore_takes_only_a_reminder_id(reminders_client):
     response = await reminders_client.post(f"{BASE}/not-a-reminder-id/restore", json=_daily_body())
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "validation_error"
+
+
+async def test_the_tool_asks_before_deleting_and_refuses_a_bad_token(reminders_app):
+    tools = _tools()
+    added = await tools.reminders_add(_ctx(), text="Đi tắm", time="07:00", every="day")
+    asked = await tools.reminders_delete(in_chat(_ctx(), "t1"), reminder_id=added["id"])
+    assert (asked["error"], asked["target"]["id"], asked["target"]["name"]) == ("confirm_needed", added["id"], "Đi tắm")
+    assert asked["hint"] == CONFIRM_HINT
+    refused = await refusals(tools.reminders_delete, _ctx(), reminder_id=added["id"])
+    assert [r["error"] for r in refused] == ["confirm_needed"] * 2
+    assert [r["id"] for r in await tools.reminders_list(_ctx())] == [added["id"]]

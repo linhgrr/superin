@@ -7,7 +7,18 @@ from zoneinfo import ZoneInfo
 
 from pydantic import ValidationError
 
-from server.sdk import AppContext, AppError, Repeat, Schedule, as_utc, not_found, tool, utc_now
+from server.sdk import (
+    CONFIRM_RULE,
+    AppContext,
+    AppError,
+    Repeat,
+    Schedule,
+    as_utc,
+    confirm_gate,
+    not_found,
+    tool,
+    utc_now,
+)
 
 from .models import REMINDER_TYPE, ReminderText, to_out
 
@@ -112,24 +123,37 @@ async def reminders_list(ctx: AppContext) -> list[dict]:
 MISS_ROWS = 10
 
 
+def _candidate(ctx: AppContext, schedule: Schedule) -> dict:
+    """A reminder as a miss lists it and a delete names it: reminders.list's row, the text under name."""
+    row = _result(ctx, schedule)
+    return {"id": row.pop("id"), "name": row.pop("text"), **row}
+
+
 async def _miss(ctx: AppContext) -> dict:
     """A reminder id that is no reminder of the user's: reminders.list's first rows, next to fire first, the text
     under name. A schedule carries no creation time a tool can read (plan ruling 5)."""
     schedules = await ctx.schedules()
-    rows = [_result(ctx, s) for s in schedules[:MISS_ROWS]]
-    candidates = [{"id": r.pop("id"), "name": r.pop("text"), **r} for r in rows]
-    return not_found("reminder", candidates, total=len(schedules))
+    return not_found("reminder", [_candidate(ctx, s) for s in schedules[:MISS_ROWS]], total=len(schedules))
 
 
 @tool(
     "reminders.delete",
-    "Delete one reminder by its id (from reminders.list). Returns the deleted id. The result not_found lists the"
-    " reminders as candidates: pick the one the user meant and call again with its id, or ask them.",
+    "Delete one reminder by its id (from reminders.list), only when the user asks. Returns the deleted id. "
+    + CONFIRM_RULE
+    + " The result not_found lists the reminders as candidates: pick the one the user meant and call again with its"
+    " id, or ask them.",
 )
-async def reminders_delete(ctx: AppContext, reminder_id: str) -> dict:
-    if not await ctx.unschedule(reminder_id):
+async def reminders_delete(ctx: AppContext, reminder_id: str, confirm: str | None = None) -> dict:
+    schedule = next((s for s in await ctx.schedules() if s.key == reminder_id), None)
+    if schedule is None:
         return await _miss(ctx)
-    return {"deleted": reminder_id}
+    target = _candidate(ctx, schedule)
+    asked = await confirm_gate(ctx, tool="reminders.delete", key={"id": schedule.key}, target=target, confirm=confirm)
+    if asked is not None:
+        return asked
+    if not await ctx.unschedule(schedule.key):
+        return await _miss(ctx)
+    return {"deleted": schedule.key}
 
 
 TOOLS = [reminders_add, reminders_list, reminders_delete]

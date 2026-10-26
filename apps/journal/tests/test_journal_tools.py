@@ -5,7 +5,8 @@ from typing import get_args
 import pytest
 
 from server.agent.dispatch import DEFAULT_MAX_RESULT_CHARS, dispatch
-from server.sdk import HINTS, AppContext, not_found
+from server.sdk import CONFIRM_HINT, HINTS, AppContext, not_found
+from server.tests.confirming import confirmed, in_chat, refusals
 
 ZONE = "Asia/Ho_Chi_Minh"
 RUN = "Finished the project and went for a run."
@@ -188,7 +189,7 @@ async def test_delete_removes_and_answers_the_stored_id(journal_client, journal_
     t = tools()
     c = ctx(journal_user)
     saved = await t.journal_write(c, RUN, "good", date(2026, 10, 5))
-    assert await t.journal_delete(c, saved["id"].upper()) == {"deleted": saved["id"]}
+    assert await confirmed(t.journal_delete, c, saved["id"].upper()) == {"deleted": saved["id"]}
     assert await t.journal_list(c, month="2026-10") == []
 
 
@@ -337,3 +338,13 @@ async def test_the_descriptions_send_the_model_to_get_before_rewriting_a_truncat
         assert phrase in update, phrase
     for fn in t.TOOLS:
         assert fn.__tool__.description.isascii()
+
+
+async def test_delete_asks_first_with_the_entry_and_refuses_a_bad_token(journal_client, journal_user):
+    t, c = tools(), ctx(journal_user)
+    saved = await t.journal_write(c, RUN, "good", date(2026, 10, 5))
+    asked = await t.journal_delete(in_chat(c, "t1"), saved["id"])
+    assert (asked["error"], asked["target"]["id"], asked["target"]["name"]) == ("confirm_needed", saved["id"], RUN)
+    assert asked["hint"] == CONFIRM_HINT
+    assert [r["error"] for r in await refusals(t.journal_delete, c, saved["id"])] == ["confirm_needed"] * 2
+    assert len(await t.journal_list(c, month="2026-10")) == 1

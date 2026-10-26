@@ -1,4 +1,4 @@
-from server.sdk import NEWEST_CANDIDATES, AppContext, exists, not_found, same_name, tool
+from server.sdk import CONFIRM_RULE, NEWEST_CANDIDATES, AppContext, confirm_gate, exists, not_found, same_name, tool
 
 from .items import OUTCOMES, Done, add_items, all_items, clear_checked, edit_item
 from .models import AISLES, AddItems, ItemIds, ItemName, Quantity, ShoppingItem
@@ -169,19 +169,59 @@ async def shopping_check(ctx: AppContext, item_ids: ItemIds, checked: bool = Tru
 
 @tool(
     "shopping.remove",
-    "Delete items from the shopping list for good, by their ids (from shopping.list), when the user no longer"
-    " wants them; use shopping.check for items bought. Returns removed and not_found."
-    + _STALE
-    + " A bought item's id is in shopping.list with include_checked=true.",
+    "Delete items from the shopping list for good, by their ids (from shopping.list), when the user no longer wants"
+    " them; use shopping.check for items bought. A bought item's id is in shopping.list with include_checked=true."
+    " Returns removed, the items deleted. "
+    + CONFIRM_RULE
+    + " One token covers every id in the call, and confirm_needed's target lists the items. When any id matches no"
+    " item, nothing changed: the result is the not_found error with candidates (the newest items still to buy) and"
+    " the missed ids under ids; match the user's words to a candidate's name yourself and call again, or ask them.",
 )
-async def shopping_remove(ctx: AppContext, item_ids: ItemIds) -> dict:
+async def shopping_remove(ctx: AppContext, item_ids: ItemIds, confirm: str | None = None) -> dict:
     repo = ctx.repo(ShoppingItem)
-    return await _report(ctx, "removed", [(i, await repo.delete(i)) for i in dict.fromkeys(item_ids)])
+    found = {item_id: await repo.get(item_id) for item_id in dict.fromkeys(item_ids)}
+    missed = [item_id for item_id, item in found.items() if item is None]
+    if missed:
+        # Nothing is asked about or deleted while any id misses (plan ruling 13): the platform's miss, with the ids.
+        candidates, total = await _to_buy(ctx)
+        return not_found("item", candidates, total=total) | {"ids": missed}
+    # Two spellings of one id are one item.
+    items = list({str(item.id): item for item in found.values()}.values())
+    asked = await confirm_gate(
+        ctx,
+        tool="shopping.remove",
+        key={"ids": sorted(str(item.id) for item in items)},
+        target={"items": [_row(item) for item in items]},
+        confirm=confirm,
+    )
+    if asked is not None:
+        return asked
+    return {"removed": [_row(item) for item in items if await repo.delete(str(item.id)) is not None]}
 
 
-@tool("shopping.clear_checked", "Remove every bought (checked) item from the shopping list. Returns how many.")
-async def shopping_clear_checked(ctx: AppContext) -> dict:
-    return {"removed": await clear_checked(ctx)}
+@tool(
+    "shopping.clear_checked",
+    "Remove every bought (checked) item from the shopping list, only when the user asks. Returns removed, how many;"
+    " removed 0 means nothing was bought and nothing was asked. "
+    + CONFIRM_RULE
+    + " confirm_needed's target has count and the bought items; if the list changed since, the call asks again.",
+)
+async def shopping_clear_checked(ctx: AppContext, confirm: str | None = None) -> dict:
+    bought = [item for item in await all_items(ctx) if item.checked]
+    if not bought:
+        return {"removed": 0}
+    # The bought items at ask time: a yes clears those, and an item bought since makes it ask again (plan ruling 14).
+    ids = sorted(str(item.id) for item in bought)
+    asked = await confirm_gate(
+        ctx,
+        tool="shopping.clear_checked",
+        key={"ids": ids},
+        target={"count": len(bought), "items": [_row(item) for item in bought[:LIST_CAP]]},
+        confirm=confirm,
+    )
+    if asked is not None:
+        return asked
+    return {"removed": await clear_checked(ctx, only=ids)}
 
 
 TOOLS = [shopping_add, shopping_list, shopping_update, shopping_check, shopping_remove, shopping_clear_checked]
