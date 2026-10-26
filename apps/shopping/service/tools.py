@@ -97,7 +97,10 @@ async def _miss(ctx: AppContext) -> dict:
     ' such as "2 hop" or "1 kg"; clear_quantity=true removes it. Leave out what stays the same. Returns the item: id,'
     " name, quantity, checked. quantity_and_clear means both were sent and nothing changed. exists means another"
     " item still to buy already has that name and nothing changed: tell the user. not_found lists the newest items"
-    " still to buy as candidates: pick the one the user meant and call again with its id, or ask them.",
+    " still to buy as candidates: pick the one the user meant and call again with its id, or ask them. Set a quantity"
+    ' only to what the user said it should be ("doi thanh 2 hop", "make it 3"). When they asked to add an item'
+    ' that is already listed with another amount ("them 2 hop sua" with 1 hop listed), first ask whether they mean'
+    " that many in all or that many more; never pick for them.",
 )
 async def shopping_update(
     ctx: AppContext,

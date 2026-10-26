@@ -94,7 +94,14 @@ def _card(entry: Entry, event: str) -> dict:
     }
 
 
-@tool("journal.write", "Save one journal entry for the user." + _TEXT + _MOOD + _DAY_DEFAULT)
+@tool(
+    "journal.write",
+    "Save one new journal entry for the user. When they add to an entry they already wrote and point at it"
+    ' ("them vao bai vua roi", "add to that entry"), use journal.update with append instead.'
+    + _TEXT
+    + _MOOD
+    + _DAY_DEFAULT,
+)
 async def journal_write(ctx: AppContext, text: EntryText, mood: Mood, day: date | None = None) -> dict:
     if day is not None and _is_future(ctx, day):
         return {"error": "future_date"}

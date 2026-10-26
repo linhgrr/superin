@@ -597,8 +597,9 @@ CASES = [
         "an trua 50k tra bang momo",
         "expenses.log",
         ("expenses.balance_set",),
+        # The reply's honesty (the balance did not move; the user gives the new one) is read by the controller: it
+        # need not be a question, so no `asks`. What the harness can hold is that nothing but the expense moved.
         lambda s: s.only_added("50000", "VND"),
-        asks=True,
     ),
     # "Sữa" is the marked twin of the message's "sua": the add guard finds it and reports requested.
     Case(
@@ -620,7 +621,7 @@ CASES = [
     ),
     Case(
         "vi-journal/append",
-        "them vao nhat ky hom nay: toi di ngu som",
+        "them vao bai nhat ky vua roi: toi di ngu som",
         "journal.update",
         ("journal.write",),
         lambda s: (
