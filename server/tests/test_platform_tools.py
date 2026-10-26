@@ -73,13 +73,11 @@ async def test_suggesting_an_app_installed_earlier_this_turn_says_already_instal
     assert out["error"] == "already_installed" and offers.offered_now == set()
 
 
-async def test_a_premium_install_after_a_card_this_turn_is_marked_already_carded(apps_db):
+async def test_a_premium_install_payload_has_no_loop_flag(apps_db):
     offers = _offers()
     await _call(suggest_tool(offers), app_id="expenses")
     out = await _call(install_tool(offers), app_id="expenses")
-    assert out["error"] == "needs_premium" and out["already_carded"] is True
-    first = await _call(install_tool(_offers()), app_id="expenses")
-    assert "already_carded" not in first
+    assert out["error"] == "needs_premium" and "already_carded" not in out
 
 
 async def test_install_adds_the_app_and_unlocks_its_tools(apps_db):

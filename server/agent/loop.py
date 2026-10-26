@@ -500,6 +500,8 @@ async def _stream(
     limits = UsageLimits(request_limit=settings.agent_max_rounds)
     queue: asyncio.Queue[ChatEvent | Exception | object] = asyncio.Queue()
 
+    carded: set[str] = set()
+
     async def produce() -> None:
         try:
             async with agent.iter(message, usage_limits=limits) as run:
@@ -521,7 +523,9 @@ async def _stream(
                                 if name not in PLATFORM_TOOLS:
                                     await queue.put(ChatEvent.tool_started(name))
                             elif isinstance(event, FunctionToolResultEvent):
-                                async for chat_event in _tool_finished(event, calls_by_id, by_wire, tool_records):
+                                async for chat_event in _tool_finished(
+                                    event, calls_by_id, by_wire, tool_records, carded
+                                ):
                                     await queue.put(chat_event)
         except Exception as exc:
             # Not `BaseException`: a cancellation (ours, cleaning up below, or
@@ -577,7 +581,9 @@ async def _tool_finished(
     calls_by_id: dict[str, ToolCallPart],
     by_wire: dict[str, ToolDef],
     tool_records: list[ToolCallRecord],
+    carded: set[str],
 ) -> AsyncIterator[ChatEvent]:
+    """`carded` is the app ids this turn already drew an upgrade/offer card for; the producer owns it."""
     part = event.part
     call = calls_by_id.get(part.tool_call_id)
     name = _tool_name(by_wire, call.tool_name if call is not None else part.tool_name)
@@ -603,11 +609,13 @@ async def _tool_finished(
         if not isinstance(app_id, str) or not isinstance(result, dict):
             return
         if name == SUGGEST_TOOL and ok and not result.get("already_offered"):
+            carded.add(app_id)
             yield ChatEvent.app_suggestion(app_id)
         elif name == INSTALL_TOOL and ok and not result.get("already"):
             yield ChatEvent.app_installed(app_id)
-        elif name == INSTALL_TOOL and result.get("error") == "needs_premium" and not result.get("already_carded"):
+        elif name == INSTALL_TOOL and result.get("error") == "needs_premium" and app_id not in carded:
             # The user asked for it this time, so the upgrade card draws even after an earlier offer (spec §2.5).
+            carded.add(app_id)
             yield ChatEvent.app_suggestion(app_id)
         return
 

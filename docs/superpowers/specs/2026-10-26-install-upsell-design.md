@@ -210,7 +210,7 @@ same. Undo runs the Store's uninstall.
 ## 4. Tests and evals
 
 - Server: the install event and stored `installed_apps`; `needs_premium` emits a card and writes nothing;
-  `already_offered`; a marker-only turn kept by `_history`; replay emits `app_installed`; a hidden tool unlocked in the
+  `already_offered`; history lines carry no markers; earlier offers are named in the prompt block; replay emits `app_installed`; a hidden tool unlocked in the
   next step (FunctionModel); the install helper's idempotency and the route's 403; the prompt block for free, Premium
   and lapsed users; `apps.suggest` never raises; protocol fields.
 - Android: `ChatViewModel` on `app_installed`; card state selection; previews of all four states, light and dark.

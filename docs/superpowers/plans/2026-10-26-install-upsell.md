@@ -1,5 +1,7 @@
 # Install from chat + honest Premium upsell — Implementation Plan
 
+> Amended during execution: history markers replaced by the prompt's 'Already offered' line (spec §2.3); Open reuses `action_open`; see the spec.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** The agent can add an app the user consented to and carry on in the same turn, and offers Premium honestly, once, when a free user needs a Premium app.

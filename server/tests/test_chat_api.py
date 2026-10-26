@@ -186,7 +186,8 @@ async def test_a_free_user_is_told_the_plan_and_never_sees_a_premium_apps_tools(
 
 
 async def test_a_premium_apps_tools_do_not_exist_for_a_free_user(clean_db):
-    # Hidden would not be enough: a tool registered behind `prepare` still dispatches if the model names it.
+    # Hidden is enforced too (a hidden tool the model names gets a retry prompt and never runs), but a premium
+    # app's tools must not even be registered for a free user.
     calls: list = []
 
     def respond(messages, info):

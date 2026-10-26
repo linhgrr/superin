@@ -136,9 +136,6 @@ def install_tool(offers: AppOffers) -> ToolDef:
                 "upgrade": "premium",
                 "hint": _NEEDS_PREMIUM,
             }
-            if app_id in offers.offered_now:
-                # The loop draws no second card for an app already carded this turn.
-                out["already_carded"] = True
             offers.offered_now.add(app_id)
             return out
         wrote = await add_install(ctx.user_id, app_id)

@@ -59,6 +59,8 @@ class AppAccess:
     """One read of a user's installs and, when it matters, their plan (install-upsell spec §2.1)."""
 
     installed: frozenset[str]
+    # False both on the free plan and when the plan was not read (no `plan_for_all` and no premium app installed),
+    # so a caller that needs the plan must pass `plan_for_all=True`.
     premium_active: bool
 
     def usable(self, manifest) -> bool:
