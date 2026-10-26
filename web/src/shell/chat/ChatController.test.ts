@@ -552,6 +552,57 @@ test("a refused answer leaves its ask open", async () => {
   }
 });
 
+test("an answer to a stale ask reloads the conversation", async () => {
+  // Another device answered the ask, so the server refuses this tap; the transcript it now has closes the ask.
+  const asking = (): S["MessagePage"] => ({
+    items: [
+      message("m1", "user", "xoa luong", "2026-10-26T10:00:00Z"),
+      { ...message("m2", "assistant", "Xoa Luong?", "2026-10-26T10:00:01Z"), ask: deleteAsk() },
+    ],
+    next_cursor: null,
+  });
+  const answered: S["MessagePage"] = {
+    items: [
+      ...asking().items,
+      { ...message("m3", "user", "Thoi", "2026-10-26T10:00:05Z"), answer: { to: "m2", values: ["keep"] } },
+      message("m4", "assistant", "Da giu Luong.", "2026-10-26T10:00:06Z"),
+    ],
+    next_cursor: null,
+  };
+  const reads: string[] = [];
+  const pagesInOrder = [asking(), answered];
+  const c = make(fakeApi(() => { throw new ApiError("invalid_answer", 422); }, {
+    messages: async (id) => (reads.push(id), pagesInOrder[Math.min(reads.length - 1, 1)]),
+  }));
+  c.loadConversation("c1");
+  await flush();
+  c.answer("m2", ["Xoa"], ["tok"]);
+  await flush();
+  await flush();
+  const state = c.getState();
+  expect(reads).toEqual(["c1", "c1"]);
+  expect(state.messages.map((m) => m.text)).toEqual(["xoa luong", "Xoa Luong?", "Thoi", "Da giu Luong."]);
+  expect(askStates(state.messages)).toEqual({ m2: { kind: "answered", values: ["keep"] } });
+  // The refusal's error row stays up.
+  expect(state.error).not.toBeNull();
+});
+
+test("a refusal other than a stale ask does not reload the conversation", async () => {
+  const reads: string[] = [];
+  const c = make(fakeApi(() => { throw new ApiError("quota_exceeded", 429); }, {
+    messages: async (id) => (reads.push(id), {
+      items: [{ ...message("m2", "assistant", "Xoa Luong?", "2026-10-26T10:00:01Z"), ask: deleteAsk() }],
+      next_cursor: null,
+    }),
+  }));
+  c.loadConversation("c1");
+  await flush();
+  c.answer("m2", ["Xoa"], ["tok"]);
+  await flush();
+  await flush();
+  expect(reads).toEqual(["c1"]);
+});
+
 test("a reopened conversation brings back an ask, its answer and its waiting steps", async () => {
   const c = make(fakeApi(() => events(), {
     messages: transcripts({

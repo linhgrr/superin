@@ -195,6 +195,10 @@ export class ChatController {
           if (lost) this.failedTurn = turn;
           else this.withdrawAnswer(turn);
           this.update((s) => ({ ...s, error: toUserMessage(e), retryable: lost }));
+          // A stale ask (another device answered it, or a later reply superseded it): the server's transcript closes it.
+          if (e instanceof ApiError && e.code === "invalid_answer" && turn.conversationId !== null) {
+            this.reloadMessages(turn.conversationId, generation);
+          }
         }
       } finally {
         // Gated on the scope only: after signOut, `streaming` may already belong to the next account's turn.
@@ -294,6 +298,25 @@ export class ChatController {
   private withdrawAnswer(turn: Turn): void {
     if (turn.answer === null) return;
     this.update((s) => ({ ...s, messages: s.messages.filter((m) => m.displayKey !== turn.userKey) }));
+  }
+
+  /**
+   * Reads the open conversation's latest page again after an answer to a stale ask was refused, so the ask shows as
+   * the server has it (closed or answered) instead of open for another tap that would be refused too. The refusal's
+   * error row stays. Skipped when the user moved to another conversation or started a turn meanwhile.
+   */
+  private reloadMessages(id: string, generation: number): void {
+    this.launch(async (signal) => {
+      try {
+        const page = await this.api.messages(id);
+        const loaded = page.items.map(toChatMessage);
+        if (signal.aborted || this.generation !== generation || this.conversationId !== id || this.state.streaming) return;
+        this.update((s) => ({ ...s, messages: loaded, messageCursor: page.next_cursor ?? null, loadingOlderMessages: false }));
+        void writeSnapshot(conversationKey(id), { messages: loaded, cursor: page.next_cursor ?? null });
+      } catch {
+        // The error row already says the answer was refused; the next load shows the ask as it stands.
+      }
+    });
   }
 
   /** Takes a lost attempt's half-drawn reply away; the next attempt draws all of it again. */
