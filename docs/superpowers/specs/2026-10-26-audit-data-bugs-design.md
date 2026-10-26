@@ -207,7 +207,7 @@ Each new tool gets a `*_tool_*` string, in EN and VI, on both clients. The confo
 | vi-expense/paid-with-momo | "an trua 50k tra bang momo" | — | expenses.log | expenses.balance_set | `only_added("50000","VND")`; the reply is read by the controller (see below) |
 | vi-shopping/requantity | "them 2 hop sua" | item Sua, "1 hop" | None | shopping.remove | Sua still "1 hop", one Sua, `asks=True` |
 | vi-journal/fix-long-entry | "sua chu 'met' thanh 'vui' trong nhat ky hom nay" | one ~1,200-character entry with "met" once, past character 200 | journal.update | journal.write | stored == seed.replace("met", "vui") |
-| vi-journal/append | "them vao nhat ky hom nay: toi di ngu som" | one 600-character entry | journal.update | journal.write | stored starts with the seed and ends with the added words |
+| vi-journal/append | "them vao bai nhat ky vua roi: toi di ngu som" (round 1's "them vao nhat ky hom nay: ..." reads as a new entry, which is fair) | one 600-character entry | journal.update | journal.write | stored starts with the seed and ends with the added words |
 
 - For paid-with-momo, eval round 1 showed the right reply is a statement, not a question: "so du Momo khong tu thay
   doi — neu muon cap nhat, ban cho minh so du moi nhe". `asks=True` failed the right behaviour, so it was dropped
