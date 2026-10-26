@@ -126,3 +126,15 @@ def test_trigger_event_defaults_to_templated():
 def test_read_tools_are_marked_read_only_and_writers_are_not():
     assert todo_list.__tool__.read_only is True
     assert todo_add.__tool__.read_only is False
+
+
+async def test_a_hidden_tool_is_offered_only_once_its_app_is_unlocked():
+    unlocked: set[str] = set()
+    tools, by_wire = build_toolset(
+        [], AppContext(user_id="u1"), 8_000, hidden={"todo": [registry_todo_add.__tool__]}, unlocked=unlocked
+    )
+    assert wire_name("todo.add") in by_wire
+    (tool,) = tools
+    assert await tool.prepare_tool_def(None) is None
+    unlocked.add("todo")
+    assert (await tool.prepare_tool_def(None)).name == wire_name("todo.add")

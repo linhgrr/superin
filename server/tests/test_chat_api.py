@@ -14,8 +14,8 @@ from server.agent.models import AgentAction, Conversation, Message, Report
 from server.agent.protocol import ChatRequest
 from server.agent.registry import wire_name
 from server.main import create_app
-from server.models import Entitlement, UserApp
-from server.sdk import AppContext
+from server.models import PREMIUM_GRACE, Entitlement, UserApp
+from server.sdk import AppContext, utc_now
 from server.tests.conftest import (
     FIXTURE_APPS,
     auth_headers,
@@ -121,10 +121,9 @@ async def test_only_installed_apps_tools_are_offered(clean_db):
     app.state.model = FunctionModel(record)
     async for c in _client(app):
         await c.post("/v1/chat", json={"message": "hi"}, headers=auth_headers("d1"))
-    # Nothing installed for this device yet: only the platform's own suggest tool,
-    # which can name nothing but an app that is not installed.
-    assert [t for t in seen["tools"] if t != "apps__suggest"] == []
-    assert "apps__suggest" in seen["tools"]
+    # Nothing installed for this device yet: only the platform's own tools, which can name
+    # nothing but an app that is not live; the apps' own tools stay hidden until an install.
+    assert sorted(seen["tools"]) == ["apps__install", "apps__suggest"]
 
 
 async def test_with_every_app_installed_nothing_is_suggested(clean_db):
@@ -143,7 +142,64 @@ async def test_with_every_app_installed_nothing_is_suggested(clean_db):
             assert (await c.post(f"/v1/store/apps/{app_id}/install", headers=headers)).status_code == 204
         await c.post("/v1/chat", json={"message": "hi"}, headers=headers)
     assert "apps__suggest" not in seen["tools"]
-    assert "Apps the user can install" not in seen["prompt"]
+    assert "Apps the user can add" not in seen["prompt"]
+
+
+async def test_a_free_app_is_added_and_used_in_the_same_turn(clean_db):
+    seen: list[list[str]] = []
+
+    def respond(messages, info):
+        seen.append([t.name for t in info.function_tools])
+        if len(seen) == 1:
+            return ModelResponse(parts=[ToolCallPart("apps__install", {"app_id": "demo"})])
+        if len(seen) == 2:
+            return ModelResponse(parts=[ToolCallPart("demo__echo", {"text": "hi"})])
+        return ModelResponse(parts=[TextPart("ok")])
+
+    app = _app()
+    app.state.model = FunctionModel(respond)
+    async for c in _client(app):
+        resp = await c.post("/v1/chat", json={"message": "add demo"}, headers=auth_headers("u-add"))
+        installs = await UserApp.find(UserApp.user_id == "u-add", UserApp.app_id == "demo").count()
+    events = sse_events(resp.text)
+    assert "demo__echo" not in seen[0] and "demo__echo" in seen[1]
+    assert [e["app_id"] for e in events if e["type"] == "app_installed"] == ["demo"]
+    assert installs == 1
+
+
+async def test_a_free_user_is_told_the_plan_and_never_sees_a_premium_apps_tools(clean_db):
+    seen: dict = {}
+
+    def respond(messages, info):
+        seen["tools"] = [t.name for t in info.function_tools]
+        seen["prompt"] = "\n".join(p.content for p in messages[0].parts if isinstance(p, SystemPromptPart))
+        return ModelResponse(parts=[TextPart("ok")])
+
+    app = _app()
+    app.state.registry.apps["demo"].manifest.premium = True
+    app.state.model = FunctionModel(respond)
+    async for c in _client(app):
+        await c.post("/v1/chat", json={"message": "hi"}, headers=auth_headers("u-free"))
+    assert "The user is on the free plan" in seen["prompt"]
+    assert "- demo (Premium):" in seen["prompt"]
+    assert sorted(seen["tools"]) == ["apps__install", "apps__suggest"]
+
+
+async def test_a_lapsed_premium_install_is_offered_as_an_upgrade(clean_db):
+    seen: dict = {}
+    app = _app()
+    app.state.registry.apps["demo"].manifest.premium = True
+    async for c in _client(app):
+        headers = auth_headers("u-lapsed")
+        await Entitlement(user_id="u-lapsed", premium_until=utc_now() + timedelta(days=1)).insert()
+        assert (await c.post("/v1/store/apps/demo/install", headers=headers)).status_code == 204
+        # Past the renewal grace, with no purchase token to re-verify against: the plan is over.
+        await Entitlement.find(Entitlement.user_id == "u-lapsed").update(
+            {"$set": {"premium_until": utc_now() - PREMIUM_GRACE - timedelta(days=1)}}
+        )
+        app.state.model = capture_system_prompt(seen)
+        await c.post("/v1/chat", json={"message": "hi"}, headers=headers)
+    assert "- demo (Premium, already installed; Premium lapsed):" in seen["prompt"]
 
 
 async def test_uninstalling_mid_conversation_takes_effect_on_the_next_turn(clean_db):
@@ -190,9 +246,9 @@ async def test_uninstalling_mid_conversation_takes_effect_on_the_next_turn(clean
         )
         assert second.status_code == 200
 
-    # Uninstalled, demo is merely installable again: only the platform suggest tool remains,
-    # and it is named under the installable section, never as installed.
-    assert seen["tools"] == ["apps__suggest"]
+    # Uninstalled, demo is merely addable again: only the platform tools remain,
+    # and it is named under the addable section, never as installed.
+    assert sorted(seen["tools"]) == ["apps__install", "apps__suggest"]
     installed_line = seen["prompt"].partition("Mini-apps installed:")[2].partition("\n")[0]
     assert installed_line.strip(), "the installed line is missing, so the next assert would pass vacuously"
     assert "Demo" not in installed_line

@@ -31,6 +31,7 @@ import kotlinx.serialization.Contextual
  * @param toolCalls 
  * @param cards 
  * @param suggestedApps 
+ * @param installedApps 
  */
 @Serializable
 
@@ -55,7 +56,10 @@ data class MessageOut (
     val cards: kotlin.collections.List<ChatCard>? = null,
 
     @SerialName(value = "suggested_apps")
-    val suggestedApps: kotlin.collections.List<kotlin.String>? = null
+    val suggestedApps: kotlin.collections.List<kotlin.String>? = null,
+
+    @SerialName(value = "installed_apps")
+    val installedApps: kotlin.collections.List<kotlin.String>? = null
 
 ) {
 

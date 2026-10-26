@@ -134,3 +134,12 @@ def test_message_out_carries_the_apps_the_turn_suggested():
     message = Message(user_id="u1", conversation_id="c1", role="assistant", suggested_apps=["notes"])
 
     assert to_message_out(message).suggested_apps == ["notes"]
+
+
+def test_an_install_event_carries_its_app():
+    assert json.loads(ChatEvent.app_installed("habits").to_sse_data()) == {"type": "app_installed", "app_id": "habits"}
+
+
+def test_a_stored_install_reaches_the_client():
+    message = Message(user_id="u1", conversation_id="c1", role="assistant", installed_apps=["habits"])
+    assert to_message_out(message).installed_apps == ["habits"]

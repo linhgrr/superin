@@ -27,7 +27,7 @@ swallowed and reported as a normal completion.
 
 import asyncio
 import json
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Sequence
 from contextlib import aclosing
 from datetime import UTC, timedelta
 from typing import Any
@@ -48,7 +48,7 @@ from pymongo.errors import DuplicateKeyError
 
 from server.agent.memory import MemoryProvider
 from server.agent.models import AgentAction, ChatCard, Conversation, Message, ToolCallRecord
-from server.agent.platform_tools import SUGGEST_TOOL
+from server.agent.platform_tools import INSTALL_TOOL, PLATFORM_TOOLS, SUGGEST_TOOL, AppOffers, offers_prompt
 from server.agent.protocol import ChatEvent, ChatRequest
 from server.agent.registry import build_toolset
 from server.config import Settings
@@ -116,15 +116,29 @@ async def _history(ctx: AppContext, conversation_id: str, *, max_chars: int, lim
     lines: list[str] = []
     budget = max_chars
     for message in recent:  # newest first, as sorted above
-        if not message.content:
+        # An offer or an install is part of what was said: without it, "ok, add it" has nothing to point at.
+        marks = [f"[offered app: {a}]" for a in message.suggested_apps]
+        marks += [f"[added app: {a}]" for a in message.installed_apps]
+        said = " ".join([message.content, *marks]) if message.content else " ".join(marks)
+        if not said:
             continue
-        line = f"{message.role}: {message.content}"
+        line = f"{message.role}: {said}"
         budget -= len(line)
         if budget < 0:
             break
         lines.append(line)
     lines.reverse()
     return lines
+
+
+async def _offered_in(ctx: AppContext, conversation_id: str) -> set[str]:
+    """Every app this conversation offered, however long it is (spec §2.4); only messages with an offer are read."""
+    rows = (
+        await ctx.repo(Message)
+        .find(Message.conversation_id == conversation_id, {"suggested_apps.0": {"$exists": True}})
+        .to_list()
+    )
+    return {app_id for row in rows for app_id in row.suggested_apps}
 
 
 def _bounded(value: Any, limit: int = _RECORD_FIELD_CHARS) -> Any:
@@ -174,7 +188,7 @@ async def run_turn(
     settings: Settings,
     memory: MemoryProvider,
     installed_apps: Sequence[str] = (),
-    installable_apps: Mapping[str, Sequence[str]] | None = None,
+    offers: AppOffers | None = None,
     model: Model | str | None = None,
 ) -> AsyncIterator[ChatEvent]:
     # Setup raises too: a Mongo hiccup resolving the conversation, or a
@@ -199,6 +213,8 @@ async def run_turn(
             return
 
         conversation_id = str(conversation.id)
+        if offers is not None:
+            offers.offered_before = await _offered_in(ctx, conversation_id)
         # History read BEFORE the insert below, so the message this turn is
         # about to answer isn't also replayed back as the last line of
         # "recent history" in the same prompt.
@@ -221,7 +237,13 @@ async def run_turn(
         # caller's own toolset. The model can never widen it: a
         # ToolCallPart naming anything else is unknown to pydantic-ai and
         # never reaches `dispatch`.
-        tools, by_wire = build_toolset(tool_defs, ctx, settings.tool_max_result_chars)
+        tools, by_wire = build_toolset(
+            tool_defs,
+            ctx,
+            settings.tool_max_result_chars,
+            hidden=offers.unlockable if offers else None,
+            unlocked=offers.unlocked if offers else (),
+        )
 
         try:
             recalled = await memory.recall(ctx, request.message)
@@ -244,12 +266,8 @@ async def run_turn(
             if installed_apps
             else "Mini-apps installed: none yet. The user can install some from Superin's Store."
         )
-        if installable_apps:
-            lines = "\n".join(f"- {app_id}: {' '.join(sentences)}" for app_id, sentences in installable_apps.items())
-            prompt_parts.append(
-                "Apps the user can install (not installed yet). When the user asks for something one of "
-                f"these does, call {SUGGEST_TOOL} with its id instead of saying you cannot:\n{lines}"
-            )
+        if offers is not None and (block := offers_prompt(offers)):
+            prompt_parts.append(block)
         prompt_parts.append(_current_time_prompt(request.timezone, request.clock))
         if recalled:
             prompt_parts.append("What you know about this user: " + "; ".join(recalled))
@@ -271,11 +289,13 @@ async def run_turn(
     tool_records: list[ToolCallRecord] = []
     cards: list[ChatCard] = []
     suggested: list[str] = []
+    installed: list[str] = []
     actions: list[tuple[str, ChatCard | None]] = []
     # `_tool_finished` yields a call's card immediately before that call's `tool_finished`,
     # from the one producer, so the card held here is always the finishing call's own.
     call_card: ChatCard | None = None
-    defs = {tool_def.name: tool_def for tool_def in tool_defs}
+    # Hidden tools too: an install unlocks them mid-turn.
+    defs = {tool_def.name: tool_def for tool_def in by_wire.values()}
     error_code: str | None = None
 
     # Same invariant as above: nothing may escape as a raw exception.
@@ -300,6 +320,8 @@ async def run_turn(
                     call_card = None
                 elif event.type == "app_suggestion" and event.app_id and event.app_id not in suggested:
                     suggested.append(event.app_id)
+                elif event.type == "app_installed" and event.app_id and event.app_id not in installed:
+                    installed.append(event.app_id)
                 yield event
     except UsageLimitExceeded:
         # The round cap tripped: the model never stopped calling tools on
@@ -332,6 +354,7 @@ async def run_turn(
             tool_calls=tool_records,
             cards=cards,
             suggested_apps=suggested,
+            installed_apps=installed,
             reply_to=str(prompt.id),
             error_code=error_code,
         )
@@ -408,6 +431,8 @@ async def _replay(ctx: AppContext, prompt: Message) -> AsyncIterator[ChatEvent]:
         yield ChatEvent.card_event(card)
     for app_id in reply.suggested_apps:
         yield ChatEvent.app_suggestion(app_id)
+    for app_id in reply.installed_apps:
+        yield ChatEvent.app_installed(app_id)
     if reply.content:
         # Stored joined, so one chunk reads exactly as the live ones did once joined.
         yield ChatEvent.text_delta(reply.content)
@@ -489,7 +514,7 @@ async def _stream(
                                 calls_by_id[event.part.tool_call_id] = event.part
                                 name = _tool_name(by_wire, event.part.tool_name)
                                 # Offering an app is not a step an app takes; it shows as its own card.
-                                if name != SUGGEST_TOOL:
+                                if name not in PLATFORM_TOOLS:
                                     await queue.put(ChatEvent.tool_started(name))
                             elif isinstance(event, FunctionToolResultEvent):
                                 async for chat_event in _tool_finished(event, calls_by_id, by_wire, tool_records):
@@ -567,11 +592,18 @@ async def _tool_finished(
         ok = False
         card = None
 
-    if name == SUGGEST_TOOL:
-        # No step and no record: the client would show the platform's wire name as a step
-        # ("Used apps.suggest"), live and from history. The suggestion card is the whole trace.
+    if name in PLATFORM_TOOLS:
+        # No step and no record: the client would print the platform's wire name as a step. The card is the trace.
         app_id = args.get("app_id")
-        if ok and isinstance(app_id, str):
+        result = (part.metadata or {}).get("result") if isinstance(part, ToolReturnPart) else None
+        if not isinstance(app_id, str) or not isinstance(result, dict):
+            return
+        if name == SUGGEST_TOOL and ok and not result.get("already_offered"):
+            yield ChatEvent.app_suggestion(app_id)
+        elif name == INSTALL_TOOL and ok and not result.get("already"):
+            yield ChatEvent.app_installed(app_id)
+        elif name == INSTALL_TOOL and result.get("error") == "needs_premium":
+            # The user asked for it this time, so the upgrade card draws even after an earlier offer (spec §2.5).
             yield ChatEvent.app_suggestion(app_id)
         return
 

@@ -1,0 +1,131 @@
+import pytest
+from beanie import init_beanie
+from motor.motor_asyncio import AsyncIOMotorClient
+
+from server.agent.platform_tools import AppOffers, Offer, install_tool, offers_prompt, suggest_tool
+from server.config import Settings
+from server.models import UserApp
+from server.sdk import AppContext
+from server.tests.conftest import TEST_DB
+
+CTX = AppContext(user_id="u1")
+
+
+@pytest.fixture
+async def apps_db(clean_db):
+    client = AsyncIOMotorClient(Settings().mongodb_uri)
+    await init_beanie(database=client[TEST_DB], document_models=[UserApp])
+    yield
+    client.close()
+
+
+def _offers(premium_active=False, **kw) -> AppOffers:
+    return AppOffers(
+        offers={
+            "habits": Offer("habits", "Habits", False, False, ["Track a habit."]),
+            "expenses": Offer("expenses", "Expenses", True, False, ["Log an expense."]),
+            "notes": Offer("notes", "Notes", True, True, ["Save a note."]),
+        },
+        premium_active=premium_active,
+        live=frozenset({"todo"}),
+        **kw,
+    )
+
+
+async def _call(tool_def, **args):
+    return await tool_def.fn(CTX, **args)
+
+
+async def test_suggest_a_free_app():
+    offers = _offers()
+    out = await _call(suggest_tool(offers), app_id="habits")
+    assert out == {"suggested": "habits", "name": "Habits", "premium": False, "needs_premium": False}
+    assert offers.offered_now == {"habits"}
+
+
+async def test_suggest_a_premium_app_to_a_free_user_offers_the_upgrade():
+    out = await _call(suggest_tool(_offers()), app_id="expenses")
+    assert out["needs_premium"] is True
+    assert out["hint"].isascii() and "price" in out["hint"]
+
+
+async def test_a_second_offer_in_the_conversation_draws_no_card():
+    offers = _offers(offered_before={"expenses"})
+    out = await _call(suggest_tool(offers), app_id="expenses")
+    assert out["already_offered"] is True and "error" not in out
+    out = await _call(suggest_tool(offers), app_id="habits")
+    again = await _call(suggest_tool(offers), app_id="habits")
+    assert again["already_offered"] is True
+
+
+async def test_suggest_never_raises_on_a_bad_id():
+    out = await _call(suggest_tool(_offers()), app_id="bogus")
+    assert out["error"] == "not_found" and out["entity"] == "app"
+    assert {c["id"] for c in out["candidates"]} == {"habits", "expenses", "notes"}
+    live = await _call(suggest_tool(_offers()), app_id="todo")
+    assert live["error"] == "already_installed"
+
+
+async def test_install_adds_the_app_and_unlocks_its_tools(apps_db):
+    offers = _offers()
+    out = await _call(install_tool(offers), app_id="habits")
+    assert out["installed"] == "habits" and "already" not in out
+    assert offers.unlocked == {"habits"}
+    assert await UserApp.find(UserApp.user_id == "u1", UserApp.app_id == "habits").count() == 1
+
+
+async def test_install_racing_a_tap_is_ok_and_still_unlocks(apps_db):
+    await UserApp(user_id="u1", app_id="habits").insert()
+    offers = _offers()
+    out = await _call(install_tool(offers), app_id="habits")
+    assert out["already"] is True and out["hint"]
+    assert offers.unlocked == {"habits"}
+
+
+async def test_install_of_a_premium_app_for_a_free_user_adds_nothing(apps_db):
+    offers = _offers()
+    for app_id in ("expenses", "notes"):  # never installed, and installed with Premium lapsed
+        out = await _call(install_tool(offers), app_id=app_id)
+        assert out["error"] == "needs_premium" and out["upgrade"] == "premium"
+    assert await UserApp.find(UserApp.user_id == "u1").count() == 0
+    assert offers.unlocked == set()
+
+
+async def test_install_of_a_premium_app_for_a_premium_user(apps_db):
+    out = await _call(install_tool(_offers(premium_active=True)), app_id="expenses")
+    assert out["installed"] == "expenses"
+
+
+async def test_install_never_raises_on_a_bad_id(apps_db):
+    out = await _call(install_tool(_offers()), app_id="bogus")
+    assert out["error"] == "not_found"
+
+
+def test_the_prompt_block_for_a_free_user():
+    text = offers_prompt(_offers())
+    assert text.startswith("Apps the user can add (not usable yet). The user is on the free plan;")
+    assert "- habits: Track a habit." in text
+    assert "- expenses (Premium): Log an expense." in text
+    assert "- notes (Premium, already installed; Premium lapsed): Save a note." in text
+    assert "Premium, honestly:" in text and "never call Premium free" in text
+    assert text.isascii()
+
+
+def test_the_prompt_block_for_a_premium_user_drops_the_pitch():
+    offers = _offers(premium_active=True)
+    offers.offers.pop("notes")  # a Premium user has no lapsed app
+    text = offers_prompt(offers)
+    assert "The user has Premium." in text
+    assert "- expenses (Premium): Log an expense." in text
+    assert "Premium, honestly:" not in text
+
+
+def test_nothing_to_offer_is_no_block():
+    assert offers_prompt(AppOffers(offers={}, premium_active=False)) is None
+
+
+def test_both_descriptions_follow_the_contract():
+    for tool_def in (suggest_tool(_offers()), install_tool(_offers())):
+        assert tool_def.description.isascii()
+        assert "Apps the user can add" in tool_def.description
+        assert "not_found" in tool_def.description

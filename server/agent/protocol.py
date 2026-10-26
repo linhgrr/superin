@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field, field_validator
 from server.agent.models import AgentAction, ChatCard, Conversation, Message, ReportReason
 from server.sdk import UtcMillis
 
-EventType = Literal["text", "tool_started", "tool_finished", "card", "app_suggestion", "done", "error"]
+EventType = Literal["text", "tool_started", "tool_finished", "card", "app_suggestion", "app_installed", "done", "error"]
 
 
 class ReportRequest(BaseModel):
@@ -85,7 +85,7 @@ class ChatEvent(BaseModel):
     message_id: str | None = None
     conversation_id: str | None = None
     error_code: str | None = None
-    app_id: str | None = None  # set only on `app_suggestion`
+    app_id: str | None = None  # set on `app_suggestion` and `app_installed`
 
     def to_sse_data(self) -> str:
         # exclude_none because this is emitted once per streamed token; the
@@ -117,6 +117,10 @@ class ChatEvent(BaseModel):
         return cls(type="app_suggestion", app_id=app_id)
 
     @classmethod
+    def app_installed(cls, app_id: str) -> "ChatEvent":
+        return cls(type="app_installed", app_id=app_id)
+
+    @classmethod
     def done(cls, message_id: str, conversation_id: str) -> "ChatEvent":
         return cls(type="done", message_id=message_id, conversation_id=conversation_id)
 
@@ -144,6 +148,7 @@ class MessageOut(BaseModel):
     tool_calls: list[ToolCallOut] = Field(default_factory=list)
     cards: list[ChatCard] = Field(default_factory=list)
     suggested_apps: list[str] = Field(default_factory=list)
+    installed_apps: list[str] = Field(default_factory=list)
     created_at: UtcMillis
 
 
@@ -155,6 +160,7 @@ def to_message_out(message: Message) -> MessageOut:
         tool_calls=[ToolCallOut(tool=t.tool, ok=t.ok) for t in message.tool_calls],
         cards=message.cards,
         suggested_apps=message.suggested_apps,
+        installed_apps=message.installed_apps,
         created_at=message.created_at,
     )
 

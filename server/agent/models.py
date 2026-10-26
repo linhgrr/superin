@@ -104,6 +104,8 @@ class Message(Document):
     # Apps the agent proposed installing in this turn (spec §2.7, §8.2): reopening a
     # conversation shows the suggestion card again.
     suggested_apps: list[str] = Field(default_factory=list)
+    # Apps the agent added in this turn (install-upsell spec §2.5): the client draws an "Added" card with Undo.
+    installed_apps: list[str] = Field(default_factory=list)
     # A user message's id as the client minted it, the same on every retry of that message: what
     # makes a retry replay the turn instead of running its tools again. Null from older clients.
     client_message_id: str | None = None
