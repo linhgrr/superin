@@ -11,12 +11,13 @@ from pydantic_ai.messages import (
     ModelResponse,
     TextPart,
     ToolCallPart,
+    UserPromptPart,
 )
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
-from server.agent.loop import run_turn
+from server.agent.loop import _history, run_turn
 from server.agent.memory import NoopMemory
-from server.agent.models import AGENT_DOCUMENTS, AgentAction, Conversation, Message
+from server.agent.models import AGENT_DOCUMENTS, AgentAction, ChatAnswer, ChatAsk, ChatAskOption, Conversation, Message
 from server.agent.platform_tools import AppOffers, Offer, first_sentence, install_tool, suggest_tool
 from server.agent.protocol import ChatRequest
 from server.agent.registry import wire_name
@@ -1099,3 +1100,111 @@ async def test_a_failed_activity_write_does_not_fail_the_turn(agent_db, monkeypa
         run_turn(CTX, ChatRequest(message="x"), [todo_add.__tool__], Settings(), NoopMemory(), model=model)
     )
     assert events[-1].type == "done"
+
+
+_CURRENCY_ASK = ChatAsk(
+    question="Ghi 14 bang tien nao?",
+    options=[ChatAskOption(label="VND", value="VND"), ChatAskOption(label="USD", value="USD")],
+)
+
+
+async def _asking_conversation() -> tuple[str, str]:
+    """A conversation whose latest reply asked VND or USD: its id and that reply's id."""
+    conversation = await Conversation(user_id=CTX.user_id).insert()
+    cid = str(conversation.id)
+    await Message(user_id=CTX.user_id, conversation_id=cid, role="user", content="lunch 14").insert()
+    asked = await Message(
+        user_id=CTX.user_id, conversation_id=cid, role="assistant", content=_CURRENCY_ASK.question, ask=_CURRENCY_ASK
+    ).insert()
+    return cid, str(asked.id)
+
+
+def _capture_user_prompt(into: dict) -> FunctionModel:
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        into["user"] = [part.content for part in messages[0].parts if isinstance(part, UserPromptPart)]
+        return ModelResponse(parts=[TextPart("ok")])
+
+    return FunctionModel(respond)
+
+
+async def test_history_shows_an_asks_options_and_a_tapped_answers_values(agent_db):
+    cid, asked = await _asking_conversation()
+    await Message(
+        user_id=CTX.user_id,
+        conversation_id=cid,
+        role="user",
+        content="USD",
+        answer=ChatAnswer(to=asked, values=["USD"]),
+    ).insert()
+    seen: dict = {}
+    await _collect(
+        run_turn(
+            CTX,
+            ChatRequest(message="thanks", conversation_id=cid),
+            [],
+            Settings(),
+            NoopMemory(),
+            model=capture_system_prompt(seen),
+        )
+    )
+    assert "assistant: Ghi 14 bang tien nao? [options: VND=VND; USD=USD]" in seen["prompt"]
+    assert "user: USD [chose: USD]" in seen["prompt"]
+
+
+async def test_a_multi_asks_line_says_so_and_its_suffix_counts_against_the_budget(agent_db):
+    conversation = await Conversation(user_id=CTX.user_id).insert()
+    cid = str(conversation.id)
+    ask = ChatAsk(
+        question="Q?", options=[ChatAskOption(label="A", value="a"), ChatAskOption(label="B", value="b")], multi=True
+    )
+    await Message(user_id=CTX.user_id, conversation_id=cid, role="assistant", content="Q?", ask=ask).insert()
+    line = "assistant: Q? [options: A=a; B=b] (multi)"
+    assert await _history(CTX, cid, max_chars=len(line)) == [line]
+    assert await _history(CTX, cid, max_chars=len("assistant: Q?")) == []
+
+
+async def test_an_answering_turn_hands_the_model_the_values_it_chose_and_stores_the_answer(agent_db):
+    cid, asked = await _asking_conversation()
+    answer = ChatAnswer(to=asked, values=["USD"])
+    seen: dict = {}
+    await _collect(
+        run_turn(
+            CTX,
+            ChatRequest(message="USD", conversation_id=cid, answer=answer),
+            [],
+            Settings(),
+            NoopMemory(),
+            model=_capture_user_prompt(seen),
+        )
+    )
+    assert seen["user"] == ["USD [chose: USD]"]
+    stored = await Message.find_one(Message.conversation_id == cid, Message.content == "USD")
+    assert stored.answer == answer
+
+
+async def test_a_replay_repeats_the_question_and_its_ask(agent_db):
+    conversation = await Conversation(user_id=CTX.user_id).insert()
+    cid = str(conversation.id)
+    prompt = await Message(
+        user_id=CTX.user_id, conversation_id=cid, role="user", content="lunch 14", client_message_id="k-ask"
+    ).insert()
+    await Message(
+        user_id=CTX.user_id,
+        conversation_id=cid,
+        role="assistant",
+        content=_CURRENCY_ASK.question,
+        ask=_CURRENCY_ASK,
+        reply_to=str(prompt.id),
+    ).insert()
+    events = await _collect(
+        run_turn(
+            CTX,
+            ChatRequest(message="lunch 14", client_message_id="k-ask"),
+            [],
+            Settings(),
+            NoopMemory(),
+            model=_replies(ModelResponse(parts=[TextPart("never")])),
+        )
+    )
+    assert [e.type for e in events] == ["text", "ask", "done"]
+    assert events[0].text == _CURRENCY_ASK.question and events[1].ask == _CURRENCY_ASK

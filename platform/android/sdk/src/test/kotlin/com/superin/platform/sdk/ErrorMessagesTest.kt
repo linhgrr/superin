@@ -39,6 +39,7 @@ class ErrorMessagesTest {
             "invalid_cursor" to R.string.superin_error_invalid_cursor,
             "validation_error" to R.string.superin_error_invalid_input,
             "bad_request" to R.string.superin_error_invalid_input,
+            "invalid_answer" to R.string.superin_error_invalid_input,
             "conflict" to R.string.superin_error_conflict,
             "billing_disabled" to R.string.superin_error_billing_unavailable,
             "purchase_already_claimed" to R.string.superin_error_purchase_claimed,

@@ -5,7 +5,8 @@ export type ChatEvent = components["schemas"]["ChatEvent"];
 
 // A Record over the generated union: a new event type in the schema fails typecheck here, on purpose.
 const KNOWN: Record<ChatEvent["type"], true> = {
-  text: true, tool_started: true, tool_finished: true, card: true, app_suggestion: true, app_installed: true, done: true, error: true,
+  text: true, tool_started: true, tool_finished: true, card: true, app_suggestion: true, app_installed: true, ask: true,
+  done: true, error: true,
 };
 
 /**

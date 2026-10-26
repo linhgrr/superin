@@ -58,3 +58,14 @@ test("a consumer that stops early releases the body", async () => {
   }
   expect(cancelled).toBe(true);
 });
+
+test("an ask event is known and keeps its options", async () => {
+  const events = await collect(
+    stream(
+      'data: {"type":"ask","ask":{"question":"Q?","options":[{"label":"A","value":"a"},{"label":"B","value":"b","destructive":true}]}}\n',
+      'data: {"type":"done"}\n',
+    ),
+  );
+  expect(events.map((e) => e.type)).toEqual(["ask", "done"]);
+  expect(events[0].ask?.options.map((o) => o.value)).toEqual(["a", "b"]);
+});

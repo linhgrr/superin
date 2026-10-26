@@ -92,6 +92,41 @@ async def require_model(request: Request) -> None:
         raise AppError("service_unavailable", status_code=503)
 
 
+async def check_answer(body: ChatRequest, ctx: AppContext = Depends(get_app_context)) -> None:
+    """Refuse an answer that does not fit the conversation's latest ask, before the stream opens (spec §1.4).
+
+    Every check is on structured data: `to` is the latest assistant message and has an ask, every value is one of its
+    option values, none repeats, and a single-choice ask gets exactly one. A retry of a stored message is not checked
+    again: it replays (loop._replay), and by then its own reply is the latest. Declared before `chat_quota`, so a
+    refused answer costs no quota unit.
+    """
+    answer = body.answer
+    if answer is None:
+        return
+    key = body.client_message_id
+    if key and await ctx.repo(Message).find_one(Message.client_message_id == key) is not None:
+        return
+    ask = None
+    if body.conversation_id is not None:
+        latest = (
+            await ctx.repo(Message)
+            .find(Message.conversation_id == body.conversation_id, Message.role == "assistant")
+            .sort("-created_at", "-_id")
+            .limit(1)
+            .to_list()
+        )
+        if latest and str(latest[0].id) == answer.to:
+            ask = latest[0].ask
+    values = answer.values
+    if (
+        ask is None
+        or not set(values) <= {option.value for option in ask.options}
+        or len(set(values)) != len(values)
+        or (not ask.multi and len(values) != 1)
+    ):
+        raise AppError("invalid_answer", status_code=422)
+
+
 @router.post(
     "/chat",
     responses={
@@ -112,6 +147,7 @@ async def chat(
     body: ChatRequest,
     request: Request,
     _model_ok: None = Depends(require_model),
+    _answer_ok: None = Depends(check_answer),
     ctx: AppContext = Depends(chat_quota),
 ) -> EventSourceResponse:
     settings = request.app.state.settings

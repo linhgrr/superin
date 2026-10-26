@@ -48,7 +48,7 @@ from pydantic_ai.usage import UsageLimits
 from pymongo.errors import DuplicateKeyError
 
 from server.agent.memory import MemoryProvider
-from server.agent.models import AgentAction, ChatCard, Conversation, Message, ToolCallRecord
+from server.agent.models import AgentAction, ChatAsk, ChatCard, Conversation, Message, ToolCallRecord
 from server.agent.platform_tools import INSTALL_TOOL, PLATFORM_TOOLS, SUGGEST_TOOL, AppOffers, offers_prompt
 from server.agent.protocol import ChatEvent, ChatRequest
 from server.agent.registry import build_toolset
@@ -90,6 +90,17 @@ async def _resolve_conversation(ctx: AppContext, conversation_id: str | None) ->
     return await ctx.repo(Conversation).get(conversation_id)
 
 
+def _asked(ask: ChatAsk) -> str:
+    """An asking turn's options as the model reads them next turn (chat-ask spec §1.5)."""
+    options = "; ".join(f"{option.label}={option.value}" for option in ask.options)
+    return f" [options: {options}]" + (" (multi)" if ask.multi else "")
+
+
+def _chose(values: Sequence[str]) -> str:
+    """What a tap picked, after its labels (spec §1.5): the model acts on these ids, not on the labels."""
+    return f" [chose: {', '.join(values)}]"
+
+
 async def _history(ctx: AppContext, conversation_id: str, *, max_chars: int, limit: int = 20) -> list[str]:
     """Recent turns as plain text, oldest first, under both bounds.
 
@@ -105,7 +116,8 @@ async def _history(ctx: AppContext, conversation_id: str, *, max_chars: int, lim
     is not worth a setting, `max_chars` keeps the prompt cheap and is the cost
     lever, so only that one is configurable. Oldest lines are the ones dropped, since
     recency is what the model needs, and a single line over the whole budget
-    yields no history at all rather than a sentence cut in half.
+    yields no history at all rather than a sentence cut in half. An ask's options and a tap's values follow the text
+    (chat-ask spec §1.5) and count against the budget.
     """
     recent = (
         await ctx.repo(Message)
@@ -120,6 +132,10 @@ async def _history(ctx: AppContext, conversation_id: str, *, max_chars: int, lim
         if not message.content:
             continue
         line = f"{message.role}: {message.content}"
+        if message.ask is not None:
+            line += _asked(message.ask)
+        if message.answer is not None:
+            line += _chose(message.answer.values)
         budget -= len(line)
         if budget < 0:
             break
@@ -225,7 +241,11 @@ async def run_turn(
         history = await _history(ctx, conversation_id, max_chars=settings.prompt_history_chars)
         try:
             prompt = await ctx.repo(Message).insert(
-                conversation_id=conversation_id, role="user", content=request.message, client_message_id=key
+                conversation_id=conversation_id,
+                role="user",
+                content=request.message,
+                client_message_id=key,
+                answer=request.answer,
             )
         except DuplicateKeyError:
             # The same message raced in on another request since the read above, and that one runs
@@ -279,6 +299,8 @@ async def run_turn(
             prompt_parts.append("Recent conversation:\n" + "\n".join(history))
         prompt_parts.append(_REPLY_LANGUAGE_RULE.format(opening=request.message[:80]))
 
+        # A tap's values ride on the live message as they do in history, so this turn acts on the ids (plan ruling 2).
+        prompt_text = request.message + (_chose(request.answer.values) if request.answer is not None else "")
         agent = Agent(
             model or settings.llm_model,
             tools=tools,
@@ -309,7 +331,7 @@ async def run_turn(
     # completion, an exception here, or `run_turn` itself being abandoned by
     # its caller.
     try:
-        async with aclosing(_stream(agent, request.message, by_wire, settings, tool_records)) as stream:
+        async with aclosing(_stream(agent, prompt_text, by_wire, settings, tool_records)) as stream:
             async for event in stream:
                 if event.type == "text" and event.text:
                     reply_chunks.append(event.text)
@@ -440,6 +462,8 @@ async def _replay(ctx: AppContext, prompt: Message) -> AsyncIterator[ChatEvent]:
     if reply.content:
         # Stored joined, so one chunk reads exactly as the live ones did once joined.
         yield ChatEvent.text_delta(reply.content)
+    if reply.ask is not None:
+        yield ChatEvent.ask_event(reply.ask)
     if reply.error_code is not None:
         # The turn failed after doing what it did; its replay fails the same way, not as a success.
         yield ChatEvent.error(reply.error_code)

@@ -510,6 +510,8 @@ class ChatViewModel(
                         m.copy(steps = resolveStep(m.steps, tool, event.ok ?: false))
                     }
                 }
+                // Drawn by Task 6 of the chat-ask plan; until then the question reads as the reply's text.
+                ChatEvent.Type.ask -> Unit
             }
         }
     }

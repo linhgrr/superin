@@ -14,10 +14,12 @@ from typing import Literal
 from pydantic import BaseModel, Field, field_validator
 
 # ChatCard lives in models because Message stores it; re-exported here as the wire contract.
-from server.agent.models import AgentAction, ChatCard, Conversation, Message, ReportReason
+from server.agent.models import AgentAction, ChatAnswer, ChatAsk, ChatCard, Conversation, Message, ReportReason
 from server.sdk import UtcMillis
 
-EventType = Literal["text", "tool_started", "tool_finished", "card", "app_suggestion", "app_installed", "done", "error"]
+EventType = Literal[
+    "text", "tool_started", "tool_finished", "card", "app_suggestion", "app_installed", "ask", "done", "error"
+]
 
 
 class ReportRequest(BaseModel):
@@ -35,6 +37,9 @@ class ChatRequest(BaseModel):
     # Minted by the client once per message and resent on every retry of it: a retry of a turn
     # the server already ran replays it rather than running its tools again.
     client_message_id: str | None = Field(default=None, min_length=1, max_length=64)
+    # A tap on the latest reply's options (chat-ask spec §1.4); `message` still carries the labels the user sees.
+    # Checked against the stored ask before the stream opens (api.check_answer).
+    answer: ChatAnswer | None = None
 
     @field_validator("message")
     @classmethod
@@ -86,6 +91,7 @@ class ChatEvent(BaseModel):
     conversation_id: str | None = None
     error_code: str | None = None
     app_id: str | None = None  # set on `app_suggestion` and `app_installed`
+    ask: ChatAsk | None = None  # set on `ask`
 
     def to_sse_data(self) -> str:
         # exclude_none because this is emitted once per streamed token; the
@@ -121,6 +127,10 @@ class ChatEvent(BaseModel):
         return cls(type="app_installed", app_id=app_id)
 
     @classmethod
+    def ask_event(cls, ask: ChatAsk) -> "ChatEvent":
+        return cls(type="ask", ask=ask)
+
+    @classmethod
     def done(cls, message_id: str, conversation_id: str) -> "ChatEvent":
         return cls(type="done", message_id=message_id, conversation_id=conversation_id)
 
@@ -149,6 +159,8 @@ class MessageOut(BaseModel):
     cards: list[ChatCard] = Field(default_factory=list)
     suggested_apps: list[str] = Field(default_factory=list)
     installed_apps: list[str] = Field(default_factory=list)
+    ask: ChatAsk | None = None
+    answer: ChatAnswer | None = None
     created_at: UtcMillis
 
 
@@ -161,6 +173,8 @@ def to_message_out(message: Message) -> MessageOut:
         cards=message.cards,
         suggested_apps=message.suggested_apps,
         installed_apps=message.installed_apps,
+        ask=message.ask,
+        answer=message.answer,
         created_at=message.created_at,
     )
 

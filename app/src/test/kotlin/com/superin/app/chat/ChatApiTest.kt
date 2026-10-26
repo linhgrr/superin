@@ -308,4 +308,17 @@ class ChatApiTest {
         assertEquals("older", messages.nextCursor)
         assertTrue(messages.items.single().toolCalls.isNullOrEmpty())
     }
+
+    @Test
+    fun `an ask event decodes its question and options`() = runTest {
+        val events = chatApi(
+            """data: {"type":"ask","ask":{"question":"Xoa Luong?","options":[""" +
+                """{"label":"Xoa","value":"tok","destructive":true},{"label":"Thoi","value":"keep"}]}}""" + "\n\n" +
+                """data: {"type":"done","message_id":"m","conversation_id":"c"}""" + "\n\n",
+        ).send("x", null).toList()
+
+        val ask = events.first { it.type == ChatEvent.Type.ask }.ask!!
+        assertEquals("Xoa Luong?", ask.question)
+        assertEquals(listOf("tok" to true, "keep" to false), ask.options.map { it.value to (it.destructive == true) })
+    }
 }

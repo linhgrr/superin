@@ -62,6 +62,7 @@ PLATFORM_ERROR_CODES: frozenset[str] = frozenset(
         "forbidden",
         "http_error",
         "internal_error",
+        "invalid_answer",
         "invalid_cursor",
         "invalid_google_token",
         "invalid_token",

@@ -36,7 +36,7 @@ fun Throwable.toUserMessage(pluginMessages: Map<String, UserMessage> = emptyMap(
         "rate_limited" -> UserMessage(R.string.superin_error_rate_limited)
         "quota_exceeded" -> UserMessage(R.string.superin_error_quota_exceeded)
         "invalid_cursor" -> UserMessage(R.string.superin_error_invalid_cursor)
-        "validation_error", "bad_request" -> UserMessage(R.string.superin_error_invalid_input)
+        "validation_error", "bad_request", "invalid_answer" -> UserMessage(R.string.superin_error_invalid_input)
         "conflict" -> UserMessage(R.string.superin_error_conflict)
         "schedule_limit_reached" -> UserMessage(R.string.superin_error_schedule_limit)
         "billing_disabled" -> UserMessage(R.string.superin_error_billing_unavailable)

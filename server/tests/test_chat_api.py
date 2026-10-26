@@ -3,6 +3,7 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
+from beanie import PydanticObjectId
 from httpx import ASGITransport, AsyncClient
 from pydantic_ai.exceptions import UserError
 from pydantic_ai.messages import ModelResponse, SystemPromptPart, TextPart, ToolCallPart, ToolReturnPart
@@ -10,7 +11,7 @@ from pydantic_ai.models import infer_model
 from pydantic_ai.models.function import FunctionModel
 
 from server.agent.api import chat, drain_chat_turns
-from server.agent.models import AgentAction, Conversation, Message, Report
+from server.agent.models import AgentAction, ChatAsk, ChatAskOption, Conversation, Message, Report
 from server.agent.protocol import ChatRequest
 from server.agent.registry import wire_name
 from server.main import create_app
@@ -816,3 +817,83 @@ async def test_the_users_own_message_cannot_be_reported(clean_db):
         user_message_id = next(m["id"] for m in items if m["role"] == "user")
         resp = await c.post(f"/v1/chat/messages/{user_message_id}/report", json={"reason": "other"}, headers=headers)
     assert resp.status_code == 404
+
+
+async def _asked(c, headers: dict, *, multi: bool = False) -> tuple[str, str]:
+    """A conversation whose latest reply asks VND, USD or EUR: its id and that reply's id."""
+    done = sse_events((await c.post("/v1/chat", json={"message": "lunch 14"}, headers=headers)).text)[-1]
+    reply = await Message.get(PydanticObjectId(done["message_id"]))
+    reply.ask = ChatAsk(
+        question="Which currency?",
+        options=[ChatAskOption(label=code, value=code) for code in ("VND", "USD", "EUR")],
+        multi=multi,
+    )
+    await reply.save()
+    return done["conversation_id"], done["message_id"]
+
+
+def _answering(cid: str | None, to: str, values: list[str], **extra) -> dict:
+    return {"message": ", ".join(values) or "x", "conversation_id": cid, "answer": {"to": to, "values": values}} | extra
+
+
+async def test_a_tap_on_the_latest_ask_runs_the_turn_and_is_stored(clean_db):
+    async for c in _client(_app()):
+        headers = auth_headers("d1")
+        cid, asked = await _asked(c, headers)
+        resp = await c.post("/v1/chat", json=_answering(cid, asked, ["USD"]), headers=headers)
+        stored = await Message.find_one(Message.user_id == "d1", Message.content == "USD")
+    assert resp.status_code == 200 and sse_events(resp.text)[-1]["type"] == "done"
+    assert (stored.answer.to, stored.answer.values) == (asked, ["USD"])
+
+
+async def test_an_answer_that_does_not_fit_the_latest_ask_is_refused_before_any_quota(clean_db):
+    # Two units: the asking turn and the good answer. Every refusal below must cost none, the last one included,
+    # which would otherwise be a 429.
+    async for c in _client(_app(quota_free_monthly=2)):
+        headers = auth_headers("d1")
+        cid, asked = await _asked(c, headers)
+        refused = [
+            await c.post("/v1/chat", json=body, headers=headers)
+            for body in (
+                _answering(cid, asked, ["GBP"]),  # not an option
+                _answering(cid, asked, ["VND", "USD"]),  # two on a single-choice ask
+                _answering(cid, "0" * 24, ["USD"]),  # not the latest assistant message
+                _answering(None, asked, ["USD"]),  # no conversation
+            )
+        ]
+        good = await c.post("/v1/chat", json=_answering(cid, asked, ["USD"]), headers=headers)
+        # Its reply is the latest assistant message now, and it asks nothing.
+        stale = await c.post("/v1/chat", json=_answering(cid, asked, ["EUR"]), headers=headers)
+    for resp in (*refused, stale):
+        assert (resp.status_code, resp.json()["error"]["code"]) == (422, "invalid_answer")
+    assert good.status_code == 200
+
+
+async def test_a_multi_answer_takes_several_values_but_never_one_twice(clean_db):
+    async for c in _client(_app()):
+        headers = auth_headers("d1")
+        cid, asked = await _asked(c, headers, multi=True)
+        twice = await c.post("/v1/chat", json=_answering(cid, asked, ["USD", "USD"]), headers=headers)
+        both = await c.post("/v1/chat", json=_answering(cid, asked, ["VND", "USD"]), headers=headers)
+    assert (twice.status_code, twice.json()["error"]["code"]) == (422, "invalid_answer")
+    assert both.status_code == 200
+
+
+async def test_an_answer_with_no_values_is_a_validation_error(clean_db):
+    async for c in _client(_app()):
+        headers = auth_headers("d1")
+        cid, asked = await _asked(c, headers)
+        resp = await c.post("/v1/chat", json=_answering(cid, asked, []), headers=headers)
+    assert (resp.status_code, resp.json()["error"]["code"]) == (422, "validation_error")
+
+
+async def test_a_retried_answer_replays_instead_of_being_checked_again(clean_db):
+    async for c in _client(_app()):
+        headers = auth_headers("d1")
+        cid, asked = await _asked(c, headers)
+        body = _answering(cid, asked, ["USD"], client_message_id="k-answer")
+        first = await c.post("/v1/chat", json=body, headers=headers)
+        # The ask is no longer the latest reply; the retry is still the same message and replays.
+        retry = await c.post("/v1/chat", json=body, headers=headers)
+    assert first.status_code == retry.status_code == 200
+    assert sse_events(retry.text)[-1] == sse_events(first.text)[-1]
