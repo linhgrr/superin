@@ -683,7 +683,13 @@ internal fun goalCardOf(card: ChatCard): GoalCard? {
 internal fun goalCardFill(card: GoalCard): Float =
     BigDecimal(card.progress).divide(BigDecimal(card.target), MathContext.DECIMAL32).toFloat().coerceIn(0f, 1f)
 
-/** What expenses.income puts in its card (apps/expenses/service/tools.py `_income_card`, spec §5.2). */
+/** An income card's two events (audit A3 §3.6): its header reads Income logged or Income updated. */
+internal enum class IncomeEvent { Logged, Updated }
+
+/**
+ * What expenses.income and expenses.income_update put in their card (apps/expenses/service/tools.py `_income_card`,
+ * spec §5.2).
+ */
 internal data class IncomeCard(
     val incomeId: String,
     val title: String,
@@ -692,13 +698,18 @@ internal data class IncomeCard(
     val day: LocalDate,
     // The month's Left in [currency] after this income; below 0 is over.
     val left: String,
+    val event: IncomeEvent,
     val cardId: String?,
 )
 
 /** An income card with every one of its seven params readable, else null (the AppEntry then draws the default). */
 internal fun incomeCardOf(card: ChatCard): IncomeCard? {
     val p = card.params.orEmpty()
-    if (p["event"] != INCOME_EVENT) return null
+    val event = when (p["event"]) {
+        "income_logged" -> IncomeEvent.Logged
+        "income_updated" -> IncomeEvent.Updated
+        else -> return null
+    }
     fun text(key: String) = p[key]?.ifEmpty { null }
     fun decimal(key: String) = text(key)?.takeIf { it.toBigDecimalOrNull() != null }
     return IncomeCard(
@@ -708,6 +719,7 @@ internal fun incomeCardOf(card: ChatCard): IncomeCard? {
         currency = text("currency") ?: return null,
         day = text("day")?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return null,
         left = decimal("left") ?: return null,
+        event = event,
         cardId = card.id,
     )
 }
@@ -756,7 +768,12 @@ internal fun IncomeChatCard(card: IncomeCard, onOpen: (() -> Unit)?) {
         icon = AppIcon.Drawable(R.drawable.expenses_ic_app),
         accent = EXPENSES_ACCENT,
         appName = stringResource(R.string.expenses_title),
-        event = stringResource(R.string.expenses_card_income_logged),
+        event = stringResource(
+            when (card.event) {
+                IncomeEvent.Logged -> R.string.expenses_card_income_logged
+                IncomeEvent.Updated -> R.string.expenses_card_income_updated
+            },
+        ),
         onClick = onOpen,
         actions = onOpen?.let { open -> { CardAction(stringResource(R.string.expenses_card_open_income), open) } },
     ) {
@@ -789,11 +806,15 @@ private fun IncomeChatCardDark() = IncomeChatCardPreview()
 
 @Composable
 private fun IncomeChatCardPreview() {
-    val logged = IncomeCard("i1", "Lương", "20000000", "VND", LocalDate.of(2026, 10, 5), "17000000", null)
+    val logged =
+        IncomeCard("i1", "Lương", "20000000", "VND", LocalDate.of(2026, 10, 5), "17000000", IncomeEvent.Logged, null)
     SuperinTheme {
         Column(Modifier.padding(Spacing.base)) {
             IncomeChatCard(logged, onOpen = {})
-            IncomeChatCard(logged.copy(title = "Hoàn tiền", amount = "200000", left = "-250000"), onOpen = {})
+            IncomeChatCard(
+                logged.copy(title = "Hoàn tiền", amount = "200000", left = "-250000", event = IncomeEvent.Updated),
+                onOpen = {},
+            )
         }
     }
 }

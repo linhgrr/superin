@@ -9,8 +9,8 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.util.Locale
 
-/** The income card's event (apps/expenses/service/tools.py `_income_card`, Phase 4 spec §5.2). */
-internal const val INCOME_EVENT = "income_logged"
+/** The income card's events (apps/expenses/service/tools.py `_income_card`, Phase 4 spec §5.2, audit A3 §3.6). */
+internal val INCOME_EVENTS = setOf("income_logged", "income_updated")
 
 /** An income row's glyph (ruling 13), drawn where an expense row draws its category. */
 internal const val INCOME_GLYPH = "💵"
