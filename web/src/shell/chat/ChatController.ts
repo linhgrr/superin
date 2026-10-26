@@ -48,6 +48,8 @@ type Turn = {
   announced: Set<string>;
   /** The tap this message answers an ask with (chat-ask spec §1.4), sent again on every attempt; null when typed. */
   answer: ChatAnswer | null;
+  /** The user bubble's displayKey: a refused answer takes it away, so its ask opens again. */
+  userKey: string;
 };
 
 /**
@@ -123,15 +125,19 @@ export class ChatController {
     const trimmed = text.trim();
     // The turn's key first: tests pin it as the first uuid a send draws.
     const key = this.uuid();
+    const mine = this.bubble(trimmed, true, answer);
     // error and the quota flags clear in the same update that starts the turn: the server is the
     // only authority on quota, and the screen never shows last turn's failure under this turn's spinner.
     this.update((s) => ({
       ...s,
-      messages: [...s.messages, this.bubble(trimmed, true, answer)],
+      messages: [...s.messages, mine],
       streaming: true, error: null, retryable: false, quotaExhausted: false, quotaResetsAt: null,
     }));
     this.failedTurn = null;
-    this.runTurn({ text: trimmed, key, conversationId: this.conversationId, replyKey: null, announced: new Set(), answer });
+    this.runTurn({
+      text: trimmed, key, conversationId: this.conversationId, replyKey: null, announced: new Set(), answer,
+      userKey: mine.displayKey,
+    });
   }
 
   /** Sends the failed turn again under its own key; the user's bubble stays, the failed reply goes. */
@@ -174,6 +180,7 @@ export class ChatController {
         if (signal.aborted || this.generation !== generation) {
           // stale turn: its failure belongs to a conversation or account the user left
         } else if (e instanceof ApiError && e.code === "quota_exceeded") {
+          this.withdrawAnswer(turn);
           const raw = e.paramString("resets_at");
           let resetsAt: number | null = null;
           try {
@@ -186,6 +193,7 @@ export class ChatController {
           // Only a lost answer is worth the same key again: a refusal would refuse again.
           const lost = !(e instanceof ApiError);
           if (lost) this.failedTurn = turn;
+          else this.withdrawAnswer(turn);
           this.update((s) => ({ ...s, error: toUserMessage(e), retryable: lost }));
         }
       } finally {
@@ -276,6 +284,16 @@ export class ChatController {
         }
       }
     }
+  }
+
+  /**
+   * A refused answer (a stale or spent ask, the quota) stored nothing, so its bubble goes: left standing, it would
+   * draw the ask as answered and locked, and a delete would look confirmed. The ask opens again, and the error or
+   * quota row says why. A lost answer keeps its bubble for Retry; a typed message keeps it too.
+   */
+  private withdrawAnswer(turn: Turn): void {
+    if (turn.answer === null) return;
+    this.update((s) => ({ ...s, messages: s.messages.filter((m) => m.displayKey !== turn.userKey) }));
   }
 
   /** Takes a lost attempt's half-drawn reply away; the next attempt draws all of it again. */

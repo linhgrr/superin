@@ -527,6 +527,31 @@ test("a retry of an answer sends the same answer again", async () => {
   expect(c.getState().messages.filter((m) => m.fromUser)).toHaveLength(1);
 });
 
+test("a refused answer leaves its ask open", async () => {
+  for (const refusal of [new ApiError("invalid_answer", 422), new ApiError("quota_exceeded", 429)]) {
+    const c = make(fakeApi(() => { throw refusal; }, {
+      messages: transcripts({
+        c1: {
+          items: [
+            message("m1", "user", "xoa luong", "2026-10-26T10:00:00Z"),
+            { ...message("m2", "assistant", "Xoa Luong?", "2026-10-26T10:00:01Z"), ask: deleteAsk() },
+          ],
+        },
+      }).messages,
+    }));
+    c.loadConversation("c1");
+    await flush();
+    c.answer("m2", ["Xoa"], ["tok"]);
+    await flush();
+    const state = c.getState();
+    // The tap is gone, not shown as sent: the ask is open again, and the error or quota row says why.
+    expect(state.messages.map((m) => m.text)).toEqual(["xoa luong", "Xoa Luong?"]);
+    expect(askStates(state.messages)).toEqual({ m2: { kind: "open" } });
+    expect(state.error !== null || state.quotaExhausted).toBe(true);
+    expect(state.retryable).toBe(false);
+  }
+});
+
 test("a reopened conversation brings back an ask, its answer and its waiting steps", async () => {
   const c = make(fakeApi(() => events(), {
     messages: transcripts({

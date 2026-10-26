@@ -180,7 +180,8 @@ export function ChatBubble({
           </motion.div>
         )}
         {message.ask && askState && (
-          <motion.div key="ask" {...rowMotion} className="self-stretch">
+          // Position only: the Send button coming in grows the row, and the chips must not scale-squash.
+          <motion.div key="ask" {...rowMotion} layout="position" className="self-stretch">
             <ChatAskChips ask={message.ask} state={askState} enabled={askEnabled} onAnswer={onAnswer} onOther={onOther} />
           </motion.div>
         )}
