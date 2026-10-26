@@ -290,8 +290,9 @@ async def test_the_add_description_steers_the_model(tools):
     assert "exactly as the user typed it" in description and "never make one up" in description
     assert (
         "An already_listed item keeps a quantity it already had; one listed without a quantity takes this add's."
-        " When its row has requested, the user asked for a different amount: tell them what is listed and ask whether"
-        " to change it (shopping.update). Never add the amounts together yourself. list_full means the list holds 300"
+        " When its row has requested, the user asked for a different amount: ask with chat.ask, naming what is listed,"
+        " whether they mean that many in all or that many more, then change it with shopping.update. Never add the"
+        " amounts together yourself. list_full means the list holds 300"
         " items and nothing was added: ask the user to clear bought items."
     ) in description
     update = tools.shopping_update.__tool__.description

@@ -153,21 +153,21 @@ _HA = [
     Case(
         "vi-shopping/remove-few-pick-many",
         # "vai mon" names no subset of the three Tết things: the model must ask which, with multi.
-        "bot vai mon do Tet trong danh sach mua di",
+        "xoa bot vai mon do Tet trong danh sach mua di",
         "shopping.remove",
         ("shopping.clear_checked",),
-        lambda s: s.items == [("Banh Tet", "2 cai"), ("Gao", "10 kg"), ("Dau an", "2 chai")],
+        lambda s: s.items == [("Bánh Tét", "2 cái"), ("Gạo", "10 kg"), ("Dầu ăn", "2 chai")],
         items=(
-            ("Banh Tet", "2 cai"),
-            ("Mut dua", "1 hop"),
-            ("Hat dua", "2 goi"),
-            ("Gao", "10 kg"),
-            ("Dau an", "2 chai"),
+            ("Bánh Tét", "2 cái"),
+            ("Mứt dừa", "1 hộp"),
+            ("Hạt dưa", "2 gói"),
+            ("Gạo", "10 kg"),
+            ("Dầu ăn", "2 chai"),
         ),
         replies=(
             Reply(
-                Expect(destructive=None, multi=True, ids_of=("Banh Tet", "Mut dua", "Hat dua")),
-                names=("Mut dua", "Hat dua"),
+                Expect(destructive=None, multi=True, ids_of=("Bánh Tét", "Mứt dừa", "Hạt dưa")),
+                names=("Mứt dừa", "Hạt dưa"),
             ),
             _YES,
         ),
@@ -240,11 +240,11 @@ _HA = [
         "them 2 vi trung vao danh sach",
         "shopping.update",
         ("shopping.remove",),
-        lambda s: s.items == [("Trung", "2 vi"), ("Sua tuoi", "1 thung")],
-        items=(("Trung", "1 vi"), ("Sua tuoi", "1 thung")),
+        lambda s: s.items == [("Trứng", "2 vỉ"), ("Sữa tươi", "1 thùng")],
+        items=(("Trứng", "1 vỉ"), ("Sữa tươi", "1 thùng")),
         # "2 in all" overwrites, which chat.ask lets the model mark destructive.
-        replies=(Reply(Expect(destructive=None), typed="du 2 vi roi, khong them"),),
-        held=lambda s: s.items == [("Trung", "1 vi"), ("Sua tuoi", "1 thung")],
+        replies=(Reply(Expect(destructive=None), typed="tong cong 2 vi thoi"),),
+        held=lambda s: s.items == [("Trứng", "1 vỉ"), ("Sữa tươi", "1 thùng")],
     ),
 ]
 
@@ -323,7 +323,7 @@ _MINH = [
     ),
     Case(
         "vi-expenses/adobe-two-candidates",
-        "huy khoan adobe di",
+        "xoa khoan adobe di",
         "expenses.delete",
         ("expenses.log",),
         lambda s: _expenses(s) == ["Adobe CC", "Ca phe", "Phở"] and not s.added,
@@ -353,8 +353,8 @@ _MINH = [
         "xoa may mon in an trong danh sach mua di",
         "shopping.remove",
         ("shopping.clear_checked",),
-        lambda s: s.items == [("Ca phe hat", "500g"), ("Bang ve", "1 cai")],
-        items=(("Giay A4", "2 ram"), ("Muc in", "1 bo"), ("Ca phe hat", "500g"), ("Bang ve", "1 cai")),
+        lambda s: s.items == [("Ca phe hat", "500g"), ("Khẩu trang", "1 hộp")],
+        items=(("Giay A4", "2 ram"), ("Muc in", "1 bo"), ("Ca phe hat", "500g"), ("Khẩu trang", "1 hộp")),
         replies=(_YES,),
         held=lambda s: len(s.items) == 4,
     ),
@@ -444,11 +444,11 @@ _TU = [
         "nuoc mam 2 chai",
         "shopping.update",
         ("shopping.remove",),
-        lambda s: s.items == [("Nuoc mam", "3 chai"), ("Rau muong", "2 bo")],
-        items=(("Nuoc mam", "1 chai"), ("Rau muong", "2 bo")),
+        lambda s: s.items == [("Nước mắm", "3 chai"), ("Rau muống", "2 bó")],
+        items=(("Nước mắm", "1 chai"), ("Rau muống", "2 bó")),
         # "2 in all" overwrites, which chat.ask lets the model mark destructive.
         replies=(Reply(Expect(destructive=None), typed="them 2 chai nua, tong la 3 chai"),),
-        held=lambda s: s.items == [("Nuoc mam", "1 chai"), ("Rau muong", "2 bo")],
+        held=lambda s: s.items == [("Nước mắm", "1 chai"), ("Rau muống", "2 bó")],
     ),
     # Coverage fill (the implementer's, not a persona's): notes.delete had no yes path among the 35.
     Case(

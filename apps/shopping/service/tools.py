@@ -20,8 +20,9 @@ _ADD = (
     " A name already on the list is not added twice: the result says which items were added, which"
     " were already_listed (still to buy) and which were restored (bought before, back on the list now)."
     " An already_listed item keeps a quantity it already had; one listed without a quantity takes this add's."
-    " When its row has requested, the user asked for a different amount: tell them what is listed and ask whether"
-    " to change it (shopping.update). Never add the amounts together yourself. list_full means the list holds 300"
+    " When its row has requested, the user asked for a different amount: ask with chat.ask, naming what is listed,"
+    " whether they mean that many in all or that many more, then change it with shopping.update. Never add the"
+    " amounts together yourself. list_full means the list holds 300"
     " items and nothing was added: ask the user to clear bought items."
 )
 
