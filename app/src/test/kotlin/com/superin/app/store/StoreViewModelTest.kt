@@ -354,6 +354,59 @@ class StoreViewModelTest {
     }
 
     @Test
+    fun `a pull in flight when the agent installs does not land its pre-install catalogue`() = runTest(dispatcher) {
+        val pullGate = CompletableDeferred<Unit>()
+        var listCalls = 0
+        val http = platformHttp(dispatcher) {
+            listCalls++
+            // The pull (second GET) was issued before the install and answers with the old state, late.
+            val body = if (listCalls <= 2) LIST_BODY_NOT_INSTALLED else LIST_BODY_INSTALLED
+            if (listCalls == 2) pullGate.await()
+            respond(body, HttpStatusCode.OK, JSON_HEADERS)
+        }
+        val vm = storeViewModel(http)
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        vm.installedByAgent("todo")
+        dispatcher.scheduler.advanceUntilIdle()
+        pullGate.complete(Unit)
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(true, (vm.state.value as ScreenState.Data).value.apps.single().installed)
+        // First load, the stale pull, and the re-ask that superseded it.
+        assertEquals(3, listCalls)
+    }
+
+    @Test
+    fun `an agent install leaves a user install of the same app in flight`() = runTest(dispatcher) {
+        val installGate = CompletableDeferred<Unit>()
+        val http = platformHttp(dispatcher) { request ->
+            if (request.method == HttpMethod.Post) {
+                installGate.await()
+                respond("", HttpStatusCode.NoContent)
+            } else {
+                respond(LIST_BODY_NOT_INSTALLED, HttpStatusCode.OK, JSON_HEADERS)
+            }
+        }
+        val vm = storeViewModel(http)
+        vm.refresh()
+        dispatcher.scheduler.advanceUntilIdle()
+        vm.install("todo")
+        dispatcher.scheduler.advanceUntilIdle()
+
+        vm.installedByAgent("todo")
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue("todo" in (vm.state.value as ScreenState.Data).value.pending)
+        installGate.complete(Unit)
+        dispatcher.scheduler.advanceUntilIdle()
+        assertTrue((vm.state.value as ScreenState.Data).value.pending.isEmpty())
+    }
+
+    @Test
     fun `Install on an unentitled premium row opens billing instead of setting an error`() = runTest(dispatcher) {
         // premium_required is the server refusing an Install the user cannot pay for yet
         // -- the billing screen IS the response to that, not a dead error message, so this

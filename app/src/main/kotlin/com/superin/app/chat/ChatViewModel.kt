@@ -299,6 +299,12 @@ private class Turn(
     val text: String,
     val key: String,
     val conversationId: String?,
+    /**
+     * Apps already announced on [ChatViewModel.appsInstalled] for this message, kept across a re-attach and a
+     * [ChatViewModel.retry] (they share it): the server replays the turn's events into a fresh bubble, and the
+     * store must hear each install once.
+     */
+    val announced: MutableSet<String> = mutableSetOf(),
 ) {
     /**
      * The reply bubble's [ChatMessage.displayKey], not its index: `loadOlderMessages` prepends a
@@ -374,7 +380,7 @@ class ChatViewModel(
                 retryable = false,
             )
         }
-        runTurn(Turn(turn.text, turn.key, turn.conversationId))
+        runTurn(Turn(turn.text, turn.key, turn.conversationId, turn.announced))
     }
 
     private fun runTurn(turn: Turn) {
@@ -478,15 +484,11 @@ class ChatViewModel(
                     }
                 }
                 ChatEvent.Type.app_installed -> event.appId?.let { id ->
-                    var fresh = false
                     updateReply(replyBubble(turn)) { m ->
-                        if (id in m.installedApps) {
-                            m
-                        } else {
-                            m.copy(installedApps = m.installedApps + id).also { fresh = true }
-                        }
+                        if (id in m.installedApps) m else m.copy(installedApps = m.installedApps + id)
                     }
-                    if (fresh) _appsInstalled.tryEmit(id)
+                    // From the turn's own set, outside the state update (which may re-run on a CAS retry).
+                    if (turn.announced.add(id)) _appsInstalled.tryEmit(id)
                 }
                 ChatEvent.Type.done -> {
                     conversationId = event.conversationId ?: conversationId

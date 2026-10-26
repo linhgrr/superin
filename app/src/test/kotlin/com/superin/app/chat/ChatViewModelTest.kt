@@ -1413,6 +1413,27 @@ class ChatViewModelTest {
     }
 
     @Test
+    fun `an install announced before a stream drop is not announced again by the re-attach`() = runTest(dispatcher) {
+        val installed = ChatEvent(type = ChatEvent.Type.app_installed, appId = "habits")
+        val api = AttemptsChatApi(
+            Attempt(listOf(installed), fail = java.io.IOException("reset")),
+            Attempt(listOf(installed, text("Added Habits."), done("m", "c"))),
+        )
+        val vm = ChatViewModel(api)
+        val told = mutableListOf<String>()
+        backgroundScope.launch(UnconfinedTestDispatcher(dispatcher.scheduler)) {
+            vm.appsInstalled.collect { told += it }
+        }
+
+        vm.send("track my habits")
+        advanceUntilIdle()
+
+        assertEquals(2, api.keys.size)
+        assertEquals(listOf("habits"), vm.state.value.messages.last().installedApps)
+        assertEquals(listOf("habits"), told)
+    }
+
+    @Test
     fun `when asking again fails too, retry sends the same key and keeps one user bubble`() = runTest(dispatcher) {
         val api = AttemptsChatApi(
             Attempt(emptyList(), fail = ChatStreamTruncatedException()),

@@ -377,10 +377,25 @@ class StoreViewModel(
      * exactly as a successful [install] applies its result, with no request -- the server already did it.
      * A no-op off [ScreenState.Data], like [withInstalled]; the next catalogue load carries the fact.
      */
-    fun installedByAgent(appId: String) = applyInstalled(appId, installed = true)
+    fun installedByAgent(appId: String) = applyInstalled(appId, installed = true, settlesPending = false)
 
-    private fun applyInstalled(appId: String, installed: Boolean) {
-        store.update { it.copy(screen = it.screen.withInstalled(appId, installed), pending = it.pending - appId) }
+    /**
+     * The one place a confirmed install/uninstall lands in the catalogue, for [mutate] and [installedByAgent] alike.
+     *
+     * @param settlesPending true when this applies the result of a request this ViewModel itself made, so the id's
+     *   in-flight mark clears in the same emission; false for a fact learned elsewhere (the agent), where a user's
+     *   own request for the same app may still be in flight and keeps its spinner and guard.
+     */
+    private fun applyInstalled(appId: String, installed: Boolean, settlesPending: Boolean) {
+        store.update {
+            it.copy(
+                screen = it.screen.withInstalled(appId, installed),
+                pending = if (settlesPending) it.pending - appId else it.pending,
+            )
+        }
+        // A pull issued while the server changed has a request out against pre-change state, and its answer would
+        // land over the flip. Ask again rather than drop it: [refresh] cancels the stale load.
+        if (refreshJob?.isActive == true) refresh()
     }
 
     /**
@@ -411,12 +426,8 @@ class StoreViewModel(
                 // what changed, and the GET this used to issue could only disagree with it
                 // by being older. Nothing can land in between either: `block()` throws on
                 // cancellation, so no suspension point separates its return from this write.
-                applyInstalled(appId, installed)
-                // A pull issued while that POST was in flight has a request out against
-                // pre-mutation server state, and its answer would land over the flip. Ask
-                // again rather than drop it: [refresh] cancels the stale load, and the pull
-                // was a request for current data, which this is.
-                if (refreshJob?.isActive == true) refresh()
+                // Also re-asks a pull that was in flight (see [applyInstalled]).
+                applyInstalled(appId, installed, settlesPending = true)
                 if (installed) {
                     _installed.tryEmit(appId)
                     _planStale.tryEmit(Unit)
