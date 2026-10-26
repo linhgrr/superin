@@ -776,3 +776,63 @@ test("an install keeps the saved catalogue current, so an offline cold open show
   await flush();
   expect(cold.entitledAppIds()).toEqual(new Set(["todo"]));
 });
+
+test("an app the agent added shows as installed without a request", async () => {
+  const { api, calls } = fakeApi();
+  const c = make(api);
+  c.refresh();
+  await flush();
+  const listed = calls.list;
+
+  c.installedByAgent("todo");
+  await flush();
+
+  const row = data(c).value.apps.find((a) => a.id === "todo");
+  expect(row?.installed).toBe(true);
+  expect(row?.entitled).toBe(true);
+  expect(calls.install).toEqual([]);
+  expect(calls.list).toBe(listed);
+});
+
+test("a pull in flight when the agent installs does not land its pre-install catalogue", async () => {
+  const pullGate = Promise.withResolvers<void>();
+  const { api, calls } = fakeApi({
+    listApps: async () => {
+      // The pull (second call) was issued before the install and answers with the old state, late.
+      const n = calls.list;
+      if (n === 2) await pullGate.promise;
+      return n <= 2 ? NOT_INSTALLED : INSTALLED;
+    },
+  });
+  const c = make(api);
+  c.refresh();
+  await flush();
+  c.refresh();
+  await flush();
+
+  c.installedByAgent("todo");
+  await flush();
+  pullGate.resolve();
+  await flush();
+
+  expect(data(c).value.apps[0].installed).toBe(true);
+  // First load, the stale pull, and the re-ask that superseded it.
+  expect(calls.list).toBe(3);
+});
+
+test("an agent install leaves a user install of the same app in flight", async () => {
+  const gate = Promise.withResolvers<void>();
+  const c = make(installOnDemand(gate).api);
+  c.refresh();
+  await flush();
+  c.install("todo");
+  await flush();
+
+  c.installedByAgent("todo");
+  await flush();
+
+  expect(data(c).value.pending.has("todo")).toBe(true);
+  gate.resolve();
+  await flush();
+  expect(data(c).value.pending.size).toBe(0);
+});

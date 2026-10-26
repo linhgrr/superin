@@ -366,3 +366,13 @@ TodoChatCardTest.kt: tapping the toggle row toggles and does not open — Compos
 TodoChatCardTest.kt: the card says what happened and shows the task — Compose UI test; the web has no component tests
 TodoChatCardTest.kt: ticking the box asks to toggle, and an uninstalled app shows no Open — Compose UI test; the web has no component tests
 TodoChatCardTest.kt: two cards about the same task and event keep their own state — ported in todoLogic.test.ts as the card key test
+ChatSuggestionCardTest.kt: a premium app wears the premium pill — Compose UI test; the web has no component tests
+ChatSuggestionCardTest.kt: an added card says so and opens the app — Compose UI test; the web has no component tests
+ChatSuggestionCardTest.kt: an app not installed asks, says what it is, and offers install and not now — Compose UI test; the web has no component tests
+ChatSuggestionCardTest.kt: an enabled undo calls onUndo — Compose UI test; the web has no component tests
+ChatSuggestionCardTest.kt: an install in flight shows progress and ignores taps — Compose UI test; the web has no component tests
+ChatSuggestionCardTest.kt: an offer has no see premium and no open — Compose UI test; the web has no component tests
+ChatSuggestionCardTest.kt: an upgrade card names Premium, offers not now and see premium, and never installs — Compose UI test; the web has no component tests
+ChatSuggestionCardTest.kt: installed with no earlier message to re-send has no try again — Compose UI test; the web has no component tests
+ChatSuggestionCardTest.kt: once installed it says so and offers try again — Compose UI test; the web has no component tests
+ChatSuggestionCardTest.kt: undo waits for the turn to end, then uninstalls — Compose UI test; the web has no component tests

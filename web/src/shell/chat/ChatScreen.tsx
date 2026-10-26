@@ -57,6 +57,8 @@ export type ChatScreenProps = {
   /** False while the browser is offline: the composer cannot send (spec decision 4). */
   online: boolean;
   onInstall(appId: string): void;
+  /** Undo on an app the agent added: the Store's uninstall. */
+  onUninstall(appId: string): void;
   onBrowseStore(): void;
   onUpgrade(): void;
   onSend(text: string): void;
@@ -81,7 +83,7 @@ export type ChatScreenProps = {
 
 /** The Chat tab's integration half (ChatRoute in ChatScreen.kt): subscribes and wires callbacks. */
 export function ChatRoute({
-  controller, platform, givenName, storeState, entitledAppIds, entitlement, onInstall, onBrowseStore, onUpgrade,
+  controller, platform, givenName, storeState, entitledAppIds, entitlement, onInstall, onUninstall, onBrowseStore, onUpgrade,
 }: {
   controller: ChatController;
   platform: PlatformContext;
@@ -90,6 +92,7 @@ export function ChatRoute({
   entitledAppIds: ReadonlySet<string> | null;
   entitlement: EntitlementOut | null;
   onInstall(appId: string): void;
+  onUninstall(appId: string): void;
   onBrowseStore(): void;
   onUpgrade(): void;
 }) {
@@ -142,6 +145,7 @@ export function ChatRoute({
       entitlement={entitlement}
       online={online}
       onInstall={onInstall}
+      onUninstall={onUninstall}
       onBrowseStore={onBrowseStore}
       onUpgrade={onUpgrade}
       {...actions}
@@ -154,7 +158,7 @@ export function ChatRoute({
  * own scroll, and the quota, error and notice rows over the composer, whose "+" opens the Apps sheet.
  */
 export function ChatScreen({
-  state, platform, now, givenName, apps, pendingInstalls, installed, entitledAppIds, entitlement, online, onInstall, onBrowseStore, onUpgrade, onSend,
+  state, platform, now, givenName, apps, pendingInstalls, installed, entitledAppIds, entitlement, online, onInstall, onUninstall, onBrowseStore, onUpgrade, onSend,
   onRetry, onOpenHistory, onCloseHistory, onOpenConversation, onDeleteConversation, onLoadMoreHistory, onNewConversation, onLoadOlder,
   onReport, onDismissSuggestion, onCopy, onOpenCard, onConsumePrefill, onFocusHandled, onClearNotice,
 }: ChatScreenProps) {
@@ -172,10 +176,12 @@ export function ChatScreen({
   const [appsOpen, setAppsOpen] = useState(false);
   const appsHintId = useId();
 
+  // Null while the plan is unknown: no offer or upgrade card promises anything about it (shownSuggestions).
+  const premiumActive = entitlement === null ? null : entitlement.premium_active;
   const dismissed = useMemo(() => new Set(state.dismissedSuggestions), [state.dismissedSuggestions]);
   const visible = useMemo(
-    () => visibleMessages(state.messages, BUNDLED_BY_ID, apps, dismissed),
-    [state.messages, apps, dismissed],
+    () => visibleMessages(state.messages, BUNDLED_BY_ID, apps, dismissed, premiumActive),
+    [state.messages, apps, dismissed, premiumActive],
   );
   const retryText = useMemo(() => retryTexts(visible), [visible]);
   const newest = visible.at(-1);
@@ -413,6 +419,11 @@ export function ChatScreen({
                         onOpenCard={onOpenCard}
                         onInstall={onInstall}
                         onDismissSuggestion={onDismissSuggestion}
+                        premiumActive={premiumActive}
+                        turnRunning={state.streaming}
+                        onUpgrade={onUpgrade}
+                        onUninstall={onUninstall}
+                        onOpenApp={(id) => onOpenCard(routeOf(id))}
                       />
                     </motion.div>
                   ))}

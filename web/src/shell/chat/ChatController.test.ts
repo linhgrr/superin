@@ -173,6 +173,54 @@ test("an app suggestion lands on the reply once, however often it repeats", asyn
   expect(c.getState().messages[1].suggestedApps).toEqual(["notes"]);
 });
 
+test("an app_installed event lands on the reply once and tells the store", async () => {
+  const installed = { type: "app_installed", app_id: "habits" } as ChatEvent;
+  const c = make(fakeApi(() => events(installed, installed, { type: "text", text: "Added Habits." } as ChatEvent, { type: "done" } as ChatEvent)));
+  const told: string[] = [];
+  c.onAppInstalled((id) => told.push(id));
+  c.send("track my habits");
+  await flush();
+  expect(c.getState().messages[1].installedApps).toEqual(["habits"]);
+  expect(told).toEqual(["habits"]);
+});
+
+test("a reloaded turn keeps the apps the agent added", async () => {
+  const api = fakeApi(() => events(), {
+    messages: async () => ({
+      items: [{ id: "m2", role: "assistant", content: "Added Habits.", created_at: "2026-10-03T10:00:01Z", installed_apps: ["habits"] }],
+      next_cursor: null,
+    }) as never,
+  });
+  const c = make(api);
+  const told: string[] = [];
+  c.onAppInstalled((id) => told.push(id));
+  c.loadConversation("c1");
+  await flush();
+  expect(c.getState().messages.at(-1)?.installedApps).toEqual(["habits"]);
+  expect(told).toEqual([]);
+});
+
+test("an install announced before a stream drop is not announced again by the re-attach", async () => {
+  const installed = { type: "app_installed", app_id: "habits" } as ChatEvent;
+  let attempt = 0;
+  const api = fakeApi(async function* () {
+    attempt++;
+    yield installed;
+    if (attempt === 1) throw new ChatStreamTruncatedError();
+    yield { type: "text", text: "Added Habits." } as ChatEvent;
+    yield { type: "done" } as ChatEvent;
+  });
+  const c = make(api);
+  const told: string[] = [];
+  c.onAppInstalled((id) => told.push(id));
+  c.send("track my habits");
+  await flush();
+  await flush();
+  expect(api.sends).toHaveLength(2);
+  expect(c.getState().messages.at(-1)?.installedApps).toEqual(["habits"]);
+  expect(told).toEqual(["habits"]);
+});
+
 test("a turn in flight when the account signs out cannot land in the next one", async () => {
   let release!: () => void;
   const gate = new Promise<void>((r) => (release = r));

@@ -1,5 +1,6 @@
 "use client";
 import { useSyncExternalStore } from "react";
+import { event } from "@/platform/event";
 import { ApiError, toUserMessage } from "@/platform/errors";
 import { isOnline, OFFLINE_WRITE } from "@/platform/online";
 import { errorShown, failing, loadFailed, refreshing, type ScreenState } from "@/platform/screenState";
@@ -60,18 +61,6 @@ const without = (set: ReadonlySet<string>, id: string): ReadonlySet<string> => {
 
 const sameIds = (a: ReadonlySet<string> | null, b: ReadonlySet<string> | null) =>
   a === b || (a !== null && b !== null && a.size === b.size && [...a].every((id) => b.has(id)));
-
-/** A one-shot event: a missed emission is dropped, as Kotlin's SharedFlow with no collector. */
-function event<T>() {
-  const fns = new Set<(v: T) => void>();
-  return {
-    on: (fn: (v: T) => void): (() => void) => {
-      fns.add(fn);
-      return () => void fns.delete(fn);
-    },
-    emit: (v: T) => fns.forEach((fn) => fn(v)),
-  };
-}
 
 /**
  * StoreViewModel.kt, framework-free. `work` becomes `scope`: every async body checks its signal before
@@ -170,6 +159,19 @@ export class StoreController {
 
   uninstall(appId: string): void {
     this.mutate(appId, false, () => this.api.uninstall(appId));
+  }
+
+  /**
+   * The agent installed `appId` server-side (the chat's `app_installed` event): the row becomes installed exactly
+   * as a successful install applies its result, with no request, no `onInstalled` banner and no plan re-read.
+   * A user's own request for the same app may still be in flight and keeps its spinner and guard (`pending` is
+   * not touched). A no-op off the data screen, like `withInstalled`; the next load carries the fact.
+   */
+  installedByAgent(appId: string): void {
+    this.write((s) => ({ ...s, screen: withInstalled(s.screen, appId, true) }));
+    if (this.snap.screen.kind === "data") void writeSnapshot(SNAPSHOT, this.snap.screen.value.apps);
+    // A pull issued while the server changed asked about pre-change state: ask again (the newest load wins).
+    if (this.loading) this.refresh();
   }
 
   /**

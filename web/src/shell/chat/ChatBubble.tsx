@@ -16,7 +16,7 @@ import type { ChatMessage } from "./chatLogic";
 import { ChatMarkdown } from "./ChatMarkdown";
 import { AppSuggestionCard } from "./ChatSuggestionCard";
 import { ChatToolTrace } from "./ChatToolTrace";
-import { shownSuggestions } from "./presentation";
+import { shownSuggestions, suggestionState } from "./presentation";
 
 const BUNDLED_IDS: ReadonlySet<string> = new Set(Object.keys(BUNDLED_BY_ID));
 
@@ -97,7 +97,7 @@ function CopyButton({ text, onCopy }: { text: string; onCopy: (text: string) => 
  */
 export function ChatBubble({
   message, platform, apps, entitledAppIds, dismissed, pendingInstalls, retry, thinking, timeOf, onCopy, onReport, onOpenCard,
-  onInstall, onDismissSuggestion,
+  onInstall, onDismissSuggestion, premiumActive, turnRunning, onUpgrade, onUninstall, onOpenApp,
 }: {
   message: ChatMessage;
   /** Handed to every card, so a plugin's card talks through the one Http. */
@@ -120,6 +120,13 @@ export function ChatBubble({
   onOpenCard: (route: string) => void;
   onInstall: (appId: string) => void;
   onDismissSuggestion: (appId: string) => void;
+  /** The plan, or null while unknown: then no offer or upgrade card draws (shownSuggestions). */
+  premiumActive: boolean | null;
+  /** A turn is streaming: Undo on an agent install waits, its toolset keeps the unlocked tools. */
+  turnRunning: boolean;
+  onUpgrade: () => void;
+  onUninstall: (appId: string) => void;
+  onOpenApp: (appId: string) => void;
 }) {
   const t = useT();
   if (message.fromUser) {
@@ -189,15 +196,21 @@ export function ChatBubble({
             </motion.div>
           );
         })}
-        {shownSuggestions(message, BUNDLED_BY_ID, apps, dismissed).map((app) => (
+        {shownSuggestions(message, BUNDLED_BY_ID, apps, dismissed, premiumActive).map(({ app, origin }) => (
           // Position only: asking turns into installed in place, and the card must not scale-stretch.
           <motion.div key={`suggest-${app.id}`} {...rowMotion} layout="position" className="self-stretch">
             <AppSuggestionCard
               app={app}
               entry={BUNDLED_BY_ID[app.id]}
+              // A null plan draws no offer (shownSuggestions), so only a usable Added/Ready card reaches here.
+              state={suggestionState(app, origin, premiumActive === true)}
               installing={pendingInstalls.has(app.id)}
+              undoEnabled={!turnRunning}
               onInstall={() => onInstall(app.id)}
               onNotNow={() => onDismissSuggestion(app.id)}
+              onUpgrade={onUpgrade}
+              onUndo={() => onUninstall(app.id)}
+              onOpen={() => onOpenApp(app.id)}
               onTryAgain={retry}
             />
           </motion.div>
