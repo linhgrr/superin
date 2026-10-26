@@ -1,9 +1,10 @@
 import sys
 from datetime import UTC, date, datetime
+from typing import get_args
 
 import pytest
 
-from server.agent.dispatch import dispatch
+from server.agent.dispatch import DEFAULT_MAX_RESULT_CHARS, dispatch
 from server.sdk import HINTS, AppContext, not_found
 
 ZONE = "Asia/Ho_Chi_Minh"
@@ -14,6 +15,10 @@ VIETNAMESE = "Hôm nay trời đẹp 🌤️ — đi bộ 5km.\nTối: đọc s�
 
 def tools():
     return sys.modules["superin_apps.journal.service.tools"]
+
+
+def models():
+    return sys.modules["superin_apps.journal.service.models"]
 
 
 def ctx(user_id: str, timezone: str | None = ZONE) -> AppContext:
@@ -132,8 +137,9 @@ async def test_long_text_is_excerpted_in_the_list_and_on_the_card(journal_client
     title = out["display"]["title"]
     assert len(title) == 80 and title == "x" * 79 + "…"
     row = (await t.journal_list(c, month="2026-10"))[0]
-    assert row["text"] == excerpt
+    assert row["text"] == excerpt and row["truncated"] is True
     short = await t.journal_write(c, "y" * 200, "low", date(2026, 10, 4))
+    assert (await t.journal_list(c, month="2026-10"))[1]["truncated"] is False
     assert short["display"]["params"]["excerpt"] == "y" * 200
 
 
@@ -158,10 +164,13 @@ async def test_an_entry_miss_lists_the_newest_entries_with_a_total(journal_clien
     for wrong in ("0" * 24, "garbage"):
         out = await t.journal_update(c, wrong, mood="bad")
         assert (out["error"], out["entity"], out["total"], out["hint"]) == ("not_found", "entry", 22, HINTS["entry"])
-        # journal.list's order across every month; the text is the candidate's name.
-        assert [r["name"] for r in out["candidates"]] == [f"day {i}" for i in range(22, 2, -1)]
+        # journal.list's order across every month; the text is the candidate's name. MISS_ROWS (19), not 20: 20 rows
+        # at every field's cap would pass the result cap (audit A1 §1.4).
+        assert [r["name"] for r in out["candidates"]] == [f"day {i}" for i in range(22, 3, -1)]
     gone = await t.journal_delete(c, "0" * 24)
-    assert set(gone["candidates"][0]) == {"id", "name", "mood", "day", "created_at", "updated_at"}
+    first = gone["candidates"][0]
+    assert list(first) == ["id", "name", "mood", "day", "created_at", "updated_at", "truncated"]
+    assert first["truncated"] is False
     assert gone["candidates"][0]["day"] == "2026-09-22"
     assert {r["mood"] for r in gone["candidates"]} == {"okay"}
 
@@ -208,6 +217,123 @@ async def test_the_model_sees_mood_as_an_enum_and_is_told_to_keep_the_users_word
     assert "leave it out for today" not in tools().journal_update.__tool__.description.lower()
 
 
-async def test_four_tools_registered(journal_client):
+async def test_five_tools_registered(journal_client):
     names = {t["name"] for t in (await journal_client.get("/v1/debug/tools")).json()}
-    assert {"journal.write", "journal.list", "journal.update", "journal.delete"} <= names
+    assert {"journal.write", "journal.list", "journal.get", "journal.update", "journal.delete"} <= names
+
+
+EXCERPT_SENT = (
+    "That is the list's excerpt, not the whole entry. Read it with journal.get and send the whole new text, or use"
+    " append."
+)
+LONG = " ".join(["Sang nay troi dep, toi di bo quanh ho."] * 30)  # 1,169 characters
+
+
+async def test_get_reads_the_whole_entry_and_a_miss_lists_candidates(journal_client, journal_user):
+    t, c = tools(), ctx(journal_user)
+    whole = "Hôm nay " + "y" * 4990
+    saved = await t.journal_write(c, whole, "good", date(2026, 10, 5))
+    out = await t.journal_get(c, saved["id"].upper())
+    assert out == {k: v for k, v in saved.items() if k != "display"}
+    assert out["text"] == whole and "truncated" not in out
+    miss = await t.journal_get(c, "0" * 24)
+    assert (miss["error"], miss["entity"], miss["hint"]) == ("not_found", "entry", HINTS["entry"])
+    assert [(r["id"], len(r["name"]), r["truncated"]) for r in miss["candidates"]] == [(saved["id"], 200, True)]
+    assert await t.journal_get(ctx("someone-else"), saved["id"]) == not_found("entry", [])
+    assert t.journal_get.__tool__.read_only is True
+
+
+async def test_sending_the_lists_excerpt_back_writes_nothing(journal_client, journal_user):
+    t, c = tools(), ctx(journal_user)
+    saved = await t.journal_write(c, LONG, "good", date(2026, 10, 5))
+    row = (await t.journal_list(c, month="2026-10"))[0]
+    assert row["truncated"] is True
+    assert await t.journal_update(c, saved["id"], text=row["text"]) == {"error": "excerpt_sent", "hint": EXCERPT_SENT}
+    assert (await t.journal_get(c, saved["id"]))["text"] == LONG
+    # The guard is exact: an edited excerpt still gets through (the exact replace that fixes it is wave 2).
+    edited = row["text"].replace("dep", "xau", 1)
+    assert (await t.journal_update(c, saved["id"], text=edited))["text"] == edited
+    # A short entry's row is the whole text: sending it back is an ordinary edit.
+    short = await t.journal_write(c, "y" * 200, "low", date(2026, 10, 4))
+    assert (await t.journal_update(c, short["id"], text="y" * 200))["text"] == "y" * 200
+
+
+async def test_append_adds_the_users_words_on_a_new_line_and_checks_the_whole(journal_client, journal_user):
+    t, c = tools(), ctx(journal_user)
+    saved = await t.journal_write(c, LONG, "good", date(2026, 10, 5))
+    out = await t.journal_update(c, saved["id"], append="toi di ngu som")
+    card = out.pop("display")
+    assert out["text"] == LONG + "\ntoi di ngu som" and card["params"]["event"] == "updated"
+    full = await t.journal_write(c, "z" * 4990, "okay", date(2026, 10, 4))
+    # Exactly the cap fits; one character more is too_long, and nothing is written.
+    assert len((await t.journal_update(c, full["id"], append="a" * 9))["text"]) == 5000
+    assert await t.journal_update(c, full["id"], append="b") == {"error": "too_long"}
+    assert len((await t.journal_get(c, full["id"]))["text"]) == 5000
+    # An empty stored text (no client writes one, but the row allows it) takes append alone.
+    m = models()
+    blank = await m.Entry(user_id=journal_user, text="", mood="okay", day=date(2026, 10, 3)).insert()
+    assert (await t.journal_update(c, str(blank.id), append="first words"))["text"] == "first words"
+
+
+async def test_update_checks_run_in_the_specs_order(journal_client, journal_user, monkeypatch):
+    t = tools()
+    monkeypatch.setattr(t, "_today", lambda c: date(2026, 10, 5))
+    c = ctx(journal_user)
+    saved = await t.journal_write(c, LONG, "good", date(2026, 10, 5))
+    excerpt = (await t.journal_list(c, month="2026-10"))[0]["text"]
+    tomorrow = date(2026, 10, 6)
+    # future_date, then text_and_append, then the miss, then excerpt_sent (audit A1 §1.2).
+    assert await t.journal_update(c, "0" * 24, text="a", append="b", day=tomorrow) == {"error": "future_date"}
+    assert await t.journal_update(c, "0" * 24, text="a", append="b") == {"error": "text_and_append"}
+    assert await t.journal_update(c, saved["id"], text="a", append="b") == {"error": "text_and_append"}
+    assert (await t.journal_update(c, "0" * 24, text=excerpt))["error"] == "not_found"
+    assert (await t.journal_update(c, saved["id"], text=excerpt))["error"] == "excerpt_sent"
+
+
+async def test_a_full_list_and_a_full_miss_fit_the_dispatchers_cap(journal_client, journal_user):
+    # Audit A1 §1.4, measured as Notes' test_a_full_page_of_search_results_fits_the_dispatchers_cap: every field at its
+    # cap on every row, serialized by dispatch itself, so a new field or a raised cap re-runs the measure.
+    t, m = tools(), models()
+    text_cap = m.EntryText.__metadata__[0].max_length
+    longest_mood = max(get_args(m.Mood), key=len)
+    await m.Entry.insert_many(
+        [
+            m.Entry(user_id=journal_user, text="x" * text_cap, mood=longest_mood, day=date(2026, 9, d))
+            for d in range(1, 26)
+        ]
+    )
+    c = ctx(journal_user)
+    listed = await dispatch(t.journal_list.__tool__, c, {"month": "2026-09", "limit": t.LIST_CAP})
+    assert len(listed.payload) == t.LIST_CAP, "the page must be full, or this measures nothing"
+    assert listed.ok and not listed.truncated and len(listed.serialized) <= DEFAULT_MAX_RESULT_CHARS
+    miss = await dispatch(t.journal_update.__tool__, c, {"entry_id": "0" * 24, "mood": "bad"})
+    assert miss.error_code == "not_found" and len(miss.payload["candidates"]) == t.MISS_ROWS
+    assert miss.payload["total"] == 25 and not miss.truncated
+    whole = await dispatch(t.journal_get.__tool__, c, {"entry_id": listed.payload[0]["id"]})
+    assert len(whole.payload["text"]) == text_cap and not whole.truncated
+
+
+async def test_the_descriptions_send_the_model_to_get_before_rewriting_a_truncated_entry(journal_client):
+    t = tools()
+    get = t.journal_get.__tool__.description
+    assert get.startswith("Read one journal entry in full by its id (from journal.list)")
+    assert "Call it before changing the text of an entry whose list row is truncated." in get
+    listing = t.journal_list.__tool__.description
+    assert "A row with truncated true is an excerpt; journal.get has the whole text." in listing
+    update = t.journal_update.__tool__.description
+    for phrase in (
+        "text replaces the whole entry.",
+        "When the entry's list row is truncated, read it with journal.get first and send the whole new text, never"
+        " the excerpt.",
+        "To add to an entry, use append (the user's added words; it goes at the end on a new line).",
+        "Leave out what stays the same.",
+        "excerpt_sent",
+        "text_and_append",
+        "too_long",
+        "future_date",
+        "not_found lists the newest entries as candidates",
+        "Never rewrite, summarize, correct, translate or add to them.",
+    ):
+        assert phrase in update, phrase
+    for fn in t.TOOLS:
+        assert fn.__tool__.description.isascii()
