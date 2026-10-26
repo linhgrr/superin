@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, Path
 
 from server.sdk import AppContext, AppError, get_app_context
 
-from .items import OUTCOMES, add_items, all_items, clear_checked
+from .items import OUTCOMES, add_items, all_items, clear_checked, edit_item
 from .models import (
     ShoppingAdd,
     ShoppingAddResult,
@@ -33,15 +33,14 @@ async def add(body: ShoppingAdd, ctx: AppContext = Ctx) -> ShoppingAddResult:
     done = await add_items(ctx, body.items)
     if done is None:
         raise AppError("shopping_list_full", status_code=409)
-    return ShoppingAddResult(**{o: [str(item.id) for outcome, item in done if outcome == o] for o in OUTCOMES})
+    return ShoppingAddResult(**{o: [str(d.item.id) for d in done if d.outcome == o] for o in OUTCOMES})
 
 
 @router.patch("/items/{item_id}", response_model=ShoppingItemOut)
 async def update_item(item_id: str, body: ShoppingItemPatch, ctx: AppContext = Ctx) -> ShoppingItemOut:
     # Only what was sent. A null is ignored, except quantity's, which clears it.
     fields = {k: v for k, v in body.model_dump(exclude_unset=True).items() if v is not None or k == "quantity"}
-    repo = ctx.repo(ShoppingItem)
-    item = await repo.update(item_id, fields) if fields else await repo.get(item_id)
+    item = await edit_item(ctx, item_id, fields)
     if item is None:
         raise AppError("shopping_not_found", status_code=404)
     return to_out(item)
