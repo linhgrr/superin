@@ -171,9 +171,10 @@ async def test_dispatch_refuses_a_budget_keyed_by_a_name(expenses_client, expens
     assert result.ok is False and result.error_code == "tool_invalid_arguments"
 
 
-async def test_the_log_description_tells_the_model_to_judge_the_currency_and_ask_openly(expenses_client):
+async def test_the_log_description_tells_the_model_to_judge_the_currency_and_ask_with_its_options(expenses_client):
     tool = tools().expenses_log.__tool__
-    assert "ask_currency" in tool.description and "never a yes/no question" in tool.description
+    assert "ask_currency" in tool.description and "never as a yes/no question" in tool.description
+    assert "call chat.ask with one option per currency in used" in tool.description
     assert "k means thousand" not in tool.description and "currency_assumed" not in tool.description
     required = tool.params_schema["required"]
     assert "currency" not in required and "currency_evidence" not in tool.params_schema["properties"]
@@ -344,6 +345,25 @@ async def test_category_tools_create_rename_and_delete_by_key(expenses_client, e
     }
     assert await t.expenses_category_delete(ctx(expenses_user), "other") == {"error": "category_locked"}
     assert (await t.expenses_categories(ctx(expenses_user)))[-1]["key"] == "other"
+
+
+async def test_a_category_gone_between_the_yes_and_the_delete_is_the_miss(expenses_client, expenses_user, monkeypatch):
+    # Final fix round (Task 4 parked): the same miss as an unknown key, with the categories left as candidates.
+    t = tools()
+    monkeypatch.setattr(categories_module(), "CUSTOM_CATEGORIES", True)
+    made = await t.expenses_category_create(ctx(expenses_user), "Coffee", "☕")
+    gate = t.confirm_gate
+
+    async def gate_then_gone(c, **kwargs):
+        verdict = await gate(c, **kwargs)
+        if verdict is None:
+            await categories_module().delete_category(c, made["key"])
+        return verdict
+
+    monkeypatch.setattr(t, "confirm_gate", gate_then_gone)
+    out = await confirmed(t.expenses_category_delete, ctx(expenses_user), made["key"])
+    assert out["error"] == "not_found" and made["key"] not in [c["id"] for c in out["candidates"]]
+    assert "other" in [c["id"] for c in out["candidates"]]
 
 
 def budgets_module():

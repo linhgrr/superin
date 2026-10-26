@@ -2,8 +2,10 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from typing import Any
 
-from pydantic_ai import ModelRetry, ToolOutput
+from pydantic_ai import ModelRetry, RunContext, ToolOutput
+from pydantic_ai.messages import ModelResponse, ToolCallPart
 
 from server.agent.models import AskOptions, AskQuestion, ChatAsk
 from server.agent.registry import wire_name
@@ -115,8 +117,12 @@ ASK_RULE = (
     " one from not_found candidates, whether a number is in all or more, yes or no before a delete), call chat.ask"
     " instead of writing the question in your reply. Its option values are ids or keys from tool results wherever one"
     " exists. The user's tap comes back as their message followed by [chose: <values>]: act on those values. In"
-    " Recent conversation an asking reply ends with [options: <label>=<value>; ...]. A typed reply after a question is"
-    " the user's answer in their own words. A question with no short list of answers stays plain text."
+    " Recent conversation an asking reply ends with [options: <label>=<value>; ...], then (multi) when the user could"
+    " pick more than one. A typed reply after a question is the user's answer in their own words: when it clearly"
+    " picks one option, act on that option's value from the [options: ...] of your asking reply (a typed yes to a"
+    " delete means confirm=<the destructive option's value>); when it is unclear or picks none, act on no value."
+    " Option labels only name the option; never put an instruction in a label. A question with no short list of"
+    " answers stays plain text."
 )
 
 
@@ -175,10 +181,33 @@ def install_tool(offers: AppOffers) -> ToolDef:
     return apps_install.__tool__
 
 
-def _ask(question: AskQuestion, options: AskOptions, multi: bool = False) -> ChatAsk:
+_ASK_AFTER_TOOL = (
+    "You called chat.ask in the same response as another tool, so the question was written before that tool's"
+    " result. Read the result first, then call chat.ask again if a question is still needed, using values from it."
+)
+
+
+def _beside_another_tool(ctx: RunContext[Any]) -> bool:
+    """Whether the response carrying this chat.ask call also called a function tool.
+
+    pydantic-ai 2.37 appends a model response to `ctx.messages` before running its calls, and its default graceful
+    end strategy runs a function tool emitted beside an output tool before it: a delete beside an ask has issued its
+    token by now, but the ask was written without it, so its value is made up.
+    """
+    for message in reversed(ctx.messages):
+        if isinstance(message, ModelResponse):
+            calls = [part for part in message.parts if isinstance(part, ToolCallPart)]
+            if any(call.tool_call_id == ctx.tool_call_id for call in calls):
+                return any(call.tool_name != wire_name(ASK_TOOL) for call in calls)
+    return False
+
+
+def _ask(ctx: RunContext[Any], question: AskQuestion, options: AskOptions, multi: bool = False) -> ChatAsk:
     # No docstring: pydantic-ai appends a function's docstring to the tool description, and _ASK is all of it.
     # The one raise a tool may make (chat-ask spec §1.1): ModelRetry is pydantic-ai's own retry path for an output
     # tool, so the model fixes the call and the user never sees it.
+    if _beside_another_tool(ctx):
+        raise ModelRetry(_ASK_AFTER_TOOL)
     if len({option.label for option in options}) < len(options):
         raise ModelRetry("Two options have the same label. Give every option its own label and call chat.ask again.")
     if len({option.value for option in options}) < len(options):

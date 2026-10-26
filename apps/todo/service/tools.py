@@ -143,7 +143,7 @@ async def todo_delete(ctx: AppContext, task_id: str, confirm: str | None = None)
     if task is None:
         return await _miss(ctx)
     target = _candidate(ctx, task)
-    asked = await confirm_gate(ctx, tool="todo.delete", key={"id": target["id"]}, target=target, confirm=confirm)
+    asked = await confirm_gate(ctx, tool="todo.delete", key={"task_id": target["id"]}, target=target, confirm=confirm)
     if asked is not None:
         return asked
     if await ctx.repo(TodoTask).delete(target["id"]) is None:

@@ -424,3 +424,19 @@ async def test_clear_checked_asks_first_and_a_list_that_changed_asks_again(tools
     again = await tools.shopping_clear_checked(in_chat(c, "t2", previous="t1"), confirm=asked["confirm"])
     assert (again["error"], again["target"]["count"]) == ("confirm_needed", 2)
     assert await stored(shopping_user) == {"Milk": None, "Eggs": None}
+
+
+async def test_a_yes_whose_items_all_went_before_the_delete_is_the_miss(tools, shopping_user, monkeypatch):
+    # Final fix round: nothing removed is not a success; the items went between the gate and the delete.
+    c = ctx(shopping_user)
+    milk = (await add(tools, c, thing("Milk", "dairy_eggs"))).payload["added"][0]["id"]
+    gate = tools.confirm_gate
+
+    async def gate_then_gone(*args, **kwargs):
+        verdict = await gate(*args, **kwargs)
+        if verdict is None:
+            await models().ShoppingItem.find(models().ShoppingItem.user_id == shopping_user).delete()
+        return verdict
+
+    monkeypatch.setattr(tools, "confirm_gate", gate_then_gone)
+    assert await confirmed(tools.shopping_remove, c, item_ids=[milk]) == not_found("item", []) | {"ids": [milk]}

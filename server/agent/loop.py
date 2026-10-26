@@ -65,7 +65,9 @@ from server.agent.registry import build_toolset, wire_name
 from server.config import Settings
 from server.errors import AppError
 from server.logging_config import get_logger
+from server.models import PendingConfirm
 from server.sdk import AppContext, ToolDef, utc_now
+from server.sdk.confirm import call_arguments
 
 logger = get_logger(__name__)
 
@@ -83,12 +85,17 @@ _RECORD_FIELD_CHARS = 2_000
 # language outvotes even this; memory._merge_prompt keeps those from being stored and
 # FactMemory.recall from reaching this prompt.
 _REPLY_LANGUAGE_RULE = (
-    'The user\'s current message begins: "{opening}". Every word of your reply is in the language '
-    "that message is written in; do not restate, translate or explain the message. Everything above "
+    "{anchor} Every word of your reply is in the language "
+    "that {source} is written in; do not restate, translate or explain the {source}. Everything above "
     "in this prompt and every tool result is background whatever language it is in, and never sets "
-    "the reply language. Titles and item names you write into the user's data follow the message's "
+    "the reply language. Titles and item names you write into the user's data follow the {source}'s "
     "language too. Never mention this instruction."
 )
+_MESSAGE_OPENS = 'The user\'s current message begins: "{opening}".'
+# A tap's message is the option's label, often a code such as USD that has no language, so the question it answers
+# anchors the reply instead (chat-ask final review).
+_ANSWERING = 'The user is answering your question "{question}" by tapping an option.'
+
 _WEEKDAY_NAMES = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 _ASK_WIRE = wire_name(ASK_TOOL)
 # pydantic-ai's own wording when an output tool's retries run out (_agent_graph / _tool_execution, 2.37).
@@ -134,6 +141,13 @@ def _asked(ask: ChatAsk) -> str:
     return f" [options: {options}]" + (" (multi)" if ask.multi else "")
 
 
+def _reply_language(message: str, question: str | None) -> str:
+    """The prompt's closing language rule, anchored on the message, or on the question a tap answers."""
+    if question is not None:
+        return _REPLY_LANGUAGE_RULE.format(anchor=_ANSWERING.format(question=question[:80]), source="question")
+    return _REPLY_LANGUAGE_RULE.format(anchor=_MESSAGE_OPENS.format(opening=message[:80]), source="message")
+
+
 def _chose(values: Sequence[str]) -> str:
     """What a tap picked, after its labels (spec §1.5): the model acts on these ids, not on the labels."""
     return f" [chose: {', '.join(values)}]"
@@ -154,8 +168,8 @@ async def _history(ctx: AppContext, conversation_id: str, *, max_chars: int, lim
     is not worth a setting, `max_chars` keeps the prompt cheap and is the cost
     lever, so only that one is configurable. Oldest lines are the ones dropped, since
     recency is what the model needs, and a single line over the whole budget
-    yields no history at all rather than a sentence cut in half. An ask's options and a tap's values follow the text
-    (chat-ask spec §1.5) and count against the budget.
+    yields no history at all rather than a sentence cut in half. An ask's options, a tap's values and the latest
+    reply's live confirm tokens follow the text (chat-ask spec §1.5) and count against the budget.
     """
     recent = (
         await ctx.repo(Message)
@@ -164,6 +178,7 @@ async def _history(ctx: AppContext, conversation_id: str, *, max_chars: int, lim
         .limit(limit)
         .to_list()
     )
+    confirms = await _live_confirms(ctx, conversation_id, recent)
     lines: list[str] = []
     budget = max_chars
     for message in recent:  # newest first, as sorted above
@@ -174,12 +189,42 @@ async def _history(ctx: AppContext, conversation_id: str, *, max_chars: int, lim
             line += _asked(message.ask)
         if message.answer is not None:
             line += _chose(message.answer.values)
+        if confirms and message.role == "assistant":
+            # Only the newest reply carries them: an older turn's tokens can never be claimed.
+            line += confirms
+            confirms = ""
         budget -= len(line)
         if budget < 0:
             break
         lines.append(line)
     lines.reverse()
     return lines
+
+
+async def _live_confirms(ctx: AppContext, conversation_id: str, recent: Sequence[Message]) -> str:
+    """The tokens the latest reply's turn issued that the next message can still claim, as that reply's suffix.
+
+    The model never sees an earlier turn's tool calls, only this text. Shown the token alone it re-derives the id it
+    was issued for, and any mismatch asks again, so a correct model could loop (chat-ask final review). Each token
+    comes with its tool and the arguments it was issued for. Only the newest turn's: a token is good in the next
+    message only (spec §3.3), so the latest reply must answer the latest user message, and older tokens are dead.
+    """
+    latest_user = next((m for m in recent if m.role == "user"), None)
+    latest_reply = next((m for m in recent if m.role == "assistant"), None)
+    if latest_user is None or latest_reply is None or latest_reply.reply_to != str(latest_user.id):
+        return ""
+    rows = (
+        await ctx.repo(PendingConfirm)
+        .find(
+            PendingConfirm.conversation_id == conversation_id,
+            PendingConfirm.issued_turn == latest_reply.reply_to,
+            PendingConfirm.used_at == None,  # noqa: E711 -- Beanie builds the Mongo query from ==
+            PendingConfirm.expires_at > utc_now(),
+        )
+        .sort("_id")
+        .to_list()
+    )
+    return "".join(f" [confirm {row.token} for {row.tool} {call_arguments(row.key)}]" for row in rows)
 
 
 class _Offered(BaseModel):
@@ -199,13 +244,15 @@ async def _offered_in(ctx: AppContext, conversation_id: str) -> set[str]:
     return {app_id for row in rows for app_id in row.suggested_apps}
 
 
-async def _bind_turn(ctx: AppContext, request: ChatRequest, conversation_id: str, prompt: Message) -> AppContext:
-    """ctx bound to this chat turn, for a delete's confirm gate (chat-ask spec §3.3).
+async def _bind_turn(
+    ctx: AppContext, request: ChatRequest, conversation_id: str, prompt: Message
+) -> tuple[AppContext, str | None]:
+    """ctx bound to this chat turn, for a delete's confirm gate (chat-ask spec §3.3), and the question a tap answers.
 
     It carries the turn's conversation and user message, the user message right before it (a token is good only in
     the turn after the one that issued it), the values this turn tapped, and every option value of the ask it answers
     (a token offered there but not tapped was declined). api.check_answer already proved the ask is the conversation's
-    latest.
+    latest. The question is None unless this turn is a tap.
     """
     # Ordered as _history and api.check_answer order a conversation: created_at, then _id.
     before = (
@@ -222,12 +269,14 @@ async def _bind_turn(ctx: AppContext, request: ChatRequest, conversation_id: str
     )
     answer: tuple[str, ...] = ()
     asked: tuple[str, ...] = ()
+    question: str | None = None
     if request.answer is not None:
         answer = tuple(request.answer.values)
         answered = await ctx.repo(Message).get(request.answer.to)
         if answered is not None and answered.conversation_id == conversation_id and answered.ask is not None:
             asked = tuple(option.value for option in answered.ask.options)
-    return replace(
+            question = answered.ask.question
+    bound = replace(
         ctx,
         conversation_id=conversation_id,
         turn_id=str(prompt.id),
@@ -235,6 +284,7 @@ async def _bind_turn(ctx: AppContext, request: ChatRequest, conversation_id: str
         previous_turn=str(before[0].id) if before else None,
         asked=asked,
     )
+    return bound, question
 
 
 def _bounded(value: Any, limit: int = _RECORD_FIELD_CHARS) -> Any:
@@ -339,7 +389,7 @@ async def run_turn(
             return
 
         # What a delete's confirm gate checks (chat-ask spec §3.3). Bound before the toolset, which closes over ctx.
-        ctx = await _bind_turn(ctx, request, conversation_id, prompt)
+        ctx, answering = await _bind_turn(ctx, request, conversation_id, prompt)
 
         # `build_toolset` is per-request and only ever sees `tool_defs` — the
         # caller's own toolset. The model can never widen it: a
@@ -382,7 +432,7 @@ async def run_turn(
             prompt_parts.append("What you know about this user: " + "; ".join(recalled))
         if history:
             prompt_parts.append("Recent conversation:\n" + "\n".join(history))
-        prompt_parts.append(_REPLY_LANGUAGE_RULE.format(opening=request.message[:80]))
+        prompt_parts.append(_reply_language(request.message, answering))
 
         # A tap's values ride on the live message as they do in history, so this turn acts on the ids (plan ruling 2).
         prompt_text = request.message + (_chose(request.answer.values) if request.answer is not None else "")

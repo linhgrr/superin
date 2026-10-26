@@ -148,7 +148,9 @@ async def reminders_delete(ctx: AppContext, reminder_id: str, confirm: str | Non
     if schedule is None:
         return await _miss(ctx)
     target = _candidate(ctx, schedule)
-    asked = await confirm_gate(ctx, tool="reminders.delete", key={"id": schedule.key}, target=target, confirm=confirm)
+    asked = await confirm_gate(
+        ctx, tool="reminders.delete", key={"reminder_id": schedule.key}, target=target, confirm=confirm
+    )
     if asked is not None:
         return asked
     if not await ctx.unschedule(schedule.key):

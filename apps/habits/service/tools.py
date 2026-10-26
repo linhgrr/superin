@@ -119,7 +119,10 @@ async def habits_check_in(ctx: AppContext, habit_id: str, day: date | None = Non
     "habits.undo_check_in",
     "Remove a check-in the user made by mistake, by the habit's id (from habits.list). Returns the habit with its"
     " recomputed streak. If that day was not checked, nothing changes. The result not_found lists every habit as"
-    " candidates: pick the one the user meant, or ask them." + _DAY,
+    " candidates: pick the one the user meant, or ask them."
+    + _DAY
+    + " It only takes back that day's check-in and never deletes the habit; to stop tracking a habit use"
+    " habits.delete.",
 )
 async def habits_undo_check_in(ctx: AppContext, habit_id: str, day: date | None = None) -> dict:
     today = _today(ctx)
@@ -139,14 +142,17 @@ async def habits_undo_check_in(ctx: AppContext, habit_id: str, day: date | None 
     "habits.delete",
     "Delete a habit and its whole check-in history, by its id (from habits.list). Only when the user asks to stop"
     " tracking it: this cannot be undone. Returns the deleted id. " + CONFIRM_RULE + " The result not_found lists"
-    " every habit as candidates: pick the one the user meant, or ask them.",
+    " every habit as candidates: pick the one the user meant, or ask them. To take back one day's check-in use"
+    " habits.undo_check_in instead.",
 )
 async def habits_delete(ctx: AppContext, habit_id: str, confirm: str | None = None) -> dict:
     habit = await ctx.repo(Habit).get(habit_id)
     if habit is None:
         return await _miss(ctx)
     target = {"id": str(habit.id), "name": habit.name}
-    asked = await confirm_gate(ctx, tool="habits.delete", key={"id": target["id"]}, target=target, confirm=confirm)
+    asked = await confirm_gate(
+        ctx, tool="habits.delete", key={"habit_id": target["id"]}, target=target, confirm=confirm
+    )
     if asked is not None:
         return asked
     if await delete_habit(ctx, target["id"]) is None:

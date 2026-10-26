@@ -193,7 +193,7 @@ async def notes_delete(ctx: AppContext, note_id: str, confirm: str | None = None
     if note is None:
         return await _miss(ctx)
     target = _candidate(note)
-    asked = await confirm_gate(ctx, tool="notes.delete", key={"id": target["id"]}, target=target, confirm=confirm)
+    asked = await confirm_gate(ctx, tool="notes.delete", key={"note_id": target["id"]}, target=target, confirm=confirm)
     if asked is not None:
         return asked
     if await ctx.repo(Note).delete(target["id"]) is None:

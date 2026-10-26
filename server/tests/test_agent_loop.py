@@ -27,8 +27,8 @@ from server.agent.platform_tools import ASK_RULE, ASK_TOOL, AppOffers, Offer, fi
 from server.agent.protocol import ChatEvent, ChatRequest
 from server.agent.registry import wire_name
 from server.config import Settings
-from server.models import AccountDeletion, UserApp
-from server.sdk import AppContext, tool
+from server.models import AccountDeletion, PendingConfirm, UserApp
+from server.sdk import AppContext, tool, utc_now
 from server.tests.conftest import TEST_DB, capture_system_prompt
 
 CTX = AppContext(user_id="u1")
@@ -67,7 +67,9 @@ async def todo_miss(ctx: AppContext, task_id: str) -> dict:
 @pytest.fixture
 async def agent_db(clean_db):
     client = AsyncIOMotorClient(Settings().mongodb_uri)
-    await init_beanie(database=client[TEST_DB], document_models=[AccountDeletion, UserApp, *AGENT_DOCUMENTS])
+    await init_beanie(
+        database=client[TEST_DB], document_models=[AccountDeletion, PendingConfirm, UserApp, *AGENT_DOCUMENTS]
+    )
     yield
     client.close()
 
@@ -1291,6 +1293,8 @@ async def test_a_round_that_runs_a_tool_and_asks_keeps_the_step_and_drops_only_i
     model = _replies(
         ModelResponse(parts=[TextPart("Checking."), ToolCallPart(wire_name("todo.list"), {})]),
         ModelResponse(parts=[TextPart("Adding, then asking."), add, _ask_call()]),
+        # The ask beside the add goes back to the model, which asks again once it has the add's result.
+        ModelResponse(parts=[_ask_call()]),
     )
     tools = [todo_list.__tool__, todo_add.__tool__]
     events = await _collect(
@@ -1471,3 +1475,132 @@ async def test_the_previous_turn_is_the_latest_by_time_then_id(agent_db):
     request = ChatRequest(message="Xoa", conversation_id=cid)
     await _collect(run_turn(CTX, request, [todo_peek.__tool__], Settings(), NoopMemory(), model=model))
     assert _seen["previous"] == str(second.id)
+
+
+async def _a_turn_that_asked(content: str, ask: ChatAsk | None = None) -> tuple[str, str]:
+    """A conversation whose latest turn ended on `content`: its id and that turn's user message id."""
+    conversation = await Conversation(user_id=CTX.user_id).insert()
+    cid = str(conversation.id)
+    user = await Message(user_id=CTX.user_id, conversation_id=cid, role="user", content="xoa ghi chu Lich hoc").insert()
+    await Message(
+        user_id=CTX.user_id, conversation_id=cid, role="assistant", content=content, ask=ask, reply_to=str(user.id)
+    ).insert()
+    return cid, str(user.id)
+
+
+async def _token(cid: str, turn: str, token: str, tool: str, key: str, **fields) -> None:
+    row = {
+        "user_id": CTX.user_id,
+        "conversation_id": cid,
+        "issued_turn": turn,
+        "expires_at": utc_now() + timedelta(minutes=5),
+    }
+    await PendingConfirm(token=token, tool=tool, key=key, **(row | fields)).insert()
+
+
+_DELETE_ASK = ChatAsk(
+    question="Xoa ghi chu Lich hoc?",
+    options=[ChatAskOption(label="Xoa", value="tokA", destructive=True), ChatAskOption(label="Giu", value="keep")],
+)
+
+
+async def test_the_latest_ask_shows_its_live_token_with_the_tool_and_arguments_it_was_issued_for(agent_db):
+    # Audit 2: the model never sees the call that issued a token, so the next turn hands it the arguments to repeat.
+    cid, turn = await _a_turn_that_asked(_DELETE_ASK.question, _DELETE_ASK)
+    await _token(cid, turn, "tokA", "notes.delete", '{"note_id":"n1"}')
+    line = (
+        "assistant: Xoa ghi chu Lich hoc? [options: Xoa=tokA; Giu=keep]"
+        ' [confirm tokA for notes.delete {"note_id":"n1"}]'
+    )
+    assert (await _history(CTX, cid, max_chars=10_000))[-1] == line
+    # The suffix counts against the budget like the rest of the line.
+    assert await _history(CTX, cid, max_chars=len(line) + len("user: xoa ghi chu Lich hoc"))
+    assert await _history(CTX, cid, max_chars=len(line) - 1) == []
+
+
+async def test_a_delete_asked_in_prose_shows_its_token_too(agent_db):
+    cid, turn = await _a_turn_that_asked("Ban chac chan muon xoa viec Mua sua?")
+    await _token(cid, turn, "tokP", "todo.delete", '{"task_id":"t1"}')
+    # A key field that is not an argument pins the target but is not shown (shopping.clear_checked's bought ids).
+    await _token(cid, turn, "tokC", "shopping.clear_checked", '{"_ids":["i1","i2"]}')
+    assert (await _history(CTX, cid, max_chars=10_000))[-1] == (
+        'assistant: Ban chac chan muon xoa viec Mua sua? [confirm tokP for todo.delete {"task_id":"t1"}]'
+        " [confirm tokC for shopping.clear_checked {}]"
+    )
+
+
+async def test_a_used_expired_older_or_someone_elses_token_is_never_shown(agent_db):
+    cid, turn = await _a_turn_that_asked(_DELETE_ASK.question, _DELETE_ASK)
+    older = await Message(
+        user_id=CTX.user_id,
+        conversation_id=cid,
+        role="user",
+        content="earlier",
+        created_at=utc_now() - timedelta(hours=1),
+    ).insert()
+    key = '{"note_id":"n1"}'
+    await _token(cid, turn, "used", "notes.delete", key, used_at=utc_now())
+    await _token(cid, turn, "expired", "notes.delete", key, expires_at=utc_now() - timedelta(seconds=1))
+    await _token(cid, str(older.id), "older", "notes.delete", key)
+    await _token(cid, turn, "theirs", "notes.delete", key, user_id="u2")
+    await _token("c-elsewhere", turn, "elsewhere", "notes.delete", key)
+    assert (await _history(CTX, cid, max_chars=10_000))[-1] == (
+        "assistant: Xoa ghi chu Lich hoc? [options: Xoa=tokA; Giu=keep]"
+    )
+
+
+async def test_tokens_are_not_shown_once_a_newer_message_has_no_reply(agent_db):
+    # A turn that stored no reply: the latest reply answers an older message, whose tokens are dead.
+    cid, turn = await _a_turn_that_asked(_DELETE_ASK.question, _DELETE_ASK)
+    await _token(cid, turn, "tokA", "notes.delete", '{"note_id":"n1"}')
+    await Message(user_id=CTX.user_id, conversation_id=cid, role="user", content="hello?").insert()
+    assert "[confirm" not in "\n".join(await _history(CTX, cid, max_chars=10_000))
+
+
+async def test_a_tapped_answer_anchors_the_reply_language_on_the_question_it_answers(agent_db):
+    # Final review, Important 1: a tap's message is a label such as USD, which says nothing about the language.
+    conversation = await Conversation(user_id=CTX.user_id).insert()
+    cid = str(conversation.id)
+    await Message(user_id=CTX.user_id, conversation_id=cid, role="user", content="Chi 14 cho bữa trưa").insert()
+    question = "Ghi 14 bằng tiền nào?"
+    ask = ChatAsk(
+        question=question,
+        options=[ChatAskOption(label="VND", value="VND"), ChatAskOption(label="USD", value="USD")],
+    )
+    asking = await Message(
+        user_id=CTX.user_id, conversation_id=cid, role="assistant", content=question, ask=ask
+    ).insert()
+    seen: dict = {}
+    request = ChatRequest(message="USD", conversation_id=cid, answer=ChatAnswer(to=str(asking.id), values=["USD"]))
+    await _collect(run_turn(CTX, request, [], Settings(), NoopMemory(), model=capture_system_prompt(seen)))
+    last = seen["prompt"].split("\n\n")[-1]
+    assert last.startswith(f'The user is answering your question "{question}" by tapping an option.')
+    assert "language that question is written in" in last
+    assert "current message begins" not in last
+
+
+async def test_an_ask_beside_another_tool_call_goes_back_until_the_model_has_seen_its_result(agent_db):
+    # A delete and an ask in one response: the ask was written before the delete's token existed.
+    seen: list[str] = []
+    calls = {"n": 0}
+
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        calls["n"] += 1
+        seen.extend(str(p.content) for m in messages for p in m.parts if isinstance(p, RetryPromptPart))
+        if calls["n"] == 1:
+            return ModelResponse(parts=[ToolCallPart(wire_name("todo.add"), {"title": "x"}), _ask_call()])
+        return ModelResponse(parts=[_ask_call()])
+
+    events = await _collect(
+        run_turn(
+            CTX,
+            ChatRequest(message="lunch 14"),
+            [todo_add.__tool__],
+            Settings(),
+            NoopMemory(),
+            model=FunctionModel(respond),
+        )
+    )
+    assert [e.type for e in events][-2:] == ["ask", "done"]
+    assert calls["n"] == 2
+    assert any("same response as another tool" in content for content in seen)

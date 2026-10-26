@@ -931,6 +931,16 @@ async def test_an_answer_that_does_not_fit_the_latest_ask_is_refused_before_any_
     assert good.status_code == 200
 
 
+async def test_an_answer_to_another_users_ask_is_refused(clean_db):
+    # Final review: d2 names d1's conversation and d1's asking message; ctx.repo scopes both to d2, so neither exists.
+    async for c in _client(_app()):
+        cid, asked = await _asked(c, auth_headers("d1"))
+        resp = await c.post("/v1/chat", json=_answering(cid, asked, ["USD"]), headers=auth_headers("d2"))
+        tapped = await Message.find_one(Message.user_id == "d2", Message.content == "USD")
+    assert (resp.status_code, resp.json()["error"]["code"]) == (422, "invalid_answer")
+    assert tapped is None
+
+
 async def test_a_multi_answer_takes_several_values_but_never_one_twice(clean_db):
     async for c in _client(_app()):
         headers = auth_headers("d1")

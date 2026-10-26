@@ -191,15 +191,19 @@ async def journal_update(
 @tool(
     "journal.delete",
     "Delete a journal entry for good, by its id (from journal.list), only when the user asks. Returns the deleted"
-    " id. " + CONFIRM_RULE + " not_found lists the newest entries as candidates: pick the one the user meant, or ask"
-    " them.",
+    " id. "
+    + CONFIRM_RULE
+    + " not_found lists the newest entries as candidates: pick the one the user meant and call again with its id, or"
+    " ask them.",
 )
 async def journal_delete(ctx: AppContext, entry_id: str, confirm: str | None = None) -> dict:
     entry = await ctx.repo(Entry).get(entry_id)
     if entry is None:
         return await _miss(ctx)
     target = _candidate(entry)
-    asked = await confirm_gate(ctx, tool="journal.delete", key={"id": target["id"]}, target=target, confirm=confirm)
+    asked = await confirm_gate(
+        ctx, tool="journal.delete", key={"entry_id": target["id"]}, target=target, confirm=confirm
+    )
     if asked is not None:
         return asked
     if await ctx.repo(Entry).delete(target["id"]) is None:

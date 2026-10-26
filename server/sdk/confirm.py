@@ -22,21 +22,35 @@ CONFIRM_TTL = timedelta(minutes=10)
 
 # The one sentence every delete tool's description carries, word for word (spec §3.4).
 CONFIRM_RULE = (
-    "Deleting needs the user's yes: call it first without confirm; confirm_needed returns the target and a token; ask"
-    " with chat.ask (the delete option's value is the token, marked destructive) and call again with confirm=<token>"
-    " only after the user agrees."
+    "Deleting needs the user's yes: call it first without confirm; the result confirm_needed deletes nothing and"
+    " returns target and a token under confirm; ask with chat.ask (the delete option's value is that token, marked"
+    " destructive) and, only after the user agrees in their next message, call again with the same arguments plus"
+    " confirm=<token>. Recent conversation shows each live token as [confirm <token> for <tool> <arguments>]: pass"
+    " exactly those arguments."
 )
 CONFIRM_HINT = (
-    "Nothing was deleted. Ask the user with chat.ask whether to delete target, naming it in the question: one option"
-    " to delete, marked destructive, whose value is confirm, and one to keep it, whose value is keep. Call this tool"
-    " again with confirm set to that token only after the user agrees in their next message. If they decline, delete"
-    " nothing."
+    "Nothing was deleted. Ask the user with chat.ask whether to delete the target above, naming it in the question,"
+    " with two options: one to delete, marked destructive, whose value is the token in this result's confirm field"
+    " (that exact string, not the word confirm), and one to keep it, whose value is keep. Only after the user agrees"
+    " in their next message, call this tool again with the same arguments and confirm set to that token. If they"
+    " decline, delete nothing. A confirm_needed after you already passed a token means that token no longer applies"
+    " (used, expired, or the target changed): ask again with this new token."
 )
 
 
 def canonical_key(key: dict[str, Any]) -> str:
     """What pins a token to its target: the same arguments always give the same string."""
     return json.dumps(key, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+
+
+def call_arguments(key: str) -> str:
+    """A stored key as the arguments that claim its token: the next turn shows them beside the token (spec §3.4).
+
+    A key's fields are named after the delete tool's own arguments, so the model calls again with exactly them. A
+    field whose name starts with an underscore pins the target without being an argument (shopping.clear_checked pins
+    the bought ids it takes none of), so it is left out here.
+    """
+    return canonical_key({name: value for name, value in json.loads(key).items() if not name.startswith("_")})
 
 
 async def confirm_gate(
@@ -50,6 +64,9 @@ async def confirm_gate(
     conversation's first turn, no token is valid. A token among the options this turn's tap answered, but not among
     the values tapped, was declined: it is voided for good. The claim is one atomic update, so a double call deletes
     once.
+
+    `key` names its fields after the tool's own arguments and holds the stored values (see `call_arguments`): the next
+    turn shows it beside the token as the arguments to call again with.
     """
     from server.models import PendingConfirm  # server.models imports the SDK
 

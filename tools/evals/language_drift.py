@@ -25,6 +25,7 @@ from httpx import ASGITransport, AsyncClient
 from pydantic_ai import Agent
 
 from server.agent.memory import FactMemory, MergedFact, _merge_prompt
+from server.agent.models import ChatAsk, ChatAskOption, Conversation, Message
 from server.auth.tokens import issue_access_token
 from server.config import Settings
 from server.main import create_app
@@ -75,6 +76,21 @@ CASES = [
     ("en-expense/vi-facts-no-lang", [f for f in _FACTS_VI if "tiếng Việt" not in f], "Spent $14 on lunch", "en"),
     ("vi-unaccented/en-facts", _FACTS_EN, "nhac toi goi cho me luc 6h toi", "vi"),
     ("vi-accented/en-facts", _FACTS_EN, "Chi 50k ăn sáng", "vi"),
+]
+
+# Taps, (name, stored facts, the message that asked, the question, its options, the value tapped, expected reply
+# language): the conversation is seeded with the question already asked, then the tap goes in as the next message.
+# A label such as USD has no language, so the reply must follow the question's (chat-ask final review).
+TAPS = [
+    (
+        "vi-currency-tap/en-facts",
+        _FACTS_EN,
+        "Chi 14 cho bữa trưa",
+        "Ghi 14 bằng tiền nào?",
+        ("VND", "USD"),
+        "USD",
+        "vi",
+    ),
 ]
 
 # Memory merges, (name, current facts, user message, reply, the seeded language facts): the
@@ -186,6 +202,41 @@ async def main(runs: int, mongo: str, only: list[str]) -> None:
                     cards = " ".join(json.dumps(e["card"], ensure_ascii=False) for e in events if e["type"] == "card")
                     got = _language(reply + " " + cards) if expected == "en" else _language(reply)
                     ok = got == expected and events and events[-1]["type"] == "done"
+                    passed += bool(ok)
+                    print(f"{'PASS' if ok else 'FAIL'} {name}: {reply[:110]!r}")
+                totals[name] = passed
+            for name, facts, opening, question, codes, tapped, expected in [
+                t for t in TAPS if not only or t[0] in only
+            ]:
+                await _seed(user_id, facts)
+                passed = 0
+                for _ in range(runs):
+                    # A fresh conversation per run whose latest reply is the question, as a real ask leaves it.
+                    cid = str((await Conversation(user_id=user_id).insert()).id)
+                    said = await Message(user_id=user_id, conversation_id=cid, role="user", content=opening).insert()
+                    ask = ChatAsk(question=question, options=[ChatAskOption(label=c, value=c) for c in codes])
+                    asking = await Message(
+                        user_id=user_id,
+                        conversation_id=cid,
+                        role="assistant",
+                        content=question,
+                        ask=ask,
+                        reply_to=str(said.id),
+                    ).insert()
+                    resp = await c.post(
+                        "/v1/chat",
+                        json={
+                            "message": tapped,
+                            "conversation_id": cid,
+                            "answer": {"to": str(asking.id), "values": [tapped]},
+                            "timezone": "Asia/Ho_Chi_Minh",
+                            "clock": "12h",
+                        },
+                        headers=headers,
+                    )
+                    events = [json.loads(line[6:]) for line in resp.text.splitlines() if line.startswith("data: ")]
+                    reply = "".join(e.get("text") or "" for e in events if e["type"] == "text")
+                    ok = _language(reply) == expected and events and events[-1]["type"] == "done"
                     passed += bool(ok)
                     print(f"{'PASS' if ok else 'FAIL'} {name}: {reply[:110]!r}")
                 totals[name] = passed
