@@ -28,7 +28,8 @@ a structured question with option chips, and puts every chat delete behind the u
   question in the same turn. The agent's `output_type` is `[str, ToolOutput(Ask, ...)]`. A plain text reply still ends
   a turn as it does today.
 - **A bad call is retried:** invalid arguments raise pydantic-ai's `ModelRetry` with the reason, so the model fixes
-  the call itself. This is the one place a raise is right: an output tool's validation is pydantic-ai's own retry path,
+  the call itself. After 2 retries the turn ends as `llm_unavailable` and the user's chat quota unit for that turn is
+  given back (owner, 2026-10-26: the model's mistake never costs the user a turn). This is the one place a raise is right: an output tool's validation is pydantic-ai's own retry path,
   and the user never sees it.
 - **The wire name** follows the registry's naming for dotted tools. Clients and events call it `chat.ask`.
 
@@ -121,11 +122,14 @@ Each one gains `confirm: str | None = None`. REST deletes from the app screens a
   - the sorted id list for `shopping.remove`;
   - the sorted ids of the checked items at issue time for `shopping.clear_checked`, which on confirm deletes only
     those ids;
-  - the budget's category key and month for `budget_off`.
+  - the budget's currency and month for `budget_off` (a budget has no single category).
 - **A token is valid only if all of these hold:**
   - same user, same conversation, same tool, same key;
   - not expired, not used;
-  - issued in an earlier turn, so a user message is guaranteed in between.
+  - issued in the turn right before this one: `issued_turn` is the conversation's previous user message, so exactly one
+    user message sits in between (owner, 2026-10-26: a token is good for the next message only);
+  - not declined: when this turn's `answer` replies to the ask that offered the token and does not contain it (the user
+    tapped "Thoi" or another option), the token is void.
 - **Any other token is invalid:** the call answers `confirm_needed` again with a fresh token and changes nothing.
 - **How the yes arrived is logged** (`confirm_via`):
   - `tap` when this turn's `answer.values` contains the token, which proves a tap;
