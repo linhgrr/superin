@@ -5,10 +5,10 @@ import httpx
 
 from server.billing import VerifiedSubscription, lapse
 from server.config import Settings
-from server.entitlements import entitled_apps, monthly_quota, resolve_entitlement
+from server.entitlements import AppAccess, app_access, entitled_apps, monthly_quota, resolve_entitlement
 from server.errors import AppError
 from server.models import PREMIUM_GRACE, Entitlement, UserApp, _utcnow
-from server.sdk import as_utc
+from server.sdk import as_utc, utc_now
 
 S = Settings(quota_free_monthly=100, quota_premium_monthly=2000)
 
@@ -175,3 +175,17 @@ async def test_a_lapse_never_clobbers_a_renewal_written_meanwhile(core_db):
     await Entitlement.find_one(Entitlement.user_id == "u1").update({"$set": {"premium_until": renewed}})
     await lapse(judged)
     assert as_utc((await Entitlement.find_one(Entitlement.user_id == "u1")).premium_until) == renewed
+
+
+async def test_app_access_reads_the_plan_for_offers_only_when_asked(core_db):
+    # One premium app, not installed: the scheduler's question needs no plan, chat's does.
+    state = _state(registry=_registry(_app("pro", premium=True), _app("free", premium=False)))
+    await Entitlement(user_id="u-acc", premium_until=utc_now() + timedelta(days=3)).insert()
+    assert (await app_access(state, "u-acc")).premium_active is False
+    assert (await app_access(state, "u-acc", plan_for_all=True)).premium_active is True
+
+
+async def test_entitled_apps_with_a_given_access_reads_nothing_more():
+    access = AppAccess(installed=frozenset({"pro", "free"}), premium_active=False)
+    state = SimpleNamespace(registry=_registry(_app("pro", premium=True), _app("free", premium=False)))
+    assert [a.manifest.id for a in await entitled_apps(state, "nobody", access)] == ["free"]

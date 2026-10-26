@@ -4,6 +4,8 @@ Never cached in a JWT: a subscription Play revokes must lose access
 immediately, so entitlement is a fresh DB read on every gated request. A natural
 expiry is the one exception, holding PREMIUM_GRACE for the renewal's RTDN to land."""
 
+from dataclasses import dataclass
+
 from fastapi import Depends, Request
 
 from server import ratelimit
@@ -52,21 +54,40 @@ async def resolve_entitlement(user_id: str, state) -> Entitlement:
     return ent
 
 
-async def entitled_apps(state, user_id: str) -> list[LoadedApp]:
+@dataclass(frozen=True)
+class AppAccess:
+    """One read of a user's installs and, when it matters, their plan (install-upsell spec §2.1)."""
+
+    installed: frozenset[str]
+    premium_active: bool
+
+    def usable(self, manifest) -> bool:
+        return manifest.id in self.installed and (not manifest.premium or self.premium_active)
+
+
+async def app_access(state, user_id: str, *, plan_for_all: bool = False) -> AppAccess:
+    """The plan is read only when a premium app is in question: an installed one (the scheduler's case), or with
+    `plan_for_all` any registered one (chat, which offers them)."""
+    installed = frozenset(row.app_id for row in await UserApp.find(UserApp.user_id == user_id).to_list())
+    needs_plan = any(
+        loaded.manifest.premium and (plan_for_all or app_id in installed)
+        for app_id, loaded in state.registry.apps.items()
+    )
+    premium_active = needs_plan and (await resolve_entitlement(user_id, state)).premium_active(utc_now())
+    return AppAccess(installed, premium_active)
+
+
+async def entitled_apps(state, user_id: str, access: AppAccess | None = None) -> list[LoadedApp]:
     """Installed ∩ currently-entitled mini-apps for this user.
 
     The single source of "which apps are live for this user", shared by the chat
     turn (server/agent/api.py) and the notification composer (server/scheduler.py).
     A lapsed premium app disappears here, so its tools vanish from both surfaces
     at once. Returns LoadedApp (not tools) because both callers also need the app
-    names for their prompt.
+    names for their prompt. A caller that already holds an `AppAccess` passes it to skip the reads.
     """
-    installed = {row.app_id for row in await UserApp.find(UserApp.user_id == user_id).to_list()}
-    apps = [loaded for app_id, loaded in state.registry.apps.items() if app_id in installed]
-    premium_ok = True
-    if any(loaded.manifest.premium for loaded in apps):
-        premium_ok = (await resolve_entitlement(user_id, state)).premium_active(utc_now())
-    return [loaded for loaded in apps if premium_ok or not loaded.manifest.premium]
+    access = access or await app_access(state, user_id)
+    return [loaded for loaded in state.registry.apps.values() if access.usable(loaded.manifest)]
 
 
 async def require_app_entitlement(manifest, user_id: str, state) -> None:

@@ -4,7 +4,20 @@ import pytest
 
 from server.sdk import HINTS, NEWEST_CANDIDATES, exists, fold, not_found, same_name
 
-ENTITIES = {"category", "account", "fund", "loan", "habit", "expense", "item", "task", "entry", "note", "reminder"}
+ENTITIES = {
+    "category",
+    "account",
+    "fund",
+    "loan",
+    "habit",
+    "expense",
+    "item",
+    "task",
+    "entry",
+    "note",
+    "reminder",
+    "app",
+}
 
 
 def test_fold_folds_vietnamese_marks_the_d_stroke_case_and_spacing_and_only_those():
@@ -58,3 +71,10 @@ def test_same_name_never_merges_two_marked_words_and_finds_a_bare_name_s_marked_
     assert same_name("Đậu Phụ ", "đậu phụ") and same_name("Đậu  phụ", "đậu phụ")
     # The d-stroke is a mark: "Đường" is not "Dương", but the bare "duong" finds either.
     assert not same_name("Đường", "Dương") and same_name("duong", "Dương")
+
+
+def test_an_app_miss_has_its_own_hint():
+    out = not_found("app", [{"id": "habits", "name": "Habits", "premium": False}])
+    assert out["entity"] == "app"
+    assert out["hint"].startswith("No app has that id.")
+    assert out["hint"].isascii()

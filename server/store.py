@@ -1,5 +1,3 @@
-from contextlib import suppress
-
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, Field
 from pymongo.errors import DuplicateKeyError
@@ -60,16 +58,26 @@ async def catalog(request: Request, ctx: AppContext = Depends(get_app_context)) 
     ]
 
 
+async def add_install(user_id: str, app_id: str) -> bool:
+    """The install row, idempotently; True when this call wrote it.
+
+    The unique (user_id, app_id) index makes a double tap, a retried request, or the agent's apps.install racing a
+    tap a no-op rather than a second row. Entitlement is the caller's check.
+    """
+    try:
+        await UserApp(user_id=user_id, app_id=app_id).insert()
+    except DuplicateKeyError:
+        return False
+    return True
+
+
 @router.post("/apps/{app_id}/install", status_code=204)
 async def install(app_id: str, request: Request, ctx: AppContext = Depends(get_app_context)) -> Response:
     if app_id not in _registry(request).apps:
         raise AppError("unknown_app", status_code=404)
     manifest = _registry(request).apps[app_id].manifest
     await require_app_entitlement(manifest, ctx.user_id, request.app.state)
-    # Install is idempotent: the unique (user_id, app_id) index is what makes a
-    # double tap or a retried request a no-op rather than a second row.
-    with suppress(DuplicateKeyError):
-        await UserApp(user_id=ctx.user_id, app_id=app_id).insert()
+    await add_install(ctx.user_id, app_id)
     return Response(status_code=204)
 
 

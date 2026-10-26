@@ -1,3 +1,5 @@
+from server.models import UserApp
+from server.store import add_install
 from server.tests.conftest import auth_headers
 
 
@@ -81,3 +83,9 @@ async def test_uninstall_is_idempotent(demo_client):
     await demo_client.post("/v1/store/apps/demo/install")
     assert (await demo_client.delete("/v1/store/apps/demo/install")).status_code == 204
     assert (await demo_client.delete("/v1/store/apps/demo/install")).status_code == 204
+
+
+async def test_add_install_is_idempotent_and_says_whether_it_wrote(core_db):
+    assert await add_install("u-idem", "todo") is True
+    assert await add_install("u-idem", "todo") is False
+    assert await UserApp.find(UserApp.user_id == "u-idem").count() == 1
