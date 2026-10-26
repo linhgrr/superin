@@ -34,6 +34,7 @@ from datetime import UTC, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from beanie import PydanticObjectId
 from pydantic import BaseModel, Field
 from pydantic_ai import Agent, ModelRetry
 from pydantic_ai.exceptions import UnexpectedModelBehavior, UsageLimitExceeded
@@ -178,7 +179,7 @@ async def _history(ctx: AppContext, conversation_id: str, *, max_chars: int, lim
         .limit(limit)
         .to_list()
     )
-    confirms = await _live_confirms(ctx, conversation_id, recent)
+    confirms_on, confirms = await _live_confirms(ctx, conversation_id, recent)
     lines: list[str] = []
     budget = max_chars
     for message in recent:  # newest first, as sorted above
@@ -189,10 +190,10 @@ async def _history(ctx: AppContext, conversation_id: str, *, max_chars: int, lim
             line += _asked(message.ask)
         if message.answer is not None:
             line += _chose(message.answer.values)
-        if confirms and message.role == "assistant":
-            # Only the newest reply carries them: an older turn's tokens can never be claimed.
+        if message.id == confirms_on:
+            # Only the newest reply carries them, and only when it has text to carry them: an older turn's tokens
+            # can never be claimed, so they never ride on an older reply's line.
             line += confirms
-            confirms = ""
         budget -= len(line)
         if budget < 0:
             break
@@ -201,8 +202,11 @@ async def _history(ctx: AppContext, conversation_id: str, *, max_chars: int, lim
     return lines
 
 
-async def _live_confirms(ctx: AppContext, conversation_id: str, recent: Sequence[Message]) -> str:
-    """The tokens the latest reply's turn issued that the next message can still claim, as that reply's suffix.
+async def _live_confirms(
+    ctx: AppContext, conversation_id: str, recent: Sequence[Message]
+) -> tuple[PydanticObjectId | None, str]:
+    """The tokens the latest reply's turn issued that the next message can still claim, as that reply's suffix, with
+    the id of the reply that carries it (None when there is nothing to show).
 
     The model never sees an earlier turn's tool calls, only this text. Shown the token alone it re-derives the id it
     was issued for, and any mismatch asks again, so a correct model could loop (chat-ask final review). Each token
@@ -212,7 +216,7 @@ async def _live_confirms(ctx: AppContext, conversation_id: str, recent: Sequence
     latest_user = next((m for m in recent if m.role == "user"), None)
     latest_reply = next((m for m in recent if m.role == "assistant"), None)
     if latest_user is None or latest_reply is None or latest_reply.reply_to != str(latest_user.id):
-        return ""
+        return None, ""
     rows = (
         await ctx.repo(PendingConfirm)
         .find(
@@ -224,7 +228,8 @@ async def _live_confirms(ctx: AppContext, conversation_id: str, recent: Sequence
         .sort("_id")
         .to_list()
     )
-    return "".join(f" [confirm {row.token} for {row.tool} {call_arguments(row.key)}]" for row in rows)
+    suffix = "".join(f" [confirm {row.token} for {row.tool} {call_arguments(row.key)}]" for row in rows)
+    return (latest_reply.id if suffix else None), suffix
 
 
 class _Offered(BaseModel):

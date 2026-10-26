@@ -475,9 +475,9 @@ fun ChatScreen(
                                 val retry = retryText[message.displayKey]?.let {
                                     { sendPrompt(it, state.streaming, onSend) }
                                 }
-                                // A withdrawn answer (a refused tap) leaves with motion; nothing else in a transcript
-                                // ever leaves.
-                                Box(rowMotion(exits = message.answer != null)) {
+                                // A withdrawn answer (a refused tap, not yet stored, so no id) leaves with motion;
+                                // nothing else ever leaves, and a stored answer must not fade on a conversation switch.
+                                Box(rowMotion(exits = message.answer != null && message.id == null)) {
                                     ChatBubble(
                                         message,
                                         entitledAppIds,

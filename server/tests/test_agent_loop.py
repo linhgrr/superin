@@ -1557,6 +1557,29 @@ async def test_tokens_are_not_shown_once_a_newer_message_has_no_reply(agent_db):
     assert "[confirm" not in "\n".join(await _history(CTX, cid, max_chars=10_000))
 
 
+async def test_tokens_of_a_reply_stored_empty_ride_on_no_line(agent_db):
+    # A delete ran, then the ask never came right: the reply is stored with no text, and its line is skipped. Its
+    # tokens must not land on the older reply above it, whose turn never issued them.
+    conversation = await Conversation(user_id=CTX.user_id).insert()
+    cid = str(conversation.id)
+    first = await Message(user_id=CTX.user_id, conversation_id=cid, role="user", content="lunch 14").insert()
+    await Message(
+        user_id=CTX.user_id, conversation_id=cid, role="assistant", content="Logged.", reply_to=str(first.id)
+    ).insert()
+    second = await Message(user_id=CTX.user_id, conversation_id=cid, role="user", content="xoa ghi chu").insert()
+    await Message(
+        user_id=CTX.user_id,
+        conversation_id=cid,
+        role="assistant",
+        content="",
+        reply_to=str(second.id),
+        error_code="llm_unavailable",
+    ).insert()
+    await _token(cid, str(second.id), "tokE", "notes.delete", '{"note_id":"n1"}')
+    history = await _history(CTX, cid, max_chars=10_000)
+    assert history == ["user: lunch 14", "assistant: Logged.", "user: xoa ghi chu"]
+
+
 async def test_a_tapped_answer_anchors_the_reply_language_on_the_question_it_answers(agent_db):
     # Final review, Important 1: a tap's message is a label such as USD, which says nothing about the language.
     conversation = await Conversation(user_id=CTX.user_id).insert()

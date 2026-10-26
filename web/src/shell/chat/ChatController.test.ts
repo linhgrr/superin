@@ -589,7 +589,8 @@ test("an answer to a stale ask reloads the conversation", async () => {
 
 test("a refusal other than a stale ask does not reload the conversation", async () => {
   const reads: string[] = [];
-  const c = make(fakeApi(() => { throw new ApiError("quota_exceeded", 429); }, {
+  // A refusal that takes the same branch as invalid_answer (withdrawn, error row), so only the code tells them apart.
+  const c = make(fakeApi(() => { throw new ApiError("validation_error", 422); }, {
     messages: async (id) => (reads.push(id), {
       items: [{ ...message("m2", "assistant", "Xoa Luong?", "2026-10-26T10:00:01Z"), ask: deleteAsk() }],
       next_cursor: null,
@@ -601,6 +602,7 @@ test("a refusal other than a stale ask does not reload the conversation", async 
   await flush();
   await flush();
   expect(reads).toEqual(["c1"]);
+  expect(c.getState().error).not.toBeNull();
 });
 
 test("a reopened conversation brings back an ask, its answer and its waiting steps", async () => {

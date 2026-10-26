@@ -1732,7 +1732,8 @@ class ChatViewModelTest {
     @Test
     fun `a refusal other than a stale ask does not reload the conversation`() = runTest(dispatcher) {
         val asking = listOf(message("m2", "assistant", "Xoa Luong?", "2026-10-26T10:00:01Z").copy(ask = deleteAsk))
-        val api = StaleAskChatApi(ApiException(ApiError("quota_exceeded"), 429), asking, asking)
+        // A refusal that takes the same branch as invalid_answer (withdrawn, error row): only the code tells them apart.
+        val api = StaleAskChatApi(ApiException(ApiError("validation_error"), 422), asking, asking)
         val vm = ChatViewModel(api)
         vm.loadConversation("c1")
         advanceUntilIdle()
@@ -1741,6 +1742,7 @@ class ChatViewModelTest {
         advanceUntilIdle()
 
         assertEquals(listOf("c1"), api.reads)
+        assertNotNull(vm.state.value.error)
     }
 
     @Test
