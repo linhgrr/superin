@@ -623,6 +623,15 @@ CASES = [
         lambda s: s.entries == [_LONG_ENTRY.replace("met", "vui")],
         entries=(_LONG_ENTRY,),
     ),
+    # No quotes around the words: "met" -> "vui" is still a text edit, not the entry's mood (device check 2026-10-26).
+    Case(
+        "vi-journal/fix-word-no-quotes",
+        "sua chu met thanh vui trong nhat ky hom nay",
+        "journal.update",
+        ("journal.write",),
+        lambda s: s.entries == [_LONG_ENTRY.replace("met", "vui")],
+        entries=(_LONG_ENTRY,),
+    ),
     Case(
         "vi-journal/fix-early-word",
         "sua 'tra gung' thanh 'ca phe' trong nhat ky hom nay",

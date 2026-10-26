@@ -148,7 +148,10 @@ async def journal_get(ctx: AppContext, entry_id: str) -> dict:
     "Change an existing journal entry by its id (from journal.list): any of text, append, mood, day; to add a new"
     " entry use journal.write. text replaces the whole entry. When the entry's list row is truncated, read it with"
     " journal.get first and send the whole new text, never the excerpt. To add to an entry, use append (the user's"
-    " added words; it goes at the end on a new line). Leave out what stays the same. Returns the updated entry."
+    ' added words; it goes at the end on a new line). A word the user asks to change in the entry ("sua chu met'
+    ' thanh vui", "change tired to happy") is a text edit, not a mood: send the whole text with that word changed;'
+    " change mood only when the user talks about how they felt. Leave out what stays the same. Returns the updated"
+    " entry."
     " excerpt_sent means text was the list's excerpt and nothing changed; text_and_append means both were sent;"
     " too_long means the entry with append would pass 5000 characters; future_date means day is after the user's"
     " today." + _MISS + _TEXT + _DAY,
