@@ -1,6 +1,7 @@
 package com.superin.app.chat
 
 import androidx.annotation.StringRes
+import androidx.compose.runtime.Immutable
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.AppPrompt
 import com.superin.platform.sdk.generated.StoreAppOut
@@ -37,12 +38,17 @@ fun chatStatus(state: ChatUiState): ChatStatus {
     return if (running != null) ChatStatus.Using(running.tool) else ChatStatus.Thinking
 }
 
-/** Where an ask stands (chat-ask spec §4.1). */
+/**
+ * Where an ask stands (chat-ask spec §4.1). Immutable, so an answered ask's chips skip recomposition while a later
+ * turn streams: a List property alone would make the type unstable.
+ */
+@Immutable
 sealed interface AskState {
     /** The conversation's latest message: its chips take taps. */
     data object Open : AskState
 
     /** The next user message answered it: [values] show selected, and nothing takes taps. */
+    @Immutable
     data class Answered(val values: List<String>) : AskState
 
     /** Anything else came next: nothing is selected, and nothing takes taps. */

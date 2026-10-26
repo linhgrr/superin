@@ -116,6 +116,7 @@ ChatScreenTest.kt: a failure a later call recovered does not shout — Compose U
 ChatScreenTest.kt: a fill prompt fills an empty composer and does not send — Compose UI test; the web has no component tests
 ChatScreenTest.kt: a finished turn collapses its steps behind the apps row — Compose UI test; the web has no component tests
 ChatScreenTest.kt: a history day header lines up with its rows' titles — Compose UI test; the web has no component tests
+ChatScreenTest.kt: a keyboard user's answer moves focus on to the composer — Compose UI test; the web has no component tests
 ChatScreenTest.kt: a loaded bubble shows the server's time, not this session's — Compose UI test; the web has no component tests
 ChatScreenTest.kt: a long status ellipsizes inside the pill, which stays between the two circles — Compose UI test; the web has no component tests
 ChatScreenTest.kt: a one-line composer centres the plus, the field and send on one midline — Compose UI test; the web has no component tests
@@ -130,6 +131,7 @@ ChatScreenTest.kt: a send-now prompt starts a turn — Compose UI test; the web 
 ChatScreenTest.kt: a step reads the plugin's own label once its call succeeds — Compose UI test; the web has no component tests
 ChatScreenTest.kt: a suggested app that can be installed shows its card, and not now hides it — Compose UI test; the web has no component tests
 ChatScreenTest.kt: a tool call the stream abandons is shown as failed — Compose UI test; the web has no component tests
+ChatScreenTest.kt: a touch answer leaves the composer alone — Compose UI test; the web has no component tests
 ChatScreenTest.kt: a turn that used an app opens with one row, Superin's avatar inside it — Compose UI test; the web has no component tests
 ChatScreenTest.kt: a turn with two cards groups them under done — Compose UI test; the web has no component tests
 ChatScreenTest.kt: a turn's done header lines up with its cards' text — Compose UI test; the web has no component tests

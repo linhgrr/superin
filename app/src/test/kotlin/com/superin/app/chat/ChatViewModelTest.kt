@@ -140,6 +140,33 @@ private fun text(t: String) = ChatEvent(type = ChatEvent.Type.text, text = t)
 private fun done(id: String, conv: String) =
     ChatEvent(type = ChatEvent.Type.done, messageId = id, conversationId = conv)
 
+/** Refuses every send with [refusal]; the first read of a transcript is [before], every later one [after]. */
+private class StaleAskChatApi(
+    private val refusal: Throwable,
+    private val before: List<MessageOut>,
+    private val after: List<MessageOut>,
+) : ChatApi {
+    val reads = mutableListOf<String>()
+
+    override fun send(
+        message: String,
+        conversationId: String?,
+        clientMessageId: String?,
+        answer: ChatAnswer?,
+    ): Flow<ChatEvent> = flow { throw refusal }
+
+    override suspend fun conversations(cursor: String?, limit: Int?): ConversationPage = ConversationPage(emptyList())
+
+    override suspend fun messages(conversationId: String, cursor: String?, limit: Int?): MessagePage {
+        reads += conversationId
+        return MessagePage(if (reads.size == 1) before else after)
+    }
+
+    override suspend fun deleteConversation(conversationId: String) = Unit
+
+    override suspend fun report(messageId: String, reason: ReportRequest.Reason, note: String?) = Unit
+}
+
 /** One attempt at a turn: these events, then [fail] if given. */
 private class Attempt(val events: List<ChatEvent>, val fail: Throwable? = null)
 
@@ -1671,6 +1698,49 @@ class ChatViewModelTest {
             assertTrue(state.error != null || state.quotaExhausted)
             assertFalse(state.retryable)
         }
+    }
+
+    @Test
+    fun `an answer to a stale ask reloads the conversation`() = runTest(dispatcher) {
+        // Another device answered the ask, so the server refuses this tap; the transcript it now has closes the ask.
+        val asking = listOf(
+            message("m1", "user", "xoa luong", "2026-10-26T10:00:00Z"),
+            message("m2", "assistant", "Xoa Luong?", "2026-10-26T10:00:01Z").copy(ask = deleteAsk),
+        )
+        val answered = asking + listOf(
+            message("m3", "user", "Thoi", "2026-10-26T10:00:05Z").copy(
+                answer = ChatAnswer(to = "m2", propertyValues = listOf("keep")),
+            ),
+            message("m4", "assistant", "Da giu Luong.", "2026-10-26T10:00:06Z"),
+        )
+        val api = StaleAskChatApi(ApiException(ApiError("invalid_answer"), 422), asking, answered)
+        val vm = ChatViewModel(api)
+        vm.loadConversation("c1")
+        advanceUntilIdle()
+
+        vm.answer("m2", listOf("Xoa"), listOf("tok"))
+        advanceUntilIdle()
+
+        val state = vm.state.value
+        assertEquals(listOf("c1", "c1"), api.reads)
+        assertEquals(listOf("xoa luong", "Xoa Luong?", "Thoi", "Da giu Luong."), state.messages.map { it.text })
+        assertEquals(mapOf("m2" to AskState.Answered(listOf("keep"))), askStates(state.messages))
+        // The refusal's error row stays up.
+        assertNotNull(state.error)
+    }
+
+    @Test
+    fun `a refusal other than a stale ask does not reload the conversation`() = runTest(dispatcher) {
+        val asking = listOf(message("m2", "assistant", "Xoa Luong?", "2026-10-26T10:00:01Z").copy(ask = deleteAsk))
+        val api = StaleAskChatApi(ApiException(ApiError("quota_exceeded"), 429), asking, asking)
+        val vm = ChatViewModel(api)
+        vm.loadConversation("c1")
+        advanceUntilIdle()
+
+        vm.answer("m2", listOf("Xoa"), listOf("tok"))
+        advanceUntilIdle()
+
+        assertEquals(listOf("c1"), api.reads)
     }
 
     @Test

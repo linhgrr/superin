@@ -124,9 +124,12 @@ class ChatAskTest {
         compose.onNodeWithText("Thoi")
             .assertIsNotSelected()
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
-        compose.onNodeWithText(str(R.string.chat_ask_other))
+        val other = compose.onNodeWithText(str(R.string.chat_ask_other))
             .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected))
-            .assertTouchHeightIsEqualTo(48.dp)
+            .fetchSemanticsNode()
+        // At least, not exactly: a label that wraps grows the chip past its 48 dp target.
+        val touch = with(compose.density) { other.touchBoundsInRoot.height.toDp() }
+        assertTrue("touch height $touch", touch >= 48.dp)
     }
 
     @Test

@@ -18,7 +18,10 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -69,6 +72,8 @@ import com.superin.platform.sdk.InMemoryTokenStore
 import com.superin.platform.sdk.PlatformContext
 import com.superin.platform.sdk.PlatformHttp
 import com.superin.platform.sdk.generated.ChatAnswer
+import com.superin.platform.sdk.generated.ChatAsk
+import com.superin.platform.sdk.generated.ChatAskOption
 import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.generated.ChatEvent
 import com.superin.platform.sdk.generated.ConversationPage
@@ -508,9 +513,12 @@ class ChatScreenTest {
         onDictationConsumed: () -> Unit = {},
         chrome: WindowInsets = WindowInsets(0, 0, 0, 0),
         onReport: (String, ReportRequest.Reason, String) -> Unit = { _, _, _ -> },
+        inputMode: InputMode? = null,
+        onAnswer: (to: String, labels: List<String>, values: List<String>) -> Unit = { _, _, _ -> },
     ) {
         compose.setContent {
-            CompositionLocalProvider(LocalChromeInsets provides chrome) {
+            val inputModes = inputMode?.let { FixedInputMode(it) } ?: LocalInputModeManager.current
+            CompositionLocalProvider(LocalChromeInsets provides chrome, LocalInputModeManager provides inputModes) {
                 SuperinTheme {
                     ChatScreen(
                         state = state.value,
@@ -541,6 +549,7 @@ class ChatScreenTest {
                         onDictate = onDictate,
                         dictated = dictated.value,
                         onDictationConsumed = onDictationConsumed,
+                        onAnswer = onAnswer,
                     )
                 }
             }
@@ -595,6 +604,46 @@ class ChatScreenTest {
         compose.waitForIdle()
 
         compose.onNodeWithText(string(R.string.chat_apps_sheet_title)).assertIsDisplayed()
+    }
+
+    private val asking = listOf(
+        ChatMessage("xoa luong", fromUser = true, id = "u1"),
+        ChatMessage(
+            "Xoa Luong?",
+            fromUser = false,
+            id = "m2",
+            ask = ChatAsk(
+                question = "Xoa Luong?",
+                options = listOf(ChatAskOption("Xoa", "tok", destructive = true), ChatAskOption("Thoi", "keep")),
+            ),
+        ),
+    )
+
+    @Test
+    fun `a keyboard user's answer moves focus on to the composer`() {
+        val answers = mutableListOf<String>()
+        renderScreen(
+            mutableStateOf(ChatUiState(messages = asking)),
+            mutableStateOf(null),
+            inputMode = InputMode.Keyboard,
+            onAnswer = { to, _, values -> answers += "$to=${values.single()}" },
+        )
+
+        compose.onNodeWithText("Thoi").performClick()
+        compose.waitForIdle()
+
+        assertEquals(listOf("m2=keep"), answers)
+        compose.onNode(hasSetTextAction()).assertIsFocused()
+    }
+
+    @Test
+    fun `a touch answer leaves the composer alone`() {
+        renderScreen(mutableStateOf(ChatUiState(messages = asking)), mutableStateOf(null), inputMode = InputMode.Touch)
+
+        compose.onNodeWithText("Thoi").performClick()
+        compose.waitForIdle()
+
+        compose.onNode(hasSetTextAction()).assertIsNotFocused()
     }
 
     @Test
@@ -1901,3 +1950,8 @@ private const val FADE_FRAMES = 30
 /** More than a week out, so [ChatScreenTest.resetText] renders it as an absolute date. */
 private const val FAR_RESET = "2099-10-25T12:00:00Z"
 private val FAR_RESET_MILLIS = Instant.parse(FAR_RESET).toEpochMilli()
+
+/** An input mode a test picks: the composer's focus hand-off after an answer differs by it. */
+private class FixedInputMode(override val inputMode: InputMode) : InputModeManager {
+    override fun requestInputMode(inputMode: InputMode): Boolean = false
+}

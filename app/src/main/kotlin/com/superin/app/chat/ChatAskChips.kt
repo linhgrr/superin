@@ -90,8 +90,13 @@ internal fun AskChips(
         AskState.Closed -> emptyList()
     }
     val animate = ValueAnimator.areAnimatorsEnabled()
+    // Played once per ask: the transcript's LazyColumn saves this as the row scrolls away, so an open ask scrolled
+    // back into view draws at rest instead of staggering in again.
+    var entered by rememberSaveable(ask) { mutableStateOf(false) }
     // Only an open ask arriving plays the entrance; an answered or closed one in history draws at rest.
-    val entering = open && animate
+    val entering = open && animate && !entered
+    // Each chip reads `entering` once, when it first composes, so marking it now leaves this entrance to run.
+    LaunchedEffect(ask) { entered = true }
     // No spacedBy: the hidden Send button keeps a zero-size node, and an arrangement would charge a gap for it.
     // The Send button grows the column below the chips, so the chips themselves never move or squash.
     Column(modifier) {

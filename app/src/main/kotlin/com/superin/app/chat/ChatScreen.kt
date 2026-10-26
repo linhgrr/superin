@@ -24,7 +24,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -215,6 +217,13 @@ fun ChatScreen(
     val snackbar = remember { SnackbarHostState() }
     val composerFocus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
+    val inputModes = LocalInputModeManager.current
+    val answer = { to: String, labels: List<String>, values: List<String> ->
+        onAnswer(to, labels, values)
+        // A keyboard user's focus sat on the chip, which takes no taps now: it moves on to the composer, so the next
+        // keystrokes type the reply. Without showing the IME, which a hardware keyboard does not need.
+        if (inputModes.inputMode == InputMode.Keyboard) composerFocus.requestFocus()
+    }
     LaunchedEffect(state.focusComposer) {
         if (state.focusComposer) {
             composerFocus.requestFocus()
@@ -466,7 +475,9 @@ fun ChatScreen(
                                 val retry = retryText[message.displayKey]?.let {
                                     { sendPrompt(it, state.streaming, onSend) }
                                 }
-                                Box(rowMotion(exits = false)) {
+                                // A withdrawn answer (a refused tap) leaves with motion; nothing else in a transcript
+                                // ever leaves.
+                                Box(rowMotion(exits = message.answer != null)) {
                                     ChatBubble(
                                         message,
                                         entitledAppIds,
@@ -488,7 +499,7 @@ fun ChatScreen(
                                         onOpenApp = onOpenApp,
                                         askState = asks[message.displayKey],
                                         askEnabled = !state.streaming,
-                                        onAnswer = onAnswer,
+                                        onAnswer = answer,
                                         onOther = {
                                             composerFocus.requestFocus()
                                             keyboard?.show()

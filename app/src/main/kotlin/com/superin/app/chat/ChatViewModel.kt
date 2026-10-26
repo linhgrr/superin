@@ -475,6 +475,12 @@ class ChatViewModel(
                     val lost = e !is ApiException
                     if (lost) failedTurn = turn else withdrawAnswer(turn)
                     _state.update { it.copy(error = e.toUserMessage(), retryable = lost) }
+                    // A stale ask (answered on another device, or a later reply superseded it): the server's
+                    // transcript closes it.
+                    val staleIn = turn.conversationId
+                    if (e is ApiException && e.error.code == "invalid_answer" && staleIn != null) {
+                        reloadMessages(staleIn, generation)
+                    }
                 }
             } finally {
                 val unresolvedIn = turn.replyKey
@@ -576,6 +582,30 @@ class ChatViewModel(
     private fun withdrawAnswer(turn: Turn) {
         if (turn.answer == null) return
         _state.update { it.copy(messages = it.messages.filterNot { m -> m.displayKey == turn.userKey }) }
+    }
+
+    /**
+     * Reads the open conversation's latest page again after an answer to a stale ask was refused, so the ask shows as
+     * the server has it (closed or answered) instead of open for another tap that would be refused too. The refusal's
+     * error row stays. Skipped when the user moved to another conversation or started a turn meanwhile.
+     */
+    private fun reloadMessages(id: String, generation: Int) {
+        viewModelScope.launch {
+            try {
+                val page = api.messages(id)
+                val loaded = page.items.map { it.toChatMessage() }
+                if (conversationGeneration != generation || conversationId != id || _state.value.streaming) {
+                    return@launch
+                }
+                _state.update {
+                    it.copy(messages = loaded, messageCursor = page.nextCursor, loadingOlderMessages = false)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // The error row already says the answer was refused; the next load shows the ask as it stands.
+            }
+        }
     }
 
     /** Takes a lost attempt's half-drawn reply away; the next attempt draws all of it again. */
