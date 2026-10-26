@@ -172,7 +172,8 @@ test("the category pill leads with the category's emoji, and a blank emoji is le
 test("every tool in tools.py has a label", () => {
   for (const tool of ["expenses.categories", "expenses.category_create", "expenses.category_update", "expenses.category_delete",
     "expenses.lend", "expenses.repay", "expenses.loans",
-    "expenses.goal_create", "expenses.goal_add", "expenses.goal_update", "expenses.goals"]) {
+    "expenses.goal_create", "expenses.goal_add", "expenses.goal_update", "expenses.goals",
+    "expenses.incomes", "expenses.income_update", "expenses.income_delete"]) {
     expect(expensesToolLabel(tool)).not.toBeNull();
   }
 });
@@ -380,8 +381,10 @@ test("an income card parses its seven params, and another Expenses card is not o
   };
   const card: components["schemas"]["ChatCard"] = { app_id: "expenses", title: "Lương", params, id: "c1" };
   expect(incomeCardOf(card)).toEqual({
-    incomeId: "i1", title: "Lương", amount: "20000000", currency: "VND", day: "2026-10-21", left: "-250000", cardId: "c1",
+    incomeId: "i1", title: "Lương", amount: "20000000", currency: "VND", day: "2026-10-21", left: "-250000",
+    event: "income_logged", cardId: "c1",
   });
+  expect(incomeCardOf({ ...card, params: { ...params, event: "income_updated" } })?.event).toBe("income_updated");
   for (const key of Object.keys(params)) expect(incomeCardOf({ ...card, params: without(params, key) }), key).toBeNull();
   expect(incomeCardOf({ ...card, params: { ...params, day: "21/10" } })).toBeNull();
   expect(incomeCardOf({ ...card, params: { ...params, left: "lots" } })).toBeNull();
@@ -831,6 +834,7 @@ test("an income card opens Spending on its month with its sheet", () => {
     incomeId: "i1", title: "Lương", amount: "20000000", currency: "VND", day: "2026-09-30", left: "17000000", event: "income_logged",
   };
   expect(incomeTargetOf(card)).toEqual({ income: "i1", month: "2026-09" });
+  expect(incomeTargetOf({ ...card, event: "income_updated" })).toEqual({ income: "i1", month: "2026-09" });
   expect(incomeTargetOf(without(card, "event"))).toBeNull();
   expect(incomeTargetOf(without(card, "day"))).toBeNull();
   expect(incomeTargetOf({ ...card, event: "logged" })).toBeNull();

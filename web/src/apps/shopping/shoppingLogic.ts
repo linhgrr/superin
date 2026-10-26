@@ -94,6 +94,7 @@ export function shoppingToolLabel(tool: string): string | null {
   switch (tool) {
     case "shopping.add": return "shopping_tool_add";
     case "shopping.list": return "shopping_tool_list";
+    case "shopping.update": return "shopping_tool_update";
     case "shopping.check": return "shopping_tool_check";
     case "shopping.remove": return "shopping_tool_remove";
     case "shopping.clear_checked": return "shopping_tool_clear_checked";
