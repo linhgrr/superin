@@ -819,6 +819,28 @@ async def test_needs_premium_draws_the_upgrade_card_and_installs_nothing(agent_d
     assert not [e for e in events if e.type in ("app_installed", "tool_started", "tool_finished")]
 
 
+async def test_a_suggest_then_install_of_a_premium_app_in_one_turn_draws_one_card(agent_db):
+    offers = _offers()
+    model = _replies(
+        ModelResponse(parts=[ToolCallPart(wire_name("apps.suggest"), {"app_id": "expenses"})]),
+        ModelResponse(parts=[ToolCallPart(wire_name("apps.install"), {"app_id": "expenses"})]),
+        ModelResponse(parts=[TextPart("Premium")]),
+    )
+    events = await _collect(
+        run_turn(
+            CTX,
+            ChatRequest(message="cai app chi tieu"),
+            [suggest_tool(offers), install_tool(offers)],
+            Settings(),
+            NoopMemory(),
+            offers=offers,
+            model=model,
+        )
+    )
+    assert [e.app_id for e in events if e.type == "app_suggestion"] == ["expenses"]
+    assert not [e for e in events if e.type == "app_installed"]
+
+
 async def test_an_app_offered_earlier_in_the_conversation_draws_no_second_card(agent_db):
     conversation = await Conversation(user_id=CTX.user_id).insert()
     await Message(
