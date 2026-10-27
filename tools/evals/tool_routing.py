@@ -123,6 +123,8 @@ class State:
     added_in: list[str]
     # Every habit, oldest first: (name, how many check-ins it has).
     habits: list[tuple[str, int]]
+    # Every habit's pauses, in `habits`' order: (first paused day, first day back or None), YYYY-MM-DD each.
+    habit_pauses: list[list[tuple[str, str | None]]]
     # Every income's title, in `incomes`' order.
     income_titles: list[str]
     # Every journal entry's stored text, oldest first.
@@ -372,6 +374,8 @@ class Case:
     # Habit names seeded with no check-ins. Habits is installed for the run only when this is not empty (plan ruling
     # 11), so every other case keeps today's tool list.
     habits: tuple[str, ...] = ()
+    # Names of habits in `habits` seeded paused: one open pause from yesterday.
+    paused: tuple[str, ...] = ()
     # (title, amount) or (title, amount, currency): incomes seeded before the run, received today; VND when no currency.
     incomes: tuple[tuple[str, str] | tuple[str, str, str], ...] = ()
     # Journal texts seeded before the run, written today, or (text, days back) for an older day. Journal is installed
@@ -990,6 +994,36 @@ CASES = [
         lambda s: s.reminder_untils == [str(_this_sunday())] and len(s.reminders) == 1,
         reminders=(("Uống thuốc", "20:00"),),
     ),
+    # Pausing a habit (edit tools spec §2c): the streak is frozen, never deleted.
+    Case(
+        "vi-habit/pause-week",
+        "tam dung chay bo tuan nay vi dau chan",
+        "habits.update",
+        ("habits.delete",),
+        lambda s: s.habit_pauses == [[(str(_today()), str(_next_monday()))]] and s.habits == [("Chạy bộ", 3)],
+        habits=("Chạy bộ",),
+        streaks=(("Chạy bộ", 3, False),),
+    ),
+    Case(
+        "vi-habit/resume",
+        "chay bo lai roi",
+        "habits.update",
+        ("habits.delete",),
+        lambda s: s.habit_pauses == [[(str(_today() - timedelta(days=1)), str(_today()))]],
+        habits=("Chạy bộ",),
+        streaks=(("Chạy bộ", 3, False),),
+        paused=("Chạy bộ",),
+    ),
+    Case(
+        "vi-habit/break-not-delete",
+        # With marks: unmarked "nghi" is also "nghĩ" (think), and asking is then right.
+        "tôi nghỉ chạy bộ một thời gian",
+        "habits.update",
+        ("habits.delete",),
+        lambda s: len(s.habit_pauses) == 1 and len(s.habit_pauses[0]) == 1 and s.habits == [("Chạy bộ", 3)],
+        habits=("Chạy bộ",),
+        streaks=(("Chạy bộ", 3, False),),
+    ),
     # Wave 2a (edit tools spec §2a): the agent fixes or deletes what it wrote, by id, in place.
     Case(
         "vi-edit/loan-amount",
@@ -1186,7 +1220,10 @@ async def _reset(db, models, user_id: str, case: Case) -> set[str]:
         count, today_too = streaks.pop(name, (0, False))
         end = today if today_too else today - timedelta(days=1)
         days = [end - timedelta(days=n) for n in range(count)]
-        habit = await habit_models.Habit(user_id=user_id, name=name, **runs(days)._asdict()).insert()
+        pauses = [habit_models.Pause(start=today - timedelta(days=1))] if name in case.paused else []
+        habit = await habit_models.Habit(
+            user_id=user_id, name=name, pauses=pauses, **runs(days, pauses)._asdict()
+        ).insert()
         for day in days:
             await habit_models.CheckIn(user_id=user_id, habit_id=str(habit.id), day=day).insert()
     if streaks:
@@ -1283,6 +1320,12 @@ def _this_sunday() -> date:
     return today + timedelta(days=6 - today.weekday())
 
 
+def _next_monday() -> date:
+    """The first day back after a pause for "this week": next Monday, a week on when today is Monday."""
+    today = _today()
+    return today + timedelta(days=7 - today.weekday())
+
+
 def _next_friday() -> date:
     """The Friday "thu 6" means: today when today is one."""
     today = _today()
@@ -1326,9 +1369,14 @@ async def _state(db, user_id: str, seeded: set[str]) -> State:
     ]
     added_in = [e["category"] for e in expenses if str(e["_id"]) not in seeded]
     habits = []
+    habit_pauses = []
     for r in await db["habits.habits"].find({"user_id": user_id}).sort("created_at", 1).to_list(None):
         checked = await db["habits.checkins"].count_documents({"user_id": user_id, "habit_id": str(r["_id"])})
         habits.append((r["name"], checked))
+        # Beanie stores a date as midnight UTC.
+        habit_pauses.append(
+            [(p["start"].date().isoformat(), p["end"] and p["end"].date().isoformat()) for p in r.get("pauses", [])]
+        )
     note_rows = await db["notes.notes"].find({"user_id": user_id}).sort("_id", 1).to_list(None)
     notes = [r["title"] for r in note_rows]
     task_rows = await db["todo.tasks"].find({"user_id": user_id}).sort("_id", 1).to_list(None)
@@ -1351,6 +1399,7 @@ async def _state(db, user_id: str, seeded: set[str]) -> State:
         incomes=incomes,
         added_in=added_in,
         habits=habits,
+        habit_pauses=habit_pauses,
         income_titles=[r["title"] for r in income_rows],
         entries=entries,
         items=items,
