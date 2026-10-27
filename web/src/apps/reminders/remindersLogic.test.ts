@@ -39,15 +39,19 @@ test("repeatSummary says what the list row says", () => {
   const r = reminder({ every: "week", interval: 2, time: "07:00", start: "2026-09-24", tz: zone, weekdays: [0, 2], until: "2026-10-31" });
   expect(repeatSummary(en, "week", 2, [0, 2], null, "07:00", "2026-10-31", TODAY)).toBe(reminderSummary(r, en, zone, TODAY));
 });
-test("a repeat that ends this year names its last day without the year", () => {
+test("an end in this year reads as the repeat until the month and day", () => {
   const base = repeatSummary(en, "day", 1, [], null, "07:00", null, TODAY);
   expect(repeatSummary(en, "day", 1, [], null, "07:00", "2026-10-31", TODAY)).toBe(`${base} until Oct 31`);
+});
+test("an end in this year reads in Vietnamese as den het the day and month", () => {
   const viBase = repeatSummary(vi, "day", 1, [], null, "07:00", null, TODAY);
   expect(repeatSummary(vi, "day", 1, [], null, "07:00", "2026-10-31", TODAY)).toBe(`${viBase}, đến hết 31 thg 10`);
 });
-test("a repeat that ends in another year names the year too", () => {
+test("an end in another year names its year", () => {
   const base = repeatSummary(en, "day", 1, [], null, "07:00", null, TODAY);
   expect(repeatSummary(en, "day", 1, [], null, "07:00", "2027-10-31", TODAY)).toBe(`${base} until Oct 31, 2027`);
+});
+test("an end in another year reads in Vietnamese with its year", () => {
   const viBase = repeatSummary(vi, "day", 1, [], null, "07:00", null, TODAY);
   expect(repeatSummary(vi, "day", 1, [], null, "07:00", "2027-10-31", TODAY)).toBe(`${viBase}, đến hết 31 thg 10, 2027`);
 });
@@ -100,7 +104,7 @@ test("params become the card, a repeat included", () => {
   expect(reminderCardOf({ app_id: "reminders", title: "x", params: {} })).toBeNull();
   expect(reminderCardOf({ app_id: "reminders", title: "x", params: { reminderId: "r1" } })).toBeNull();
 });
-test("the until param becomes the card's repeat end, and one that does not parse is dropped, not the card", () => {
+test("the until param becomes the card's end and is shown on its repeat line", () => {
   const untilOf = (until: string) => reminderCardOf({
     app_id: "reminders", title: "Đi tắm",
     params: { reminderId: "r1", nextFireAt: "1789291800000", every: "day", time: "07:00", until },

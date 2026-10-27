@@ -51,7 +51,8 @@ _ADD = (
     + _REPEAT_FIELDS
     + " date is then the first "
     "day it may fire (default today). Returns next_fire_local so you can confirm it."
-    " schedule_ended means until leaves no day for it to fire: ask for a later end."
+    " schedule_ended means until leaves no day for it to fire: ask for a later end. invalid_schedule lists the"
+    " fields that do not fit: fields until means until came without every or is before the first day (date)."
     " When the user gave a day but no time, use 09:00 and say in the reply that it is set for 09:00 and they can"
     " ask for another time." + _BARE_HOUR + " A reminder is a ping at a"
     " moment with nothing to tick off (take medicine, call mom, pick up the kids), and anything that repeats."
@@ -62,8 +63,8 @@ _ADD = (
 
 _UPDATE = (
     "Change a reminder the user already has, in place: its text, time, day or repeat. reminder_id is the id from"
-    " reminders.list. Give only the fields that change; every field left out keeps its stored value, and the"
-    " reminder keeps its id. "
+    " 'Your data' (or reminders.list). Give only the fields that change; every field left out keeps its stored"
+    " value, and the reminder keeps its id. "
     + _TIME
     + " date is YYYY-MM-DD. A one-time reminder stays one-time unless you give every: a new time or date moves its"
     " moment, and a time alone keeps its day. Setting every to day, week or month makes it a repeat or changes the"
@@ -82,7 +83,8 @@ _UPDATE = (
     " new moment of a one-time reminder has already gone: ask for a later one. invalid_schedule lists the fields"
     " that do not fit together (fields every: interval, weekdays, month_day or until on a one-time reminder need"
     " every; fields clear_until: a one-time reminder has no end to clear; with every once, they are named as"
-    " fields; until and clear_until only with a repeat, and not together (fields clear_until))."
+    " fields; until and clear_until only with a repeat, and not together (fields clear_until); fields until: the"
+    " end is before the first day, after a moved date or a new every: give a later until or clear_until=true)."
     " schedule_ended means until leaves no day for it to fire: ask for a later end."
     " schedule_ended after a changed every means the kept until leaves no day: give a later until or"
     " clear_until=true."
@@ -179,8 +181,9 @@ async def reminders_add(
 
 @tool(
     "reminders.list",
-    "List the user's reminders with their next fire time. Each row has its id, which reminders.update (to change"
-    " its text, time, day or repeat) and reminders.delete need.",
+    "List the user's reminders with their next fire time. Their ids, texts and schedules are already in 'Your data';"
+    " call this for the next fire time or the full text. Each row has its id, which reminders.update (to change its"
+    " text, time, day or repeat) and reminders.delete need.",
     read_only=True,
 )
 async def reminders_list(ctx: AppContext) -> list[dict]:
@@ -305,7 +308,8 @@ async def reminders_update(
 
 @tool(
     "reminders.delete",
-    "Delete one reminder by its id (from reminders.list), only when the user asks. Returns the deleted id. "
+    "Delete one reminder by its id (from 'Your data' or reminders.list), only when the user asks. Returns the"
+    " deleted id. "
     + CONFIRM_RULE
     + " The result not_found lists the reminders as candidates: pick the one the user meant and call again with its"
     " id, or ask them. To change a reminder instead, use reminders.update; never delete it and add it again.",
