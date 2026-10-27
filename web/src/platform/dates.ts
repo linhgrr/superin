@@ -129,6 +129,17 @@ export const weekdayName = (isoDay: number, locale: Locale, style: "short" | "na
 /** A picked day above `max` becomes `max` (ISO strings compare as dates). */
 export const clampDay = (day: string, max: string): string => (day > max ? max : day);
 
+/** A native date input's value: a day outside `min`..`max` becomes the nearer bound, and its Clear ("") is null. */
+export function pickedDay(value: string, min?: string, max?: string): string | null {
+  if (!value) return null;
+  const floored = min && value < min ? min : value;
+  return max ? clampDay(floored, max) : floored;
+}
+
+/** A calendar day, short: "Oct 31" / "31 thg 10" in `today`'s year, "Oct 31, 2027" in another. No zone: a day is a day. */
+export const formatDayAbbrev = (ymd: string, today: string, locale: Locale): string =>
+  inUtc(utcOf(ymd), locale, { month: "short", day: "numeric", year: ymd.slice(0, 4) === today.slice(0, 4) ? undefined : "numeric" });
+
 // Moved from shell/chat/presentation.ts.
 
 /** Days since the epoch of the calendar day `ms` falls on in `timeZone`. */

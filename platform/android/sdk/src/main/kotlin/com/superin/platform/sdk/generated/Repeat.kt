@@ -31,6 +31,7 @@ import kotlinx.serialization.Contextual
  * @param interval 
  * @param weekdays 
  * @param monthDay 
+ * @param until 
  */
 @Serializable
 
@@ -55,7 +56,10 @@ data class Repeat (
     val weekdays: kotlin.collections.List<kotlin.Int>? = null,
 
     @SerialName(value = "month_day")
-    val monthDay: kotlin.Int? = null
+    val monthDay: kotlin.Int? = null,
+
+    @SerialName(value = "until")
+    val until: kotlin.String? = null
 
 ) {
 

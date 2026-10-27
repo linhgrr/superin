@@ -234,8 +234,8 @@ class RemindersScreenTest {
 
         compose.onNodeWithText("Stretch").assertIsDisplayed()
         compose.onNodeWithText("Pay rent").assertIsDisplayed()
-        compose.onNodeWithText(daily.summary(resources, zone, locale)).assertIsDisplayed()
-        compose.onNodeWithText(once.summary(resources, zone, locale)).assertIsDisplayed()
+        compose.onNodeWithText(daily.summary(resources, zone, locale, LocalDate.now())).assertIsDisplayed()
+        compose.onNodeWithText(once.summary(resources, zone, locale, LocalDate.now())).assertIsDisplayed()
         compose.onNodeWithText(string(R.string.reminders_next, daily.nextFireText(zone, locale))).assertIsDisplayed()
         // The one-time summary already carries the instant; a "Next:" line would repeat it.
         compose.onNodeWithText(string(R.string.reminders_next, once.nextFireText(zone, locale))).assertDoesNotExist()

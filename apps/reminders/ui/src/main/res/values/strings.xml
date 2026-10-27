@@ -18,6 +18,7 @@
     <string name="reminders_add">Add reminder</string>
     <string name="reminders_edit">Edit reminder</string>
     <string name="reminders_cd_delete">Delete %1$s</string>
+    <string name="reminders_cd_clear_end">Remove end day</string>
     <string name="reminders_save">Save</string>
     <string name="reminders_cancel">Cancel</string>
     <string name="reminders_field_text">Remind me to…</string>
@@ -32,8 +33,13 @@
     <string name="reminders_field_date">Date</string>
     <string name="reminders_field_start">Starts on</string>
     <string name="reminders_field_time">Time</string>
+    <string name="reminders_field_ends">Ends</string>
+    <string name="reminders_ends_never">Never</string>
+    <string name="reminders_ends_clear">Never</string>
+    <string name="reminders_repeat_until">%1$s until %2$s</string>
     <string name="reminders_error_past">That time has already passed.</string>
     <string name="reminders_error_weekdays">Pick at least one day.</string>
+    <string name="reminders_error_ends_before_start">Pick an end on or after the start day.</string>
     <string name="reminders_error_text">Write 1–200 characters.</string>
     <string name="reminders_increase">Increase</string>
     <string name="reminders_decrease">Decrease</string>

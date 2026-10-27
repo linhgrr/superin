@@ -1,8 +1,11 @@
 package com.superin.apps.reminders
 
+import com.superin.apps.reminders.generated.ReminderIn
 import com.superin.apps.reminders.generated.ReminderOut
 import com.superin.platform.sdk.generated.Repeat
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -244,6 +247,56 @@ class ReminderDraftTest {
 
         assertEquals(1, draft.interval)
         assertEquals(setOf(0), draft.weekdays)
+    }
+
+    @Test
+    fun `an end day round-trips through toInput and from`() {
+        val repeat = Repeat(
+            every = Repeat.Every.day,
+            time = "08:00",
+            start = "2026-09-24",
+            tz = "Asia/Ho_Chi_Minh",
+            interval = 1,
+            until = "2026-09-28",
+        )
+        val out = reminderOut(at = null, repeat = repeat)
+
+        val draft = ReminderDraft.from(out, zone)
+
+        assertEquals(LocalDate.of(2026, 9, 28), draft.until)
+        assertEquals(repeat, draft.toInput(zone).repeat)
+    }
+
+    @Test
+    fun `a repeat with no end sends no until`() {
+        assertNull(validDay().toInput(zone).repeat!!.until)
+    }
+
+    @Test
+    fun `a one-time draft drops its end day`() {
+        val draft = validOnce().copy(until = now.toLocalDate().plusDays(3))
+
+        // The body the server receives, so a stray end anywhere in it would show.
+        val body = Json.encodeToString(ReminderIn.serializer(), draft.toInput(zone))
+
+        assertFalse(body, body.contains("until"))
+        assertNull(draft.problem(now))
+    }
+
+    @Test
+    fun `an end before the start is a problem, an end on the start day is not`() {
+        val start = validDay().date
+
+        assertEquals(DraftProblem.ENDS_BEFORE_START, validDay().copy(until = start.minusDays(1)).problem(now))
+        assertNull(validDay().copy(until = start).problem(now))
+        assertNull(validDay().copy(until = start.plusDays(4)).problem(now))
+    }
+
+    @Test
+    fun `an end before the start is checked after the missing weekdays`() {
+        val draft = validWeek().copy(weekdays = emptySet(), until = validWeek().date.minusDays(1))
+
+        assertEquals(DraftProblem.NO_WEEKDAYS, draft.problem(now))
     }
 
     private fun validOnce() = ReminderDraft(

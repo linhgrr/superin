@@ -8414,6 +8414,18 @@
       "format": "date",
       "title": "Start"
      },
+     "until": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Until"
+     },
      "tz": {
       "type": "string",
       "title": "Tz"

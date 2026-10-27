@@ -9,7 +9,7 @@ import re
 from datetime import date
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
 
 from server.sdk.datetime_utils import UtcMillis, known_timezone_or_none
 
@@ -29,7 +29,18 @@ class Repeat(BaseModel):
     month_day: int | None = None
     time: str
     start: date
+    # The last local day it may fire, inclusive. Declared after `start` so the check
+    # below can read it and the error lands on `until`.
+    until: date | None = None
     tz: str
+
+    @field_validator("until")
+    @classmethod
+    def _until_not_before_start(cls, until: date | None, info: ValidationInfo) -> date | None:
+        start = info.data.get("start")
+        if until is not None and start is not None and until < start:
+            raise ValueError("until must not be before start")
+        return until
 
     @model_validator(mode="after")
     def _check(self) -> "Repeat":

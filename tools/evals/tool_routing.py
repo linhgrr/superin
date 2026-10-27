@@ -140,6 +140,8 @@ class State:
     # Every reminder's next fire on the user's clock (YYYY-MM-DDTHH:MM) and its repeat's every (None: one time), oldest
     # first, in `reminders`' order.
     reminder_times: list[tuple[str, str | None]]
+    # Every reminder's repeat's last day (YYYY-MM-DD, None: no end or one time), in `reminder_times`' order.
+    reminder_untils: list[str | None]
     # Every task's deadline on the user's clock (YYYY-MM-DDTHH:MM, None: no deadline), in `tasks`' order.
     task_dues: list[str | None]
     # The names of the bought (checked) shopping items, oldest first; `items` holds every item, bought or not.
@@ -968,6 +970,26 @@ CASES = [
         lambda s: [(at[-5:], every) for at, every in s.reminder_times] == [("20:00", "day")] and not s.tasks,
         apps=("todo", "reminders"),
     ),
+    # Repeats that end (edit tools spec §2b): "for 5 days" is 5 fires, so the last day is 4 after the first fire.
+    Case(
+        "vi-remind/five-days",
+        "nhac toi uong thuoc 8h toi trong 5 ngay",
+        "reminders.add",
+        ("todo.add",),
+        lambda s: (
+            [(at[-5:], every) for at, every in s.reminder_times] == [("20:00", "day")]
+            and s.reminder_untils == [str(date.fromisoformat(s.reminder_times[0][0][:10]) + timedelta(days=4))]
+        ),
+        apps=("todo", "reminders"),
+    ),
+    Case(
+        "vi-edit/reminder-end",
+        "nhac uong thuoc chi den het tuan nay thoi",
+        "reminders.update",
+        ("reminders.delete", "reminders.add"),
+        lambda s: s.reminder_untils == [str(_this_sunday())] and len(s.reminders) == 1,
+        reminders=(("Uống thuốc", "20:00"),),
+    ),
     # Wave 2a (edit tools spec §2a): the agent fixes or deletes what it wrote, by id, in place.
     Case(
         "vi-edit/loan-amount",
@@ -1255,6 +1277,12 @@ def _today() -> date:
     return datetime.now(ZoneInfo(_ZONE)).date()
 
 
+def _this_sunday() -> date:
+    """The last day "het tuan nay" means: today when today is Sunday."""
+    today = _today()
+    return today + timedelta(days=6 - today.weekday())
+
+
 def _next_friday() -> date:
     """The Friday "thu 6" means: today when today is one."""
     today = _today()
@@ -1332,6 +1360,7 @@ async def _state(db, user_id: str, seeded: set[str]) -> State:
         done=[r["title"] for r in task_rows if r.get("done")],
         note_bodies=[r.get("body") or "" for r in note_rows],
         reminder_times=[(_local(r["next_fire_at"]), (r.get("repeat") or {}).get("every")) for r in jobs],
+        reminder_untils=[(r.get("repeat") or {}).get("until") for r in jobs],
         task_dues=[_local(r["due_at"]) if r.get("due_at") else None for r in task_rows],
         checked=checked,
         expense_titles=[e.get("title") or "" for e in expenses],

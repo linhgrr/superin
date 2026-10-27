@@ -32,6 +32,9 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 
 private const val WEEKLY_R1 =
     """{"id":"r1","text":"Đi tắm","at":null,"repeat":{"every":"week","time":"07:00","start":"2026-09-01","tz":"Asia/Ho_Chi_Minh","interval":2,"weekdays":[0,2]},"next_fire_at":"2026-09-25T00:00:00Z"}"""
@@ -135,6 +138,45 @@ class RemindersChatCardTest {
         compose.onNodeWithText(expectedWhen, useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText(string(R.string.reminders_card_set), useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText(string(R.string.reminders_card_edit)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `the until param becomes the card's end and is shown on its repeat line`() {
+        val params = mapOf(
+            "reminderId" to "r1",
+            "nextFireAt" to "1789291800000",
+            "every" to "day",
+            "time" to "07:00",
+            "until" to "2026-10-31",
+        )
+        val card = reminderCardOf(ChatCard(appId = "reminders", title = "Đi tắm", params = params))!!
+        assertEquals(LocalDate.of(2026, 10, 31), card.repeat?.until)
+        // A card from before the param, or one whose until does not parse, reads as a repeat with no end.
+        fun untilOf(params: Map<String, String>) =
+            reminderCardOf(ChatCard(appId = "reminders", title = "x", params = params))!!.repeat?.until
+        assertNull(untilOf(params - "until"))
+        assertNull(untilOf(params + ("until" to "soon")))
+
+        val now = 1_789_200_000_000L
+        compose.setContent {
+            SuperinTheme { ReminderChatCard(card, ReminderCardUi("r1"), now, onEdit = {}, onDelete = {}, onUndo = {}) }
+        }
+        val resources = RuntimeEnvironment.getApplication().resources
+        val locale = resources.configuration.locales[0]
+        val today = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate()
+        val line = repeatSummary(
+            resources,
+            Repeat.Every.day,
+            1,
+            emptyList(),
+            null,
+            "07:00",
+            locale,
+            LocalDate.of(2026, 10, 31),
+            today,
+        )
+        assertTrue(line, line.endsWith(" until Oct 31"))
+        compose.onNodeWithText(line, useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test

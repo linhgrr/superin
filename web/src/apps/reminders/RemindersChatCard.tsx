@@ -2,7 +2,7 @@
 import { useId, useState } from "react";
 import { AnimatePresence } from "motion/react";
 import type { ChatCardProps, PlatformContext } from "@/platform/AppEntry";
-import { deviceTimeZone } from "@/platform/dates";
+import { deviceTimeZone, ymdIn } from "@/platform/dates";
 import { useT } from "@/platform/i18n";
 import { useCardController, useControllerState } from "@/platform/PluginController";
 import { ActionCard, CardAction, DefaultChatCard } from "@/platform/ui/ActionCard";
@@ -75,7 +75,8 @@ function ReminderChatCardView({ card, platform, onOpen }: { card: ReminderCard; 
       <AnimatedRow shown={!ui.deleted && repeat !== null}>
         {repeat && (
           <span className="text-body-medium text-label2">
-            {repeatSummary(translator, repeat.every, repeat.interval, repeat.weekdays, repeat.monthDay, repeat.time)}
+            {/* "This year" for the end's date, by the same clock the when line uses. */}
+            {repeatSummary(translator, repeat.every, repeat.interval, repeat.weekdays, repeat.monthDay, repeat.time, repeat.until, ymdIn(now, timeZone))}
           </span>
         )}
       </AnimatedRow>

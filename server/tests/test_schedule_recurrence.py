@@ -92,6 +92,37 @@ def test_ho_chi_minh_daily():
     assert next_fire(repeat, _utc(2026, 9, 23, 0, 0)) == _utc(2026, 9, 24, 0, 0)
 
 
+def test_until_is_the_last_day_it_may_fire_inclusive():
+    # 08:00 in Ho Chi Minh (UTC+7) is 01:00Z.
+    repeat = Repeat(every="day", time="08:00", start=date(2026, 11, 2), until=date(2026, 11, 4), tz="Asia/Ho_Chi_Minh")
+    last = next_fire(repeat, _utc(2026, 11, 3, 2, 0))
+    assert last == _utc(2026, 11, 4, 1, 0)
+    assert next_fire(repeat, last) is None
+
+
+def test_until_on_the_fall_back_day_still_fires_that_day():
+    # US DST ends 2026-11-01; 01:30 happens twice that night and fires on the first (EDT, 05:30Z).
+    repeat = Repeat(every="day", time="01:30", start=date(2026, 10, 1), until=date(2026, 11, 1), tz="America/New_York")
+    last = next_fire(repeat, _utc(2026, 10, 31, 12, 0))
+    assert last == _utc(2026, 11, 1, 5, 30)
+    assert next_fire(repeat, last) is None
+    assert next_fire(repeat, _utc(2026, 11, 1, 6, 30)) is None
+
+
+def test_a_repeat_whose_until_leaves_no_matching_day_has_no_fire():
+    # Mondays only, from Tuesday 2026-11-03 to Sunday 2026-11-08: no Monday in between.
+    repeat = Repeat(
+        every="week", weekdays=[0], time="09:00", start=date(2026, 11, 3), until=date(2026, 11, 8), tz="UTC"
+    )
+    assert next_fire(repeat, _utc(2026, 11, 3)) is None
+
+
+def test_until_before_start_is_rejected_on_the_until_field():
+    with pytest.raises(ValidationError) as raised:
+        Repeat(every="day", time="07:00", start=date(2026, 9, 21), until=date(2026, 9, 20), tz="UTC")
+    assert [error["loc"] for error in raised.value.errors()] == [("until",)]
+
+
 @pytest.mark.parametrize(
     "fields",
     [

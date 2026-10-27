@@ -27,7 +27,11 @@ from .models import REMINDER_TYPE, ReminderIn, ReminderText, to_out
 _TIME = "time is HH:MM (24h) in the user's timezone."
 _REPEAT_FIELDS = (
     "interval means every N of those; weekdays (0=Mon..6=Sun) only with week; month_day "
-    "(1-31, a shorter month uses its last day) only with month;"
+    "(1-31, a shorter month uses its last day) only with month; "
+    # Fable gate 2b item 1: "for 5 days" counts fires, so the model anchors on the first fire, not today.
+    "until (YYYY-MM-DD) is the last day it may fire, inclusive, only with a repeat. 'for 5 days' means 5 fires: the"
+    " last day is 4 days after the first fire (next_fire_local shows the first); 'until the end of this week' is"
+    " this Sunday. Work it out from today's date and time and name the last day in the reply;"
 )
 # Capture smarts spec §2 and §3: the model judges; these sentences only say what the choices mean.
 _BARE_HOUR = (
@@ -47,6 +51,8 @@ _ADD = (
     + _REPEAT_FIELDS
     + " date is then the first "
     "day it may fire (default today). Returns next_fire_local so you can confirm it."
+    " schedule_ended means until leaves no day for it to fire: ask for a later end. invalid_schedule lists the"
+    " fields that do not fit: fields until means until came without every or is before the first day (date)."
     " When the user gave a day but no time, use 09:00 and say in the reply that it is set for 09:00 and they can"
     " ask for another time." + _BARE_HOUR + " A reminder is a ping at a"
     " moment with nothing to tick off (take medicine, call mom, pick up the kids), and anything that repeats."
@@ -57,8 +63,8 @@ _ADD = (
 
 _UPDATE = (
     "Change a reminder the user already has, in place: its text, time, day or repeat. reminder_id is the id from"
-    " reminders.list. Give only the fields that change; every field left out keeps its stored value, and the"
-    " reminder keeps its id. "
+    " 'Your data' (or reminders.list). Give only the fields that change; every field left out keeps its stored"
+    " value, and the reminder keeps its id. "
     + _TIME
     + " date is YYYY-MM-DD. A one-time reminder stays one-time unless you give every: a new time or date moves its"
     " moment, and a time alone keeps its day. Setting every to day, week or month makes it a repeat or changes the"
@@ -69,13 +75,19 @@ _UPDATE = (
     " fire, and time, interval, weekdays or month_day change just that part. To make a repeat one-time (the user"
     " wants it just once, e.g. only tomorrow), set every once: it then fires once at date (default: the day it"
     " would next fire) and time (default: its stored time); never give interval, weekdays or month_day with every"
-    " once. A day given with no time keeps its stored time; the 09:00 default is only for a new reminder."
+    " once. The stored until stays unless you give until or set clear_until=true (repeat with no end)."
+    " A day given with no time keeps its stored time; the 09:00 default is only for a new reminder."
     + _BARE_HOUR
     + " Returns the reminder as reminders.list shows it, with next_fire_local: name that time in the reply."
     " nothing_to_change means no field was sent: send the field the user asked to change. time_in_past means the"
     " new moment of a one-time reminder has already gone: ask for a later one. invalid_schedule lists the fields"
-    " that do not fit together (fields every: interval, weekdays and month_day on a one-time reminder need every;"
-    " with every once, they are named as fields)."
+    " that do not fit together (fields every: interval, weekdays, month_day or until on a one-time reminder need"
+    " every; fields clear_until: a one-time reminder has no end to clear; with every once, they are named as"
+    " fields; until and clear_until only with a repeat, and not together (fields clear_until); fields until: the"
+    " end is before the first day, after a moved date or a new every: give a later until or clear_until=true)."
+    " schedule_ended means until leaves no day for it to fire: ask for a later end."
+    " schedule_ended after a changed every means the kept until leaves no day: give a later until or"
+    " clear_until=true."
     " timezone_unknown means the user's timezone is not known. The result not_found lists the reminders as"
     " candidates: pick the one the user meant and call again with its id, or ask them."
 )
@@ -108,6 +120,8 @@ def _card(text: str, schedule: Schedule, event: Literal["added", "updated"]) -> 
             params["weekdays"] = ",".join(str(day) for day in repeat.weekdays)
         if repeat.month_day is not None:
             params["monthDay"] = str(repeat.month_day)
+        if repeat.until is not None:
+            params["until"] = repeat.until.isoformat()
     return {"app_id": "reminders", "title": text, "params": params}
 
 
@@ -121,6 +135,7 @@ async def reminders_add(
     interval: int = 1,
     weekdays: list[int] | None = None,
     month_day: int | None = None,
+    until: Date | None = None,
 ) -> dict:
     if ctx.timezone is None:
         # Only when the server's tzdata lacks the zone the phone reported. Guessing UTC
@@ -129,6 +144,9 @@ async def reminders_add(
     zone = ZoneInfo(ctx.timezone)
     try:
         if every is None:
+            if until is not None:
+                # Plan 2b ruling 3: an end only with a repeat.
+                return {"error": "invalid_schedule", "fields": ["until"]}
             if date is None:
                 return {"error": "invalid_schedule", "fields": ["date"]}
             at = datetime.combine(date, Time.fromisoformat(time), tzinfo=zone)
@@ -143,6 +161,7 @@ async def reminders_add(
                 month_day=month_day,
                 time=time,
                 start=date or datetime.now(zone).date(),
+                until=until,
                 tz=ctx.timezone,
             )
             schedule = await ctx.schedule(uuid4().hex, type=REMINDER_TYPE, params={"text": text}, repeat=repeat)
@@ -151,8 +170,8 @@ async def reminders_add(
     except ValueError:
         return {"error": "invalid_schedule", "fields": ["time"]}
     except AppError as exc:
-        if exc.code == "schedule_limit_reached":
-            return {"error": "schedule_limit_reached"}
+        if exc.code in ("schedule_limit_reached", "schedule_ended"):
+            return {"error": exc.code}
         raise
     out = _result(ctx, schedule)
     # A card, not a sentence: the backend emits no prose (AGENTS.md).
@@ -162,8 +181,9 @@ async def reminders_add(
 
 @tool(
     "reminders.list",
-    "List the user's reminders with their next fire time. Each row has its id, which reminders.update (to change"
-    " its text, time, day or repeat) and reminders.delete need.",
+    "List the user's reminders with their next fire time. Their ids, texts and schedules are already in 'Your data';"
+    " call this for the next fire time or the full text. Each row has its id, which reminders.update (to change its"
+    " text, time, day or repeat) and reminders.delete need.",
     read_only=True,
 )
 async def reminders_list(ctx: AppContext) -> list[dict]:
@@ -203,8 +223,11 @@ async def reminders_update(
     interval: int | None = None,
     weekdays: list[int] | None = None,
     month_day: int | None = None,
+    until: Date | None = None,
+    clear_until: bool = False,
 ) -> dict:
-    if all(v is None for v in (text, time, date, every, interval, weekdays, month_day)):
+    # clear_until counts only when set: False is its "not given".
+    if all(v is None for v in (text, time, date, every, interval, weekdays, month_day, until, clear_until or None)):
         return {"error": "nothing_to_change"}
     if ctx.timezone is None:
         return {"error": "timezone_unknown"}
@@ -216,16 +239,22 @@ async def reminders_update(
     # A one-time reminder's moment on the user's clock: the date and time reminders.add took.
     local = schedule.at.astimezone(zone) if schedule.at is not None else None
     repeat_fields = {"interval": interval, "weekdays": weekdays, "month_day": month_day}
+    # Plan 2b rulings 2 and 3: the end of a repeat, only with a repeat, and set or cleared, not both.
+    end_fields = {"until": until, "clear_until": clear_until or None}
     at: datetime | None = None
     repeat: Repeat | None = None
     try:
+        if until is not None and clear_until:
+            return {"error": "invalid_schedule", "fields": ["clear_until"]}
         if every == "once":
-            misplaced = [field for field, value in repeat_fields.items() if value is not None]
+            misplaced = [field for field, value in {**repeat_fields, **end_fields}.items() if value is not None]
             if misplaced:
                 return {"error": "invalid_schedule", "fields": misplaced}
         if every is not None and every != "once":
             # Fable gate 2a item 5: a new repeat takes interval, weekdays and month_day from this call only; the
-            # stored ones may belong to another kind of repeat.
+            # stored ones may belong to another kind of repeat. Plan 2b ruling 1: an end day belongs to no kind,
+            # so the stored until stays unless this call gives or clears one.
+            stored_until = stored.until if stored is not None else None
             repeat = Repeat(
                 every=every,
                 interval=1 if interval is None else interval,
@@ -233,14 +262,22 @@ async def reminders_update(
                 month_day=month_day,
                 time=time or (stored.time if stored is not None else local.strftime("%H:%M")),
                 start=date or (stored.start if stored is not None else local.date()),
+                until=until if until is not None else (None if clear_until else stored_until),
                 tz=ctx.timezone,
             )
         elif stored is not None and every is None:
-            given = {"time": time, "start": date, **repeat_fields}
+            given = {"time": time, "start": date, "until": until, **repeat_fields}
             changes = {field: value for field, value in given.items() if value is not None}
+            # Fable gate 2b item 4: the comprehension drops None, so clearing is set after it.
+            if clear_until:
+                changes["until"] = None
             repeat = Repeat.model_validate({**stored.model_dump(), **changes, "tz": ctx.timezone})
-        elif stored is None and any(value is not None for value in repeat_fields.values()):
+        elif stored is None and any(value is not None for value in {**repeat_fields, "until": until}.values()):
             return {"error": "invalid_schedule", "fields": ["every"]}
+        elif stored is None and clear_until:
+            # A one-time reminder has no end to clear. Not "every": that would invite the model to make it a repeat
+            # just to clear an end it never had.
+            return {"error": "invalid_schedule", "fields": ["clear_until"]}
         elif stored is None and time is None and date is None:
             at = schedule.at
             # A text-only edit of a one-time reminder whose moment has just passed: the same answer as a new time
@@ -271,7 +308,8 @@ async def reminders_update(
 
 @tool(
     "reminders.delete",
-    "Delete one reminder by its id (from reminders.list), only when the user asks. Returns the deleted id. "
+    "Delete one reminder by its id (from 'Your data' or reminders.list), only when the user asks. Returns the"
+    " deleted id. "
     + CONFIRM_RULE
     + " The result not_found lists the reminders as candidates: pick the one the user meant and call again with its"
     " id, or ask them. To change a reminder instead, use reminders.update; never delete it and add it again.",

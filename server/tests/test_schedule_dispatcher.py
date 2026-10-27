@@ -162,6 +162,56 @@ async def test_an_edit_between_find_and_claim_makes_the_stale_claim_miss(demo_ap
     assert [data["label"] for _user, data, _prio in demo_app.state.push.calls] == ["new"]
 
 
+def _finished_daily(minutes_late: int = 1) -> Repeat:
+    # Its last occurrence is `minutes_late` before now and its until is that day, so the fire now due (as
+    # _due(minutes_late=...) stores it) has nothing after it.
+    last = utc_now() - timedelta(minutes=minutes_late)
+    return Repeat(every="day", time=last.strftime("%H:%M"), start=date(2026, 1, 1), until=last.date(), tz="UTC")
+
+
+async def test_a_repeat_past_its_until_fires_its_last_time_and_is_deleted(demo_app):
+    await _install()
+    await _due(repeat=_finished_daily())
+
+    await fire_due(demo_app)
+    await fire_due(demo_app)
+
+    assert demo_app.state.push.calls == [("u1", {"label": "x", "type": "demo_ping", "app_id": "demo"}, True)]
+    assert await ScheduledJob.find_all().count() == 0
+
+
+async def test_a_finished_repeat_whose_last_fire_is_late_is_deleted_without_a_push(demo_app):
+    # The same as a late one-time push: beyond the grace window (1800s) and no deliver_late.
+    await _install()
+    await _due(repeat=_finished_daily(minutes_late=31), minutes_late=31)
+
+    await fire_due(demo_app)
+
+    assert demo_app.state.push.calls == []
+    assert await ScheduledJob.find_all().count() == 0
+
+
+async def test_an_edit_that_extends_until_makes_the_stale_delete_claim_miss(demo_app):
+    await _install()
+    finished = _finished_daily()
+    stale = await _due(repeat=finished)
+    extended = finished.model_copy(update={"until": finished.until + timedelta(days=7)})
+    await ScheduledJob.get_motor_collection().update_one(
+        {"_id": stale.id},
+        {"$set": {"repeat": extended.model_dump(mode="json"), "updated_at": utc_now() + timedelta(milliseconds=5)}},
+    )
+
+    assert await _fire(demo_app, stale, utc_now()) is False
+    assert demo_app.state.push.calls == []
+    survivor = await ScheduledJob.get(stale.id)
+    assert survivor is not None and Repeat.model_validate(survivor.repeat).until == extended.until
+
+    await fire_due(demo_app)
+    assert len(demo_app.state.push.calls) == 1
+    kept = await ScheduledJob.get(stale.id)
+    assert kept is not None and kept.next_fire_at > utc_now()
+
+
 async def test_a_batch_that_fails_entirely_does_not_spin(demo_app, monkeypatch):
     monkeypatch.setattr(schedules, "SCHEDULE_BATCH", 2)
     await _install()

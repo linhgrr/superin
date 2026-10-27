@@ -80,7 +80,9 @@ test("toInput for a one-shot carries the trimmed text and no repeat", () => {
 });
 
 test("toInput for a daily repeat sends every, time, start and tz but no weekdays or month_day", () => {
-  const d: ReminderDraft = { text: "  Stretch  ", kind: "day", interval: 3, weekdays: [3], monthDay: 24, date: "2026-09-24", time: "07:05" };
+  const d: ReminderDraft = {
+    text: "  Stretch  ", kind: "day", interval: 3, weekdays: [3], monthDay: 24, date: "2026-09-24", time: "07:05", until: null,
+  };
   const input = draftToInput(d, zone);
   expect(input.text).toBe("Stretch");
   expect(input.repeat).toEqual({ every: "day", interval: 3, time: "07:05", start: "2026-09-24", tz: "Asia/Ho_Chi_Minh" });
@@ -131,6 +133,42 @@ test("from defaults a missing interval and weekdays to the server's own defaults
   const d = draftFrom(r, zone);
   expect(d.interval).toBe(1);
   expect(d.weekdays).toEqual([0]);
+});
+
+test("a new draft has no end", () => {
+  expect(newDraft(now, zone).until).toBeNull();
+});
+
+test("an end day round-trips through toInput and from", () => {
+  const repeat: Repeat = { every: "day", time: "07:00", start: "2026-09-24", tz: zone, interval: 1, until: "2026-10-31" };
+  const d = draftFrom(reminderOut(null, repeat), zone);
+  expect(d.until).toBe("2026-10-31");
+  expect(draftToInput(d, zone).repeat).toEqual(repeat);
+});
+
+test("a repeat with no end sends no until", () => {
+  expect("until" in draftToInput(validDay(), zone).repeat!).toBe(false);
+  expect(draftFrom(reminderOut("2026-09-25T00:00:00Z", null), zone).until).toBeNull();
+});
+
+test("a one-time draft drops its end day", () => {
+  const input = draftToInput({ ...validOnce(), until: "2026-10-31" }, zone);
+  expect(input.repeat ?? null).toBeNull();
+  expect(JSON.stringify(input)).not.toContain("until");
+});
+
+test("an end before the start is a problem, an end on the start day is not", () => {
+  expect(draftProblem({ ...validDay(), date: "2026-09-24", until: "2026-09-23" }, now, zone)).toBe("ends_before_start");
+  expect(draftProblem({ ...validDay(), date: "2026-09-24", until: "2026-09-24" }, now, zone)).toBeNull();
+});
+
+test("a one-shot's kept end is never a problem", () => {
+  expect(draftProblem({ ...validOnce(), until: "2026-09-01" }, now, zone)).toBeNull();
+});
+
+test("an end before the start is checked after the missing weekdays", () => {
+  const d: ReminderDraft = { ...validWeek(), weekdays: [], date: "2026-09-24", until: "2026-09-23" };
+  expect(draftProblem(d, now, zone)).toBe("no_weekdays");
 });
 
 // Web-only: the limit counts UTF-16 units, as Kotlin's String.length does, so an emoji counts twice.

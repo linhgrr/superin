@@ -10,15 +10,22 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.dp
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -31,7 +38,10 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.time.format.TextStyle
+import java.util.Locale
 import com.superin.platform.sdk.R as SdkR
 
 /**
@@ -239,6 +249,194 @@ class ReminderEditorTest {
         compose.mainClock.advanceTimeBy(MID_FADE_MS)
         compose.onNodeWithText(string(R.string.reminders_field_date)).assertExists()
         compose.onNodeWithText(string(R.string.reminders_field_start)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a one-time draft has no Ends row, and a daily one shows it under Start reading Never`() {
+        compose.setContent {
+            SuperinTheme {
+                ReminderEditor(initial = newDraft(text = "Stretch"), isNew = true, onDismiss = {}, onSave = {})
+            }
+        }
+
+        compose.onNodeWithText(string(R.string.reminders_field_ends)).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.reminders_ends_never)).assertIsDisplayed()
+        // Under Start and above Time: Start and Ends read as one date range.
+        val start = compose.onNodeWithText(string(R.string.reminders_field_start)).getBoundsInRoot()
+        val ends = compose.onNodeWithText(string(R.string.reminders_field_ends)).getBoundsInRoot()
+        val time = compose.onNodeWithText(string(R.string.reminders_field_time)).getBoundsInRoot()
+        assertTrue("$start / $ends", ends.top >= start.bottom)
+        assertTrue("$ends / $time", time.top >= ends.bottom)
+
+        compose.onNodeWithText(string(R.string.reminders_repeat_once)).performClick()
+
+        compose.onNodeWithText(string(R.string.reminders_field_ends)).assertDoesNotExist()
+        compose.onNodeWithText(string(R.string.reminders_ends_never)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a draft that opens as Once shows only its date and time rows`() {
+        val draft = newDraft(text = "Pay rent").copy(kind = RepeatKind.ONCE)
+        compose.setContent {
+            SuperinTheme { ReminderEditor(initial = draft, isNew = true, onDismiss = {}, onSave = {}) }
+        }
+
+        compose.onNodeWithText(string(R.string.reminders_field_date)).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.reminders_field_ends)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `tapping Ends then Never clears the end day`() {
+        val end = LocalDate.of(2030, 2, 1)
+        val draft = newDraft(text = "Stretch").copy(until = end)
+        var saved: ReminderDraft? = null
+        compose.setContent {
+            SuperinTheme { ReminderEditor(initial = draft, isNew = false, onDismiss = {}, onSave = { saved = it }) }
+        }
+        val locale = RuntimeEnvironment.getApplication().resources.configuration.locales[0]
+        val endText = end.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale))
+        compose.onNodeWithText(endText).assertIsDisplayed()
+
+        compose.onNodeWithText(string(R.string.reminders_field_ends)).performClick()
+        // Never, Cancel, Save: one line, in that order, all inside the dialog.
+        val clear = compose.onNodeWithText(string(R.string.reminders_ends_clear)).getBoundsInRoot()
+        // onLast: the sheet underneath has its own Cancel and Save.
+        val cancel = compose.onAllNodesWithText(string(R.string.reminders_cancel)).onLast().getBoundsInRoot()
+        val confirm = compose.onAllNodesWithText(string(R.string.reminders_save)).onLast().getBoundsInRoot()
+        assertTrue("$clear / $cancel", clear.left >= 0.dp && clear.right <= cancel.left && clear.top == cancel.top)
+        assertTrue("$cancel / $confirm", cancel.right <= confirm.left && cancel.top == confirm.top)
+        compose.onNodeWithText(string(R.string.reminders_ends_clear)).performClick()
+
+        compose.onNodeWithText(endText).assertDoesNotExist()
+        compose.onNodeWithText(string(R.string.reminders_ends_never)).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.reminders_save)).performClick()
+        assertEquals(null, saved?.until)
+        assertEquals("Stretch", saved?.text)
+    }
+
+    @Test
+    fun `the end picker cannot pick a day before the start`() {
+        val draft = newDraft(text = "Stretch").copy(date = LocalDate.of(2030, 1, 15))
+        compose.setContent {
+            SuperinTheme { ReminderEditor(initial = draft, isNew = true, onDismiss = {}, onSave = {}) }
+        }
+
+        compose.onNodeWithText(string(R.string.reminders_field_ends)).performClick()
+
+        // The picker opens on the start's month; its day cells are buttons named by their full date.
+        compose.onNode(hasClickAction() and hasText("January 14, 2030", substring = true)).assertIsNotEnabled()
+        compose.onNode(hasClickAction() and hasText("January 15, 2030", substring = true))
+            .assertIsEnabled()
+            .assertIsSelected()
+    }
+
+    @Test
+    fun `an end picked in the picker is saved and sent`() {
+        var saved: ReminderDraft? = null
+        compose.setContent {
+            SuperinTheme {
+                ReminderEditor(
+                    initial = newDraft(text = "Stretch"),
+                    isNew = true,
+                    onDismiss = {},
+                    onSave = { saved = it },
+                )
+            }
+        }
+
+        compose.onNodeWithText(string(R.string.reminders_field_ends)).performClick()
+        compose.onNode(hasClickAction() and hasText("January 20, 2030", substring = true)).performClick()
+        // The picker's Save, drawn above the sheet's own.
+        compose.onAllNodesWithText(string(R.string.reminders_save)).onLast().performClick()
+        compose.onNodeWithText(string(R.string.reminders_save)).performClick()
+
+        assertEquals(LocalDate.of(2030, 1, 20), saved?.until)
+        assertEquals("2030-01-20", saved?.toInput(ZoneId.of("Asia/Ho_Chi_Minh"))?.repeat?.until)
+    }
+
+    @Test
+    fun `an end that is now before the start opens the picker on the start`() {
+        val draft =
+            newDraft(text = "Stretch").copy(date = LocalDate.of(2030, 1, 15), until = LocalDate.of(2030, 1, 10))
+        compose.setContent {
+            SuperinTheme { ReminderEditor(initial = draft, isNew = false, onDismiss = {}, onSave = {}) }
+        }
+
+        compose.onNodeWithText(string(R.string.reminders_field_ends)).performClick()
+
+        compose.onNode(hasClickAction() and hasText("January 15, 2030", substring = true)).assertIsSelected()
+        compose.onNode(hasClickAction() and hasText("January 10, 2030", substring = true)).assertIsNotEnabled()
+    }
+
+    @Test
+    fun `a repeat that started in the past opens its end picker on today, with no past day to pick`() {
+        val draft = newDraft(text = "Stretch").copy(date = LocalDate.of(2020, 3, 1))
+        compose.setContent {
+            SuperinTheme { ReminderEditor(initial = draft, isNew = false, onDismiss = {}, onSave = {}) }
+        }
+        val today = LocalDate.now(ZoneId.systemDefault())
+        val dayText = DateTimeFormatter.ofPattern("MMMM d, yyyy", Locale.US)
+
+        compose.onNodeWithText(string(R.string.reminders_field_ends)).performClick()
+
+        compose.onNode(hasClickAction() and hasText(today.format(dayText), substring = true)).assertIsSelected()
+        // The day before today, unless today is the 1st: the picker shows today's month only.
+        if (today.dayOfMonth > 1) {
+            compose.onNode(hasClickAction() and hasText(today.minusDays(1).format(dayText), substring = true))
+                .assertIsNotEnabled()
+        }
+    }
+
+    @Test
+    fun `switching a repeat to Once and back brings its end back`() {
+        val end = LocalDate.of(2030, 2, 1)
+        compose.setContent {
+            SuperinTheme {
+                ReminderEditor(
+                    initial = newDraft(text = "Stretch").copy(until = end),
+                    isNew = false,
+                    onDismiss = {},
+                    onSave = {},
+                )
+            }
+        }
+        val locale = RuntimeEnvironment.getApplication().resources.configuration.locales[0]
+        val endText = end.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale))
+
+        compose.onNodeWithText(string(R.string.reminders_repeat_once)).performClick()
+        compose.onNodeWithText(endText).assertDoesNotExist()
+        compose.onNodeWithText(string(R.string.reminders_repeat_day)).performClick()
+
+        compose.onNodeWithText(endText).assertIsDisplayed()
+    }
+
+    @Test
+    fun `an end before the start shows the ends-before-start error and disables Save`() {
+        val draft = newDraft(text = "Stretch").copy(until = LocalDate.of(2029, 12, 31))
+        compose.setContent {
+            SuperinTheme { ReminderEditor(initial = draft, isNew = false, onDismiss = {}, onSave = {}) }
+        }
+
+        compose.onNodeWithText(errorText(R.string.reminders_error_ends_before_start)).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.reminders_save)).assertIsNotEnabled()
+    }
+
+    @Test
+    fun `the end day survives a recreation`() {
+        val end = LocalDate.of(2030, 2, 1)
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            SuperinTheme {
+                ReminderEditor(initial = newDraft().copy(until = end), isNew = true, onDismiss = {}, onSave = {})
+            }
+        }
+
+        restoration.emulateSavedInstanceStateRestore()
+        compose.waitForIdle()
+
+        val locale = RuntimeEnvironment.getApplication().resources.configuration.locales[0]
+        compose.onNodeWithText(end.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)))
+            .assertIsDisplayed()
     }
 
     private companion object {

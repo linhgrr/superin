@@ -89,6 +89,16 @@ async def test_the_cap_limits_inserts_but_not_upserts(core_db, monkeypatch):
     assert await ScheduledJob.find_all().count() == 3
 
 
+async def test_a_repeat_whose_until_has_passed_is_schedule_ended(core_db):
+    ended = Repeat(every="day", time="07:00", start=date(2026, 1, 1), until=date(2026, 1, 5), tz="UTC")
+
+    with pytest.raises(AppError) as raised:
+        await _ctx().schedule("k", type="t", params={}, repeat=ended)
+
+    assert (raised.value.code, raised.value.status_code) == ("schedule_ended", 422)
+    assert await ScheduledJob.find_all().count() == 0
+
+
 async def test_a_context_without_an_app_cannot_schedule():
     ctx = AppContext(user_id="u1")
     with pytest.raises(RuntimeError):
