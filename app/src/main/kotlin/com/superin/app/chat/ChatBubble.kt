@@ -163,7 +163,14 @@ private fun AgentTurn(
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         val avatarThinking = thinking && body.isEmpty()
         if (message.steps.isNotEmpty()) {
-            ToolTrace(message.steps, bundled, apps, noReplyText = body.isEmpty(), avatarThinking = avatarThinking)
+            ToolTrace(
+                message.steps,
+                bundled,
+                apps,
+                noReplyText = body.isEmpty(),
+                avatarThinking = avatarThinking,
+                asked = askState != null && askState != AskState.Open,
+            )
         } else {
             // Its default description, Superin, is TalkBack's speaker attribution for the turn.
             AgentAvatar(thinking = avatarThinking, size = TraceAvatarSize)

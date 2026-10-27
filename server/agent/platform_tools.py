@@ -239,8 +239,9 @@ def offers_prompt(offers: AppOffers) -> str | None:
         f"{SUGGEST_TOOL} with its id instead of saying you cannot. Whenever your reply brings up one of these apps or "
         f"Premium, call {SUGGEST_TOOL} for that app in the same turn: its card is the only way the user can add the "
         f"app or see Premium, so never describe one without it. The card shows right under your reply, so if you "
-        f"point the user to it, say it is below. When the user names one of these apps and asks to add it, or agrees "
-        f"to an app you offered, call {INSTALL_TOOL}.",
+        f"point the user to it, say it is below. The card names the app in the user's language, so name it the same "
+        f"way in your reply (to a Vietnamese user, Shopping is 'ung dung Mua sam'), never by its id. When the user "
+        f"names one of these apps and asks to add it, or agrees to an app you offered, call {INSTALL_TOOL}.",
         "\n".join(lines),
     ]
     again = [a for a in offers.offers if a in offers.offered_before]

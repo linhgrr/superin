@@ -161,7 +161,13 @@ export function ChatBubble({
       <AnimatePresence mode="popLayout" initial={false}>
         {message.steps.length > 0 ? (
           <motion.div key="trace" {...rowMotion} className="self-stretch">
-            <ChatToolTrace steps={message.steps} apps={apps} noReplyText={body === ""} avatarThinking={avatarThinking} />
+            <ChatToolTrace
+              steps={message.steps}
+              apps={apps}
+              noReplyText={body === ""}
+              avatarThinking={avatarThinking}
+              asked={askState !== null && askState.kind !== "open"}
+            />
           </motion.div>
         ) : (
           <motion.div key="avatar" {...rowMotion}>

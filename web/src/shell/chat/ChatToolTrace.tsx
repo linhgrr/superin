@@ -26,19 +26,20 @@ export function usingText(t: Translator, tool: string, apps: readonly StoreAppOu
   return t.t("chat_status_using", (appId && appLabel(t, appId, apps)) ?? tool);
 }
 
-function stepText(t: Translator, step: ToolStep, apps: readonly StoreAppOut[]): string {
+function stepText(t: Translator, step: ToolStep, apps: readonly StoreAppOut[], asked: boolean): string {
   const subject = () => nameOf(t, appIdOfTool(step.tool, appIdsOf(apps)) ?? step.tool, apps);
-  if (step.waiting) return t.t("chat_step_waiting", subject());
+  if (step.waiting) return t.t(asked ? "chat_step_asked" : "chat_step_waiting", subject());
   if (step.ok === null) return usingText(t, step.tool, apps);
   if (!step.ok) return t.t("chat_step_failed", subject());
   return doneStepText(step.tool, BUNDLED_BY_ID, apps, t.t);
 }
 
-function StepRow({ step, apps }: { step: ToolStep; apps: readonly StoreAppOut[] }) {
+function StepRow({ step, apps, asked }: { step: ToolStep; apps: readonly StoreAppOut[]; asked: boolean }) {
   const t = useT();
-  // Waiting is neutral: no error colour, an hourglass (chat-ask spec §2).
+  // Waiting is neutral: no error colour, an hourglass (chat-ask spec §2); once the question is answered or passed
+  // it reads "Asked you", with a chat bubble.
   const [icon, tint] = step.waiting
-    ? (["superin_ic_hourglass_empty", "text-label2"] as const)
+    ? ([asked ? "superin_ic_chat" : "superin_ic_hourglass_empty", "text-label2"] as const)
     : step.ok === null
       ? (["superin_ic_progress_activity", "text-tint"] as const)
       : step.ok
@@ -63,7 +64,7 @@ function StepRow({ step, apps }: { step: ToolStep; apps: readonly StoreAppOut[] 
           </motion.span>
         </AnimatePresence>
       </span>
-      <span className={`text-body-small ${step.ok === false ? "text-red" : "text-label"}`}>{stepText(t, step, apps)}</span>
+      <span className={`text-body-small ${step.ok === false ? "text-red" : "text-label"}`}>{stepText(t, step, apps, asked)}</span>
     </div>
   );
 }
@@ -73,12 +74,14 @@ function StepRow({ step, apps }: { step: ToolStep; apps: readonly StoreAppOut[] 
  * step. Pinned open while a call runs or the turn has no prose, since the steps are then the only
  * account of the turn; togglable otherwise. A step waiting on the user's answer is settled, so it does not pin.
  */
-export function ChatToolTrace({ steps, apps, noReplyText, avatarThinking }: {
+export function ChatToolTrace({ steps, apps, noReplyText, avatarThinking, asked = false }: {
   steps: ToolStep[];
   /** The catalogue, for the names of apps this build does not bundle. */
   apps: readonly StoreAppOut[];
   noReplyText: boolean;
   avatarThinking: boolean;
+  /** The question these steps waited on was answered or passed: waiting steps read "Asked you". */
+  asked?: boolean;
 }) {
   const t = useT();
   const [expanded, setExpanded] = useState(false);
@@ -114,7 +117,7 @@ export function ChatToolTrace({ steps, apps, noReplyText, avatarThinking }: {
         {showSteps && (
           <motion.div {...rowMotion} className="flex flex-col gap-2 pb-1">
             {steps.map((s, i) => (
-              <StepRow key={i} step={s} apps={apps} />
+              <StepRow key={i} step={s} apps={apps} asked={asked} />
             ))}
           </motion.div>
         )}

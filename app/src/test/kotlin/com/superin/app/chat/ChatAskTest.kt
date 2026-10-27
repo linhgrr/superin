@@ -207,6 +207,25 @@ class ChatAskTest {
         compose.onNodeWithText(str(R.string.chat_step_failed, "expenses.delete")).assertDoesNotExist()
     }
 
+    @Test
+    fun `once its question is answered a waiting step reads as asked`() {
+        compose.setContent {
+            SuperinTheme {
+                ToolTrace(
+                    listOf(ToolStep("expenses.delete", waiting = true)),
+                    emptyMap(),
+                    emptyList(),
+                    noReplyText = true,
+                    avatarThinking = false,
+                    asked = true,
+                )
+            }
+        }
+
+        compose.onNodeWithText(str(R.string.chat_step_asked, "expenses.delete")).assertExists()
+        compose.onNodeWithText(str(R.string.chat_step_waiting, "expenses.delete")).assertDoesNotExist()
+    }
+
     private fun bubble(id: String?, answers: MutableList<Triple<String, List<String>, List<String>>>) {
         compose.setContent {
             SuperinTheme {

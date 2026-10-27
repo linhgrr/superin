@@ -48,7 +48,7 @@
     <string name="chat_suggest_question">Install %1$s to do this?</string>
     <string name="chat_suggest_installed">%1$s installed</string>
     <string name="chat_suggest_not_now">Not now</string>
-    <string name="chat_suggest_try_again">Try again</string>
+    <string name="chat_suggest_try_again">Continue</string>
     <string name="chat_suggest_upgrade_title">%1$s is part of Premium</string>
     <string name="chat_suggest_see_premium">See Premium</string>
     <string name="chat_suggest_web_buy_note">Premium is bought in the Superin Android app.</string>
@@ -73,6 +73,7 @@
     <string name="chat_apps_used">Used %1$s</string>
     <string name="chat_step_failed">Couldn\'t finish · %1$s</string>
     <string name="chat_step_waiting">Waiting for you · %1$s</string>
+    <string name="chat_step_asked">Asked you · %1$s</string>
     <string name="chat_ask_other">Other…</string>
     <string name="chat_ask_send">Send</string>
     <string name="cd_superin_thinking">Superin is thinking</string>
