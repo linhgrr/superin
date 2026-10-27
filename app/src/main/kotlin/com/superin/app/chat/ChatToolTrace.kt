@@ -63,6 +63,8 @@ internal fun ToolTrace(
     apps: List<StoreAppOut>,
     noReplyText: Boolean,
     avatarThinking: Boolean,
+    // The question these steps waited on was answered or passed: waiting steps read "Asked you".
+    asked: Boolean = false,
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     // A waiting step is settled: only a running one keeps the steps pinned open.
@@ -93,7 +95,7 @@ internal fun ToolTrace(
                 Modifier.padding(bottom = Spacing.xs),
                 verticalArrangement = Arrangement.spacedBy(Spacing.sm),
             ) {
-                steps.forEach { StepRow(it, bundled, apps, appIds) }
+                steps.forEach { StepRow(it, bundled, apps, appIds, asked) }
             }
         }
     }
@@ -167,15 +169,14 @@ private fun AppsRow(
 }
 
 /** How a step reads. A miss still streaming is Running: the model may correct it (tool contract v2 §1.3). */
-private enum class StepLook { Running, Done, Failed, Waiting }
+private enum class StepLook { Running, Done, Failed, Waiting, Asked }
 
-private val ToolStep.look: StepLook
-    get() = when {
-        waiting -> StepLook.Waiting
-        ok == null -> StepLook.Running
-        ok == true -> StepLook.Done
-        else -> StepLook.Failed
-    }
+private fun ToolStep.look(asked: Boolean): StepLook = when {
+    waiting -> if (asked) StepLook.Asked else StepLook.Waiting
+    ok == null -> StepLook.Running
+    ok == true -> StepLook.Done
+    else -> StepLook.Failed
+}
 
 @Composable
 private fun StepRow(
@@ -183,30 +184,33 @@ private fun StepRow(
     bundled: Map<String, AppEntry>,
     apps: List<StoreAppOut>,
     appIds: Collection<String>,
+    asked: Boolean,
 ) {
     val subject = appIdOfTool(step.tool, appIds) ?: step.tool
     val colors = MaterialTheme.colorScheme
     // Keyed on the look: running, done, failed and waiting cross-fade as a unit (icon, tint and words), like the
     // web trace. A miss adopted back to running stays Running, so it is no change at all.
-    Crossfade(targetState = step.look, animationSpec = Motion.fast(), label = "step-outcome") { look ->
+    Crossfade(targetState = step.look(asked), animationSpec = Motion.fast(), label = "step-outcome") { look ->
         val tint = when (look) {
             StepLook.Running -> colors.primary
             StepLook.Done -> colors.tertiary
             StepLook.Failed -> colors.error
             // Waiting is neutral: no error colour (chat-ask spec §2).
-            StepLook.Waiting -> colors.onSurfaceVariant
+            StepLook.Waiting, StepLook.Asked -> colors.onSurfaceVariant
         }
         val icon = when (look) {
             StepLook.Running -> SdkR.drawable.superin_ic_progress_activity
             StepLook.Done -> SdkR.drawable.superin_ic_check_circle
             StepLook.Failed -> SdkR.drawable.superin_ic_error
             StepLook.Waiting -> SdkR.drawable.superin_ic_hourglass_empty
+            StepLook.Asked -> SdkR.drawable.superin_ic_chat
         }
         val text = when (look) {
             StepLook.Running -> usingText(step.tool, bundled, apps)
             StepLook.Done -> doneStepText(step.tool, bundled, apps)
             StepLook.Failed -> stringResource(R.string.chat_step_failed, nameOf(subject, bundled, apps))
             StepLook.Waiting -> stringResource(R.string.chat_step_waiting, nameOf(subject, bundled, apps))
+            StepLook.Asked -> stringResource(R.string.chat_step_asked, nameOf(subject, bundled, apps))
         }
         Row(
             verticalAlignment = Alignment.CenterVertically,
