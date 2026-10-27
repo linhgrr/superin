@@ -19,6 +19,10 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,6 +39,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.superin.apps.habits.generated.HabitSummary
@@ -57,8 +62,9 @@ private val FlameSize = 20.dp
 private val AnchorRing = 2.dp
 private val DashWidth = 14.dp
 private val DashHeight = 3.dp
+private val ResumeHeight = 32.dp
 
-/** A paused row's name, streak and dots (plan 2c ruling 9); its subtitle and Resume stay at full strength. */
+/** A paused row's name and streak (plan 2c ruling 9); its subtitle, dots and Resume stay at full strength. */
 private const val PAUSED_ALPHA = 0.6f
 
 /** A row of seven days none of which is paused: the default of `weekPaused`. */
@@ -77,8 +83,11 @@ internal fun pausedSubtitle(habit: HabitSummary): String? {
     val back = habit.resumeOn?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
         ?: return stringResource(R.string.habits_paused)
     val locale = LocalConfiguration.current.locales[0]
-    val pattern = DateFormat.getBestDateTimePattern(locale, "EEEMMMd")
-    return stringResource(R.string.habits_paused_until, back.format(DateTimeFormatter.ofPattern(pattern, locale)))
+    // ICU's pattern search is not free, and every paused row asks: once per locale.
+    val format = remember(locale) {
+        DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "EEEMMMd"), locale)
+    }
+    return stringResource(R.string.habits_paused_until, back.format(format))
 }
 
 /**
@@ -87,8 +96,10 @@ internal fun pausedSubtitle(habit: HabitSummary): String? {
  * @param week seven booleans, oldest first, ending at [anchor], true where checked in.
  * @param anchor the last dot's day, drawn in `tint`: today on the screen, the check-in day on a card.
  * @param weekPaused aligned with [week], true where the day was paused: drawn as a dash unless checked.
- * @param pausedLabel non-null while the habit is paused (the screen only): the row dims, the streak
- *   takes a pause glyph, and this reads under the name.
+ * @param pausedLabel non-null while the habit is paused (the screen only): the name and the streak
+ *   dim, the streak takes a pause glyph, and this reads under the name. The dots stay at full
+ *   strength: their dashes already say "paused", and dimmed dots would read as disabled while a
+ *   check-in on a paused day still counts.
  * @param onResume with [pausedLabel], a trailing Resume on the streak line.
  * @param onToggle null draws the dots read-only (the chat card); otherwise each dot toggles its own day.
  */
@@ -130,7 +141,7 @@ internal fun HabitBody(
             }
         }
         StreakLine(streak, paused, onResume.takeIf { paused }, dimmed, Modifier.padding(top = Spacing.sm))
-        Row(dimmed.padding(top = Spacing.sm).fillMaxWidth()) {
+        Row(Modifier.padding(top = Spacing.sm).fillMaxWidth()) {
             weekDays(anchor).forEachIndexed { i, day ->
                 DayDot(
                     day = day,
@@ -155,6 +166,8 @@ private fun StreakLine(
     dimmed: Modifier,
     modifier: Modifier = Modifier,
 ) {
+    // Read at click time: the outgoing Resume, fading out after a resume landed, then does nothing.
+    val liveResume by rememberUpdatedState(onResume)
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Row(
             dimmed.weight(1f),
@@ -186,8 +199,14 @@ private fun StreakLine(
             label = "resume",
         ) { resume ->
             if (resume != null) {
-                TextButton(onClick = resume, Modifier.semanticsOnlyWhen(onResume != null)) {
-                    Text(stringResource(R.string.habits_resume))
+                // Compact, so the streak line barely grows; the touch target still reaches 48 dp through
+                // Compose's touch-bounds expansion (pinned by a test).
+                CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+                    TextButton(
+                        onClick = { liveResume?.invoke() },
+                        Modifier.semanticsOnlyWhen(onResume != null).height(ResumeHeight),
+                        contentPadding = PaddingValues(horizontal = Spacing.md),
+                    ) { Text(stringResource(R.string.habits_resume)) }
                 }
             }
         }
@@ -267,7 +286,8 @@ private fun DotFace(checked: Boolean, dash: Boolean, fill: Color, ring: Color, m
             enter = fadeIn(Motion.fast()) + scaleIn(Motion.fast()),
             exit = fadeOut(Motion.fast()) + scaleOut(Motion.fast()),
         ) {
-            Box(Modifier.size(DashWidth, DashHeight).background(SuperinTheme.colors.label2, CircleShape))
+            // label, not label2: a 3 dp mark needs the contrast.
+            Box(Modifier.size(DashWidth, DashHeight).background(SuperinTheme.colors.label, CircleShape))
         }
         // The check scales and fades in with the fill, rather than appearing on a finished dot.
         AnimatedVisibility(

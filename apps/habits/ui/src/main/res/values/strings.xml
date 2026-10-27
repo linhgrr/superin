@@ -63,7 +63,7 @@
     <string name="habits_cancel">Cancel</string>
     <string name="habits_pause">Pause</string>
     <!-- Pause sheet -->
-    <string name="habits_pause_title">Pause this habit</string>
+    <string name="habits_pause_title">Pause “%1$s”?</string>
     <string name="habits_pause_body">Your streak waits for you, and check-ins still count while it\'s paused.</string>
     <string name="habits_pause_open">Until I resume</string>
     <string name="habits_pause_until_date">Until a date…</string>

@@ -121,10 +121,13 @@ fun HabitsScreen(
     var sheetAttempted by rememberSaveable(detail?.habitId) { mutableStateOf(false) }
     // The pause sheet's habit, and whether it tried a pause: the same rule again.
     var pausing by rememberSaveable { mutableStateOf<String?>(null) }
+    val pauseHabit = habits?.find { it.id == pausing }
     var pauseAttempted by rememberSaveable(pausing) { mutableStateOf(false) }
+    // The choice whose write is in flight. A refusal ends it: the error it raised stands instead.
+    var pauseChoice by rememberSaveable(pausing) { mutableStateOf<PauseChoice?>(null) }
     val inlineError = (target != null && editAttempted) ||
         (sheetHabit != null && sheetAttempted) ||
-        (pausing != null && pauseAttempted)
+        (pauseHabit != null && pauseAttempted)
 
     fun openEditor(id: String, start: String) {
         target = id
@@ -244,18 +247,22 @@ fun HabitsScreen(
         )
     }
 
-    if (data != null) {
-        pausing?.let { id ->
-            PauseSheet(
-                today = data.value.today,
-                error = if (pauseAttempted) data.error else null,
-                onPause = { back ->
-                    pauseAttempted = true
-                    onPause(id, back, ::closePause)
-                },
-                onDismiss = ::closePause,
-            )
-        }
+    if (data != null && pauseHabit != null) {
+        PauseSheet(
+            name = pauseHabit.name,
+            today = data.value.today,
+            pending = pauseChoice.takeIf { data.error == null },
+            error = if (pauseAttempted) data.error else null,
+            onPause = { choice, back ->
+                // A standing error (a refused try, or one from before) is cleared first, so a refusal of
+                // this try is the one that shows, and the progress shows until it lands.
+                if (data.error != null) onErrorShown()
+                pauseAttempted = true
+                pauseChoice = choice
+                onPause(pauseHabit.id, back, ::closePause)
+            },
+            onDismiss = ::closePause,
+        )
     }
 }
 

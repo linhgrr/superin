@@ -20,7 +20,7 @@
     <string name="habits_not_found">Thói quen này không còn nữa.</string>
     <string name="habits_limit_reached">Bạn theo dõi được tối đa 50 thói quen. Xoá bớt một cái để thêm mới.</string>
     <string name="habits_bad_day">Chỉ điểm danh được cho hôm nay hoặc 6 ngày trước đó. Ngày trên điện thoại có đúng không?</string>
-    <string name="habits_not_paused">Thói quen này không tạm dừng.</string>
+    <string name="habits_not_paused">Thói quen này chưa được tạm dừng.</string>
     <string name="habits_invalid_resume_on">Hãy chọn một ngày sau hôm nay.</string>
     <string name="habits_nothing_to_change">Không có gì để thay đổi.</string>
     <!-- Màn hình -->
@@ -59,7 +59,7 @@
     <string name="habits_cancel">Huỷ</string>
     <string name="habits_pause">Tạm dừng</string>
     <!-- Bảng tạm dừng -->
-    <string name="habits_pause_title">Tạm dừng thói quen này</string>
+    <string name="habits_pause_title">Tạm dừng “%1$s”?</string>
     <string name="habits_pause_body">Chuỗi ngày được giữ nguyên, và điểm danh trong lúc tạm dừng vẫn được tính.</string>
     <string name="habits_pause_open">Đến khi tôi tiếp tục</string>
     <string name="habits_pause_until_date">Đến ngày…</string>

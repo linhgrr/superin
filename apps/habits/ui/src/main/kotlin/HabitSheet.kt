@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -154,7 +155,9 @@ internal fun HabitSheet(
                 }
             }
             AnimatedRow(detail.error ?: error, topGap = Spacing.md) { SuperinInlineError(it) }
-            // Tonal while active, filled while paused: Resume is then the one thing to do here.
+            // Tonal while active, filled while paused: Resume is then the one thing to do here. The
+            // outgoing button stays clickable while it fades; it checks the live state, so it does nothing.
+            val livePaused by rememberUpdatedState(habit.paused)
             AnimatedContent(
                 habit.paused,
                 Modifier.fillMaxWidth().padding(top = Spacing.base),
@@ -163,11 +166,11 @@ internal fun HabitSheet(
             ) { paused ->
                 val current = Modifier.fillMaxWidth().semanticsOnlyWhen(paused == habit.paused)
                 if (paused) {
-                    Button(onClick = onResume, current, shape = PillShape) {
+                    Button(onClick = { if (paused == livePaused) onResume() }, current, shape = PillShape) {
                         Text(stringResource(R.string.habits_resume))
                     }
                 } else {
-                    FilledTonalButton(onClick = onPause, current, shape = PillShape) {
+                    FilledTonalButton(onClick = { if (paused == livePaused) onPause() }, current, shape = PillShape) {
                         Text(stringResource(R.string.habits_pause))
                     }
                 }

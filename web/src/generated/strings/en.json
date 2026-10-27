@@ -557,7 +557,7 @@
   "habits_delete_confirm": "Delete habit",
   "habits_cancel": "Cancel",
   "habits_pause": "Pause",
-  "habits_pause_title": "Pause this habit",
+  "habits_pause_title": "Pause “%1$s”?",
   "habits_pause_body": "Your streak waits for you, and check-ins still count while it's paused.",
   "habits_pause_open": "Until I resume",
   "habits_pause_until_date": "Until a date…",
