@@ -1,8 +1,11 @@
 package com.superin.apps.reminders
 
+import com.superin.apps.reminders.generated.ReminderIn
 import com.superin.apps.reminders.generated.ReminderOut
 import com.superin.platform.sdk.generated.Repeat
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -273,9 +276,10 @@ class ReminderDraftTest {
     fun `a one-time draft drops its end day`() {
         val draft = validOnce().copy(until = now.toLocalDate().plusDays(3))
 
-        val input = draft.toInput(zone)
+        // The body the server receives, so a stray end anywhere in it would show.
+        val body = Json.encodeToString(ReminderIn.serializer(), draft.toInput(zone))
 
-        assertNull(input.repeat)
+        assertFalse(body, body.contains("until"))
         assertNull(draft.problem(now))
     }
 

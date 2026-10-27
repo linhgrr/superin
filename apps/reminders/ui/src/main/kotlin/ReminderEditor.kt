@@ -281,11 +281,14 @@ fun ReminderEditor(
         )
     }
     if (showEndPicker) {
+        // The first day an end can be: the start, or today for a repeat that started in the past,
+        // since an end already behind us would leave nothing to send.
+        val firstEnd = maxOf(draft.date, now.toLocalDate())
         ReminderDatePickerDialog(
-            // On the end, or on the start when there is none. Never before the start: a start
-            // since moved past the end would otherwise open on a day the picker cannot select.
-            initial = maxOf(draft.until ?: draft.date, draft.date),
-            minDate = draft.date,
+            // On the end, or on that first day when there is none. Never before it: a start since
+            // moved past the end would otherwise open on a day the picker cannot select.
+            initial = maxOf(draft.until ?: firstEnd, firstEnd),
+            minDate = firstEnd,
             onClear = {
                 draft = draft.copy(until = null)
                 showEndPicker = false
@@ -333,7 +336,8 @@ private val DraftSaver = listSaver<ReminderDraft, Any>(
             monthDay = it[4] as Int,
             date = LocalDate.parse(it[5] as String),
             time = LocalTime.parse(it[6] as String),
-            until = (it[7] as String).takeIf(String::isNotEmpty)?.let(LocalDate::parse),
+            // getOrNull: a state saved by a build before the end day restores with no end.
+            until = (it.getOrNull(7) as? String)?.takeIf(String::isNotEmpty)?.let(LocalDate::parse),
         )
     },
 )
@@ -534,8 +538,9 @@ private fun ReminderDatePickerDialog(
             ) { Text(stringResource(R.string.reminders_save)) }
         },
         dismissButton = {
-            // The dialog lays its buttons out in one row, so both land beside Save: Never, Cancel, Save.
-            onClear?.let { TextButton(onClick = it) { Text(stringResource(R.string.reminders_ends_never)) } }
+            // Never first, beside Cancel, not apart on the start edge: the dialog lays its buttons
+            // out in a FlowRow, where a full-width row of our own wraps Save onto a second line.
+            onClear?.let { TextButton(onClick = it) { Text(stringResource(R.string.reminders_ends_clear)) } }
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.reminders_cancel)) }
         },
     ) { DatePicker(state = state) }

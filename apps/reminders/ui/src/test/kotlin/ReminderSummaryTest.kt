@@ -136,7 +136,7 @@ class ReminderSummaryTest {
 
     @Test
     @Config(qualifiers = "vi")
-    fun `an end in this year reads in Vietnamese as den the day and month`() {
+    fun `an end in this year reads in Vietnamese as den het the day and month`() {
         val repeat = Repeat(
             every = Repeat.Every.day,
             time = "07:00",
@@ -148,7 +148,7 @@ class ReminderSummaryTest {
         val summary = reminder(repeat).summary(resources, zone, Locale.forLanguageTag("vi"), today)
 
         assertTrue(summary, summary.startsWith("Hàng ngày lúc"))
-        assertTrue(summary, summary.endsWith(" đến 31 thg 10"))
+        assertTrue(summary, summary.endsWith(", đến hết 31 thg 10"))
     }
 
     @Test
@@ -164,7 +164,7 @@ class ReminderSummaryTest {
 
         val summary = reminder(repeat).summary(resources, zone, Locale.forLanguageTag("vi"), today)
 
-        assertTrue(summary, summary.contains(" đến 15 thg 1"))
+        assertTrue(summary, summary.contains(", đến hết 15 thg 1"))
         assertTrue(summary, summary.endsWith("2027"))
     }
 

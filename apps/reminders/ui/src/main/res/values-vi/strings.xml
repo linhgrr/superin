@@ -34,7 +34,8 @@
     <string name="reminders_field_time">Giờ</string>
     <string name="reminders_field_ends">Kết thúc</string>
     <string name="reminders_ends_never">Không bao giờ</string>
-    <string name="reminders_repeat_until">%1$s đến %2$s</string>
+    <string name="reminders_ends_clear">Không kết thúc</string>
+    <string name="reminders_repeat_until">%1$s, đến hết %2$s</string>
     <string name="reminders_error_past">Thời điểm này đã qua.</string>
     <string name="reminders_error_weekdays">Hãy chọn ít nhất một ngày.</string>
     <string name="reminders_error_ends_before_start">Hãy chọn ngày kết thúc từ ngày bắt đầu trở đi.</string>

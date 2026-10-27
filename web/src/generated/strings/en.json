@@ -662,6 +662,7 @@
   "reminders_field_time": "Time",
   "reminders_field_ends": "Ends",
   "reminders_ends_never": "Never",
+  "reminders_ends_clear": "Never",
   "reminders_repeat_until": "%1$s until %2$s",
   "reminders_error_past": "That time has already passed.",
   "reminders_error_weekdays": "Pick at least one day.",
