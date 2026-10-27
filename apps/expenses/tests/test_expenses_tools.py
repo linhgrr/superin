@@ -1611,6 +1611,36 @@ async def test_account_delete_asks_first_naming_its_funds_then_deletes_it_with_i
         ("Tết", None, "0"),
     ]
     assert await t.expenses_account_delete(c, vcb["id"]) == not_found("account", [])
+    # The tool clears the stored link too (it has no Undo to restore it), so the fund can be edited afterwards.
+    renamed = await t.expenses_goal_update(c, (await t.expenses_goals(c))["goals"][0]["id"], name="Nhà mới")
+    assert renamed["name"] == "Nhà mới" and renamed["account"] is None
+
+
+async def test_account_update_debt_to_asset_names_the_funds_that_follow_it_again(
+    expenses_client, expenses_user, monkeypatch
+):
+    t = tools()
+    fixed_today(monkeypatch)
+    c = ctx(expenses_user)
+    vcb = await t.expenses_account_create(c, "VCB", "asset", Decimal("3000000"), "VND", "bank", None)
+    await t.expenses_goal_create(c, "Nhà", Decimal("5000000"), "VND", account_id=vcb["id"])
+    assert (await t.expenses_account_update(c, vcb["id"], kind="debt"))["funds_following"] == ["Nhà"]
+    out = await t.expenses_account_update(c, vcb["id"], kind="asset", type="bank")
+    assert out["funds_following"] == ["Nhà"]
+    assert (await t.expenses_goals(c))["goals"][0]["account"] == "VCB"
+
+
+async def test_loan_update_miss_lists_settled_loans_too_newest_first(expenses_client, expenses_user, monkeypatch):
+    t = tools()
+    fixed_today(monkeypatch)
+    c = ctx(expenses_user)
+    nam = (await t.expenses_lend(c, "Nam", "lent", Decimal("100000"), "VND"))["id"]
+    await t.expenses_repay(c, nam)
+    lan = (await t.expenses_lend(c, "Lan", "lent", Decimal("200000"), "VND"))["id"]
+    miss = await t.expenses_loan_update(c, "0" * 24, amount=Decimal("1"))
+    assert [(r["id"], r["remaining"]) for r in miss["candidates"]] == [(lan, "200000"), (nam, "0")]
+    # repay's miss keeps listing the open loans only.
+    assert [r["id"] for r in (await t.expenses_repay(c, "0" * 24))["candidates"]] == [lan]
 
 
 async def test_goal_delete_asks_first_naming_its_expenses_and_keeps_them_out_of_the_budget(
@@ -1680,10 +1710,10 @@ async def test_goal_update_links_an_asset_account_and_unlinks_it(expenses_client
         out = await t.expenses_goal_update(c, tet, account_id=wrong)
         assert out == not_found("account", assets, hint=t.ASSETS_ONLY_HINT)
     assert await t.expenses_goal_update(c, tet, account_id=chase["id"]) == {"error": "goal_account"}
-    # A link whose account is gone answers goal_account on any change until it is relinked or dropped.
+    # account_delete clears the links to the account, so the fund stays editable.
     await t.expenses_goal_update(c, tet, account_id=vcb["id"])
     await confirmed(t.expenses_account_delete, c, vcb["id"])
-    assert await t.expenses_goal_update(c, tet, target=Decimal("2")) == {"error": "goal_account"}
+    assert (await t.expenses_goal_update(c, tet, target=Decimal("2")))["account"] is None
     out = await t.expenses_goal_update(c, tet, target=Decimal("2"), unlink=True)
     assert (out["target"], out["account"], out["progress"]) == ("2", None, "1000000")
 
@@ -1700,7 +1730,7 @@ async def test_the_edit_tools_own_their_sentences_and_the_lists_point_to_them(ex
         "nothing_to_change",
         "future_date",
         "never converts",
-        "not_found lists the open loans",
+        "not_found lists every loan",
     ):
         assert phrase in loan_update.description, phrase
     assert set(loan_update.params_schema["required"]) == {"loan_id"}

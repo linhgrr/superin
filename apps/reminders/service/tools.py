@@ -243,6 +243,10 @@ async def reminders_update(
             return {"error": "invalid_schedule", "fields": ["every"]}
         elif stored is None and time is None and date is None:
             at = schedule.at
+            # A text-only edit of a one-time reminder whose moment has just passed: the same answer as a new time
+            # in the past, not ReminderIn's repeat error.
+            if at <= utc_now():
+                return {"error": "time_in_past"}
         else:
             # One-time: from its own moment, or, for a repeat made one-time (every once), from its next occurrence,
             # whose time on the user's clock is the repeat's time.

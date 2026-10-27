@@ -918,8 +918,10 @@ _FOLLOWING = " funds_following names the funds linked to this account, whose pro
     " other kind answers bad_account_type with the valid types, and changes nothing. Returns the account,"
     " funds_following and a net worth card."
     + _FOLLOWING
-    + " When the kind becomes debt, those funds read unlinked afterwards: their progress is then the money put into"
-    " them less what was spent from them; tell the user. nothing_to_change means no field was sent: send the field"
+    + " After a kind change it also names the funds the change touched. When the kind becomes debt, those funds read"
+    " unlinked afterwards: their progress is then the money put into them less what was spent from them; tell the"
+    " user. When it becomes asset, funds linked to it follow its balance again. nothing_to_change means no field was"
+    " sent: send the field"
     " the user asked to change." + _ACCOUNT_MISS,
 )
 async def expenses_account_update(
@@ -942,7 +944,7 @@ async def expenses_account_update(
     chosen = type or (row.type if row.type in ACCOUNT_TYPES[new_kind] else "other")
     if chosen not in ACCOUNT_TYPES[new_kind]:
         return {"error": "bad_account_type", "types": list(ACCOUNT_TYPES[new_kind])}
-    following = await _funds_following(ctx, row)
+    before = await _funds_following(ctx, row)
     body = AccountEdit(name=name or row.name, emoji=row.emoji if emoji is None else emoji, kind=new_kind, type=chosen)
     try:
         row = await edit_account(ctx, str(row.id), body)
@@ -950,6 +952,9 @@ async def expenses_account_update(
         if e.code == "expenses_not_found":  # deleted between the read and the write
             return await _account_miss(ctx)
         return _error(e)
+    # Before and after the write: a debt becoming an asset is followed again, an asset becoming a debt no longer, and
+    # either way the user is told which funds the change touched.
+    following = before + [n for n in await _funds_following(ctx, row) if n not in before]
     out = _account_row(row) | {"funds_following": following}
     card = await _card_after_write(ctx, row, "account_updated")
     if "error" in card:
@@ -984,6 +989,11 @@ async def expenses_account_delete(ctx: AppContext, account_id: str, confirm: str
         if e.code != "expenses_not_found":
             return _error(e)
         return await _account_miss(ctx)
+    # The tool has no Undo to restore a link for (the REST delete keeps it for its Undo): clear it, so the fund reads
+    # unlinked and a later goal_update does not fail with goal_account.
+    for fund in await user_goals(ctx):
+        if fund.account_id == target["id"]:
+            await ctx.repo(ExpenseGoal).update(str(fund.id), {"account_id": None})
     return {"deleted": target["id"], "funds_following": following}
 
 
@@ -1034,13 +1044,16 @@ _LOAN_UPDATE = (
     " it). Its repayments stay as they are. Returns the loan and a card. nothing_to_change means no field was sent:"
     " send the field the user corrected. due_conflict means due and clear_due were both sent. repay_over means the"
     " new amount is below what was already repaid; repay_before_loan means the new date is after a repayment's date;"
-    " future_date and date_too_old refuse the date. Each of those changes nothing: tell the user." + _LOAN_MISS
+    " future_date and date_too_old refuse the date. Each of those changes nothing: tell the user."
+    " The result not_found lists every loan, open or settled, newest first, as candidates: pick the one the user"
+    " meant and call again with its id, or ask them."
 )
 _LOAN_DELETE = (
     "Delete a loan for good, by its id from 'Your data' (or expenses.loans), only when the user asks to remove it"
     ' ("xoa khoan cho Nam muon di, nhap trung"). A loan that was paid back is not deleted: record that with'
-    " expenses.repay. Its repayments go with it; nothing else changes. The confirm target carries its amount and"
-    " repayment_count, how many repayments it has. Returns deleted (its id). " + CONFIRM_RULE + _LOAN_MISS
+    " expenses.repay. Its repayments go with it, and it leaves the net"
+    " worth: what is lent or borrowed no longer counts. The confirm target carries its amount and repayment_count,"
+    " how many repayments it has. Returns deleted (its id). " + CONFIRM_RULE + _LOAN_MISS
 )
 
 
@@ -1132,6 +1145,12 @@ async def _loan_miss(ctx: AppContext) -> dict:
     return not_found("loan", [_loan_candidate(r) for r in open_loans])
 
 
+async def _loan_miss_all(ctx: AppContext) -> dict:
+    """The same miss for a tool that also takes a settled loan's id: every loan, open and settled, newest first."""
+    loans = sorted(await user_loans(ctx), key=lambda r: (r.created_at, str(r.id)), reverse=True)
+    return not_found("loan", [_loan_candidate(r) for r in loans])
+
+
 @tool("expenses.repay", _REPAY)
 async def expenses_repay(ctx: AppContext, loan_id: str, amount: Amount | None = None, date: Day | None = None) -> dict:
     row = await ctx.repo(ExpenseLoan).get(loan_id)
@@ -1184,7 +1203,7 @@ async def expenses_loan_update(
         return {"error": "nothing_to_change"}
     row = await ctx.repo(ExpenseLoan).get(loan_id)
     if row is None:
-        return await _loan_miss(ctx)
+        return await _loan_miss_all(ctx)
     if date is not None and _is_future(ctx, date):
         return {"error": "future_date"}
     # The REST PUT's whole loan (spec 2a): what was not sent is read back, the repayments included, so check_loan
@@ -1203,7 +1222,7 @@ async def expenses_loan_update(
         row = await edit_loan(ctx, str(row.id), body)
     except AppError as e:
         if e.code == "expenses_not_found":  # deleted between the read and the write
-            return await _loan_miss(ctx)
+            return await _loan_miss_all(ctx)
         return _error(e)
     out = _loan_row(row)
     out["display"] = _loan_card(row, "loan_updated")
@@ -1309,7 +1328,8 @@ _GOALS = (
 _GOAL_DELETE = (
     "Delete one of the user's funds for good, by its id from 'Your data' (or expenses.goals), only when the user asks"
     ' to remove it ("xoa quy khan cap"). The fund is deleted with every amount put into it or taken out of it; no'
-    " account's balance changes. Expenses paid from it are kept: they read as paid from a fund with no name, and"
+    " account's balance changes. The months it was saved in show more money left, as money put into the fund no longer"
+    " counts as set aside. Expenses paid from it are kept: they read as paid from a fund with no name, and"
     " still stay out of the month's budget. expenses_from_it in the confirm target is how many there are. Returns"
     " deleted (its id). " + CONFIRM_RULE + _FUND_MISS
 )
@@ -1481,9 +1501,8 @@ async def expenses_goal_update(
         link = str(linked.id)
     # Through edit_goal, as the REST whole-goal edit: the currency stays and check_goal runs, so a link to an account
     # in another currency, or a stored link whose account is gone, answers goal_account. A due date is any day
-    # (spec §1.1), so check_day never runs on it. ponytail: edit_goal is read-then-$set, and one reply's tool calls run
-    # concurrently (server/agent/registry.py never sets `sequential`), so two updates on one fund in one turn can
-    # lose one; the fix is the same as add_to_goal's.
+    # (spec §1.1), so check_day never runs on it. edit_goal is read-then-$set; write tools run one at a time
+    # (server/agent/registry.py), so two updates on one fund in one turn do not lose one.
     body = GoalIn(
         name=name or row.name,
         emoji=row.emoji if emoji is None else emoji,

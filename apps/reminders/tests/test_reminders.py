@@ -310,6 +310,17 @@ async def test_update_of_a_one_time_time_keeps_its_date_and_refuses_a_gone_momen
     assert kept["next_fire_local"] == f"{tomorrow.isoformat()}T21:00+07:00"
 
 
+async def test_a_text_only_update_of_a_one_time_reminder_whose_moment_passed_is_time_in_past(
+    reminders_app, monkeypatch
+):
+    tools = _tools()
+    tomorrow = _tomorrow()
+    added = await tools.reminders_add(_ctx(), text="Gọi mẹ", time="09:00", date=tomorrow)
+    later = datetime.combine(tomorrow, datetime.min.time(), tzinfo=ZoneInfo(TZ)) + timedelta(hours=12)
+    monkeypatch.setattr(tools, "utc_now", lambda: later)
+    assert await tools.reminders_update(_ctx(), reminder_id=added["id"], text="Gọi bố") == {"error": "time_in_past"}
+
+
 async def test_update_with_every_takes_the_repeat_from_the_call_only(reminders_app):
     """Fable gate 2a item 5: a new repeat never inherits the stored weekdays or month_day."""
     tools = _tools()
