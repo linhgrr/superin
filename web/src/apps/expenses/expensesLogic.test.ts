@@ -1421,7 +1421,7 @@ test("an edit's card says what was changed, on the same card as its sibling even
   const both = (key: string) => [en.t(key), vi.t(key)];
   expect(both(LOAN_EVENT_KEYS.loan_updated)).toEqual(["Loan updated", "Đã sửa khoản vay"]);
   expect(both(NET_WORTH_EVENT_KEYS.account_updated)).toEqual(["Account updated", "Đã sửa tài khoản"]);
-  expect(both(GOAL_EVENT_KEYS.goal_updated)).toEqual(["Fund updated", "Đã sửa quỹ"]);
+  expect(both(GOAL_EVENT_KEYS.goal_updated)).toEqual(["Fund edited", "Đã sửa quỹ"]);
   // Every event a card parses has a headline in both tables.
   const keys = [...Object.values(LOAN_EVENT_KEYS), ...Object.values(NET_WORTH_EVENT_KEYS), ...Object.values(GOAL_EVENT_KEYS)];
   for (const key of keys) {
