@@ -316,6 +316,7 @@ private fun RemindersList(
                     index = index,
                     count = rows.size,
                     resources = resources,
+                    today = today,
                     zone = zone,
                     locale = locale,
                     onOpen = { onOpen(item) },
@@ -342,6 +343,7 @@ private fun RemindersItemRow(
     index: Int,
     count: Int,
     resources: Resources,
+    today: LocalDate,
     zone: ZoneId,
     locale: Locale,
     onOpen: () -> Unit,
@@ -369,7 +371,7 @@ private fun RemindersItemRow(
                     color = c.label,
                 )
                 Text(
-                    item.summary(resources, zone, locale),
+                    item.summary(resources, zone, locale, today),
                     style = MaterialTheme.typography.bodyMedium,
                     color = c.label2,
                 )

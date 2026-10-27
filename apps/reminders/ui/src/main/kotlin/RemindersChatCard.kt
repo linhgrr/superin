@@ -36,6 +36,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeParseException
 
 internal data class CardRepeat(
     val every: Repeat.Every,
@@ -43,6 +47,8 @@ internal data class CardRepeat(
     val weekdays: List<Int>,
     val monthDay: Int?,
     val time: String,
+    // The repeat's last day (the card's `until` param); null for no end, and on older cards.
+    val until: LocalDate? = null,
 )
 
 /**
@@ -74,10 +80,18 @@ internal fun reminderCardOf(card: ChatCard): ReminderCard? {
             weekdays = params["weekdays"]?.split(",")?.mapNotNull { it.toIntOrNull() }.orEmpty(),
             monthDay = params["monthDay"]?.toIntOrNull(),
             time = params["time"] ?: return@let null,
+            // An end that does not parse is dropped, not the card: the repeat line still reads true.
+            until = params["until"]?.let(::isoDateOrNull),
         )
     }
     val event = if (params["event"] == "updated") ReminderCardEvent.Updated else ReminderCardEvent.Added
     return ReminderCard(id, card.title, next, repeat, event, card.id)
+}
+
+private fun isoDateOrNull(text: String): LocalDate? = try {
+    LocalDate.parse(text)
+} catch (e: DateTimeParseException) {
+    null
 }
 
 internal data class ReminderCardUi(
@@ -219,6 +233,9 @@ internal fun ReminderChatCard(
                         it.monthDay,
                         it.time,
                         LocalConfiguration.current.locales[0],
+                        it.until,
+                        // "This year" for the end's date, by the same clock the card's "when" line uses.
+                        Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate(),
                     ),
                 )
             }
@@ -246,7 +263,12 @@ private fun ReminderChatCardPreview() {
         Column(Modifier.padding(Spacing.base)) {
             ReminderChatCard(ReminderCard("1", PREVIEW_TEXT, next, null), ReminderCardUi("1"), next, {}, {}, {})
             ReminderChatCard(
-                ReminderCard("2", PREVIEW_TEXT, next, CardRepeat(Repeat.Every.week, 1, listOf(0, 2), null, "07:00")),
+                ReminderCard(
+                    "2",
+                    PREVIEW_TEXT,
+                    next,
+                    CardRepeat(Repeat.Every.week, 1, listOf(0, 2), null, "07:00", LocalDate.of(2026, 10, 31)),
+                ),
                 ReminderCardUi("2"),
                 next,
                 {},

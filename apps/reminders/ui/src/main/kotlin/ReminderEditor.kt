@@ -22,11 +22,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
@@ -42,6 +44,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -132,6 +135,7 @@ fun ReminderEditor(
     val problem = draft.problem(now)
 
     var showDatePicker by rememberSaveable { mutableStateOf(false) }
+    var showEndPicker by rememberSaveable { mutableStateOf(false) }
     var showTimePicker by rememberSaveable { mutableStateOf(false) }
 
     // An implicit dismissal (scrim tap, swipe down, system back) of an edited draft asks
@@ -242,6 +246,20 @@ fun ReminderEditor(
                     value = formattedDate(draft.date, locale),
                     onClick = { showDatePicker = true },
                 )
+                // Directly under Start, so the two read as one date range (iOS Calendar's End
+                // Repeat). A repeat's row only: it eases in and out with the kind, its separator
+                // inside the animated part, so a one-time draft shows exactly Date and Time.
+                AnimatedRow(draft.kind.takeIf { it != RepeatKind.ONCE }) {
+                    Column {
+                        InsetSeparator()
+                        EditorFieldRow(
+                            label = stringResource(R.string.reminders_field_ends),
+                            value = draft.until?.let { formattedDate(it, locale) }
+                                ?: stringResource(R.string.reminders_ends_never),
+                            onClick = { showEndPicker = true },
+                        )
+                    }
+                }
                 InsetSeparator()
                 EditorFieldRow(
                     label = stringResource(R.string.reminders_field_time),
@@ -259,6 +277,23 @@ fun ReminderEditor(
             onPick = {
                 draft = draft.copy(date = it)
                 showDatePicker = false
+            },
+        )
+    }
+    if (showEndPicker) {
+        ReminderDatePickerDialog(
+            // On the end, or on the start when there is none. Never before the start: a start
+            // since moved past the end would otherwise open on a day the picker cannot select.
+            initial = maxOf(draft.until ?: draft.date, draft.date),
+            minDate = draft.date,
+            onClear = {
+                draft = draft.copy(until = null)
+                showEndPicker = false
+            },
+            onDismiss = { showEndPicker = false },
+            onPick = {
+                draft = draft.copy(until = it)
+                showEndPicker = false
             },
         )
     }
@@ -285,6 +320,8 @@ private val DraftSaver = listSaver<ReminderDraft, Any>(
             it.monthDay,
             it.date.toString(),
             it.time.toString(),
+            // "" for no end: a list saver's items must be non-null.
+            it.until?.toString() ?: "",
         )
     },
     restore = {
@@ -296,6 +333,7 @@ private val DraftSaver = listSaver<ReminderDraft, Any>(
             monthDay = it[4] as Int,
             date = LocalDate.parse(it[5] as String),
             time = LocalTime.parse(it[6] as String),
+            until = (it[7] as String).takeIf(String::isNotEmpty)?.let(LocalDate::parse),
         )
     },
 )
@@ -306,6 +344,7 @@ private fun errorRes(problem: DraftProblem): Int = when (problem) {
     DraftProblem.EMPTY_TEXT, DraftProblem.TEXT_TOO_LONG -> R.string.reminders_error_text
     DraftProblem.IN_PAST -> R.string.reminders_error_past
     DraftProblem.NO_WEEKDAYS -> R.string.reminders_error_weekdays
+    DraftProblem.ENDS_BEFORE_START -> R.string.reminders_error_ends_before_start
 }
 
 private fun formattedDate(date: LocalDate, locale: Locale): String =
@@ -420,13 +459,19 @@ private fun EditorFieldRow(label: String, value: String, onClick: () -> Unit) {
     ) {
         // "Date" for a one-off, "Starts on" for a rule: the label cross-fades as the kind changes.
         SwapText(label)
-        Text(value, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)
+        // The value cross-fades too: Ends swaps "Never" for a date and back.
+        SwapText(value, contentAlignment = Alignment.CenterEnd, color = MaterialTheme.colorScheme.primary)
     }
 }
 
 /** A bodyLarge line that cross-fades when [text] changes; only the current text is spoken. */
 @Composable
-private fun SwapText(text: String, modifier: Modifier = Modifier, contentAlignment: Alignment = Alignment.TopStart) {
+private fun SwapText(
+    text: String,
+    modifier: Modifier = Modifier,
+    contentAlignment: Alignment = Alignment.TopStart,
+    color: Color = Color.Unspecified,
+) {
     AnimatedContent(
         text,
         modifier,
@@ -434,17 +479,48 @@ private fun SwapText(text: String, modifier: Modifier = Modifier, contentAlignme
         contentAlignment = contentAlignment,
         label = "text",
     ) { shown ->
-        Text(shown, Modifier.semanticsOnlyWhen(shown == text), style = MaterialTheme.typography.bodyLarge)
+        Text(
+            shown,
+            Modifier.semanticsOnlyWhen(shown == text),
+            color = color,
+            style = MaterialTheme.typography.bodyLarge,
+        )
     }
 }
 
-/** The date row's picker. Confirm/dismiss reuse Save/Cancel: this sheet has no button
- *  strings of its own to spare beyond the ones the brief already lists. */
+/**
+ * The date rows' picker. Confirm/dismiss reuse Save/Cancel: this sheet has no button
+ * strings of its own to spare beyond the ones the brief already lists.
+ *
+ * @param minDate the first selectable day (the Ends row passes the start), or null for any day.
+ * @param onClear when given, a "Never" button beside Cancel that empties the field: the Ends
+ *   row's way back to no end.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ReminderDatePickerDialog(initial: LocalDate, onDismiss: () -> Unit, onPick: (LocalDate) -> Unit) {
+private fun ReminderDatePickerDialog(
+    initial: LocalDate,
+    onDismiss: () -> Unit,
+    onPick: (LocalDate) -> Unit,
+    minDate: LocalDate? = null,
+    onClear: (() -> Unit)? = null,
+) {
+    val selectable = remember(minDate) {
+        if (minDate == null) {
+            DatePickerDefaults.AllDates
+        } else {
+            val minMillis = minDate.utcMillis()
+            object : SelectableDates {
+                // The picker hands each day as its UTC midnight, the same frame utcMillis() uses.
+                override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis >= minMillis
+
+                override fun isSelectableYear(year: Int) = year >= minDate.year
+            }
+        }
+    }
     val state = rememberDatePickerState(
-        initialSelectedDateMillis = initial.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
+        initialSelectedDateMillis = initial.utcMillis(),
+        selectableDates = selectable,
     )
     DatePickerDialog(
         onDismissRequest = onDismiss,
@@ -457,9 +533,16 @@ private fun ReminderDatePickerDialog(initial: LocalDate, onDismiss: () -> Unit, 
                 enabled = state.selectedDateMillis != null,
             ) { Text(stringResource(R.string.reminders_save)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.reminders_cancel)) } },
+        dismissButton = {
+            // The dialog lays its buttons out in one row, so both land beside Save: Never, Cancel, Save.
+            onClear?.let { TextButton(onClick = it) { Text(stringResource(R.string.reminders_ends_never)) } }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.reminders_cancel)) }
+        },
     ) { DatePicker(state = state) }
 }
+
+/** A day as the M3 date picker counts it: its midnight in UTC. */
+private fun LocalDate.utcMillis(): Long = atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
 
 /** The time row's picker, the same AlertDialog + TimePicker shape as Todo's
  *  DeadlinePickerDialog (`apps/todo/ui/src/main/kotlin/TodoScreen.kt`). */
@@ -492,13 +575,14 @@ private fun ReminderEditorPreviewLight() = ReminderEditorPreview(darkTheme = fal
 @Composable
 private fun ReminderEditorPreviewDark() = ReminderEditorPreview(darkTheme = true)
 
-/** The branch the other two previews cannot show: the weekday chips and the interval stepper. */
+/** The branch the other two previews cannot show: the weekday chips, the interval stepper and an end day. */
 @Preview(name = "Reminder editor, weekly", showBackground = true, widthDp = 360, heightDp = 720)
 @Composable
-private fun ReminderEditorPreviewWeekly() = ReminderEditorPreview(darkTheme = false, kind = RepeatKind.WEEK)
+private fun ReminderEditorPreviewWeekly() =
+    ReminderEditorPreview(darkTheme = false, kind = RepeatKind.WEEK, until = LocalDate.of(2026, 10, 31))
 
 @Composable
-private fun ReminderEditorPreview(darkTheme: Boolean, kind: RepeatKind = RepeatKind.DAY) {
+private fun ReminderEditorPreview(darkTheme: Boolean, kind: RepeatKind = RepeatKind.DAY, until: LocalDate? = null) {
     SuperinTheme(darkTheme = darkTheme) {
         ReminderEditor(
             initial = ReminderDraft(
@@ -507,6 +591,7 @@ private fun ReminderEditorPreview(darkTheme: Boolean, kind: RepeatKind = RepeatK
                 weekdays = setOf(0, 2, 4),
                 date = LocalDate.of(2026, 9, 24),
                 time = LocalTime.of(7, 0),
+                until = until,
             ),
             isNew = false,
             onDismiss = {},

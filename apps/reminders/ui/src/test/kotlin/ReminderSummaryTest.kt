@@ -9,6 +9,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -28,6 +29,9 @@ class ReminderSummaryTest {
     private val zone = ZoneId.of("Asia/Ho_Chi_Minh")
     private val resources = RuntimeEnvironment.getApplication().resources
 
+    // The year rule's "this year": the end's year is named only when it differs from today's.
+    private val today = LocalDate.of(2026, 9, 24)
+
     private fun reminder(repeat: Repeat?, at: String? = null) = ReminderOut(
         id = "1",
         text = "Shower",
@@ -40,7 +44,7 @@ class ReminderSummaryTest {
     fun `a daily reminder at interval 1 reads as Every day at the localized short time`() {
         val repeat = Repeat(every = Repeat.Every.day, time = "07:00", start = "2026-09-24", tz = zone.id)
 
-        val summary = reminder(repeat).summary(resources, zone, Locale.US)
+        val summary = reminder(repeat).summary(resources, zone, Locale.US, today)
 
         // Built from java.time's own SHORT time formatter for Locale.US, not a hard-coded
         // literal: the JDK's CLDR data has changed the exact space character before "AM"
@@ -57,7 +61,7 @@ class ReminderSummaryTest {
     fun `a daily reminder at interval 3 reads as Every 3 days`() {
         val repeat = Repeat(every = Repeat.Every.day, time = "07:00", start = "2026-09-24", tz = zone.id, interval = 3)
 
-        val summary = reminder(repeat).summary(resources, zone, Locale.US)
+        val summary = reminder(repeat).summary(resources, zone, Locale.US, today)
 
         assertTrue(summary, summary.startsWith("Every 3 days at"))
     }
@@ -72,7 +76,7 @@ class ReminderSummaryTest {
             weekdays = listOf(0, 2),
         )
 
-        val summary = reminder(repeat).summary(resources, zone, Locale.US)
+        val summary = reminder(repeat).summary(resources, zone, Locale.US, today)
 
         assertTrue(summary, summary.contains("Mon"))
         assertTrue(summary, summary.contains("Wed"))
@@ -83,7 +87,7 @@ class ReminderSummaryTest {
         val repeat =
             Repeat(every = Repeat.Every.month, time = "09:00", start = "2026-09-15", tz = zone.id, monthDay = 15)
 
-        val summary = reminder(repeat).summary(resources, zone, Locale.US)
+        val summary = reminder(repeat).summary(resources, zone, Locale.US, today)
 
         assertTrue(summary, summary.startsWith("Monthly on day 15 at"))
     }
@@ -100,14 +104,73 @@ class ReminderSummaryTest {
         )
 
         assertEquals(
-            reminder(repeat).summary(resources, zone, Locale.US),
-            repeatSummary(resources, Repeat.Every.week, 2, listOf(0, 2), null, "07:00", Locale.US),
+            reminder(repeat).summary(resources, zone, Locale.US, today),
+            repeatSummary(resources, Repeat.Every.week, 2, listOf(0, 2), null, "07:00", Locale.US, null, today),
         )
     }
 
     @Test
+    fun `an end in this year reads as the repeat until the month and day`() {
+        val endless = Repeat(every = Repeat.Every.day, time = "07:00", start = "2026-09-24", tz = zone.id)
+        val ending = endless.copy(until = "2026-10-31")
+
+        val summary = reminder(ending).summary(resources, zone, Locale.US, today)
+
+        assertEquals("${reminder(endless).summary(resources, zone, Locale.US, today)} until Oct 31", summary)
+    }
+
+    @Test
+    fun `an end in another year names its year`() {
+        val repeat = Repeat(
+            every = Repeat.Every.day,
+            time = "07:00",
+            start = "2026-09-24",
+            tz = zone.id,
+            until = "2027-01-15",
+        )
+
+        val summary = reminder(repeat).summary(resources, zone, Locale.US, today)
+
+        assertTrue(summary, summary.endsWith(" until Jan 15, 2027"))
+    }
+
+    @Test
+    @Config(qualifiers = "vi")
+    fun `an end in this year reads in Vietnamese as den the day and month`() {
+        val repeat = Repeat(
+            every = Repeat.Every.day,
+            time = "07:00",
+            start = "2026-09-24",
+            tz = zone.id,
+            until = "2026-10-31",
+        )
+
+        val summary = reminder(repeat).summary(resources, zone, Locale.forLanguageTag("vi"), today)
+
+        assertTrue(summary, summary.startsWith("Hàng ngày lúc"))
+        assertTrue(summary, summary.endsWith(" đến 31 thg 10"))
+    }
+
+    @Test
+    @Config(qualifiers = "vi")
+    fun `an end in another year reads in Vietnamese with its year`() {
+        val repeat = Repeat(
+            every = Repeat.Every.day,
+            time = "07:00",
+            start = "2026-09-24",
+            tz = zone.id,
+            until = "2027-01-15",
+        )
+
+        val summary = reminder(repeat).summary(resources, zone, Locale.forLanguageTag("vi"), today)
+
+        assertTrue(summary, summary.contains(" đến 15 thg 1"))
+        assertTrue(summary, summary.endsWith("2027"))
+    }
+
+    @Test
     fun `a one-shot reminder starts with Once`() {
-        val summary = reminder(repeat = null, at = "2026-09-25T00:00:00Z").summary(resources, zone, Locale.US)
+        val summary = reminder(repeat = null, at = "2026-09-25T00:00:00Z").summary(resources, zone, Locale.US, today)
 
         assertTrue(summary, summary.startsWith("Once · "))
     }
@@ -117,7 +180,7 @@ class ReminderSummaryTest {
     fun `a daily reminder in Vietnamese starts with the Vietnamese phrase`() {
         val repeat = Repeat(every = Repeat.Every.day, time = "07:00", start = "2026-09-24", tz = zone.id)
 
-        val summary = reminder(repeat).summary(resources, zone, Locale.forLanguageTag("vi"))
+        val summary = reminder(repeat).summary(resources, zone, Locale.forLanguageTag("vi"), today)
 
         assertTrue(summary, summary.startsWith("Hàng ngày lúc"))
     }

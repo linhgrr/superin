@@ -14,14 +14,15 @@ import java.util.Locale
 
 enum class RepeatKind { ONCE, DAY, WEEK, MONTH }
 
-enum class DraftProblem { EMPTY_TEXT, TEXT_TOO_LONG, IN_PAST, NO_WEEKDAYS }
+enum class DraftProblem { EMPTY_TEXT, TEXT_TOO_LONG, IN_PAST, NO_WEEKDAYS, ENDS_BEFORE_START }
 
 private const val MAX_TEXT = 200
 
 /**
  * What the reminder form edits, independent of Compose. [weekdays] uses the server's
  * numbering, 0 = Monday .. 6 = Sunday; [date] is the day of a one-time reminder and the
- * start of a repeating one.
+ * start of a repeating one. [until] is a repeat's last day, inclusive, or null for no end; a
+ * one-time draft keeps it (switching kinds back and forth loses nothing) but never sends it.
  */
 data class ReminderDraft(
     val text: String = "",
@@ -31,12 +32,14 @@ data class ReminderDraft(
     val monthDay: Int = 1,
     val date: LocalDate,
     val time: LocalTime,
+    val until: LocalDate? = null,
 ) {
     fun problem(now: ZonedDateTime): DraftProblem? = when {
         text.isBlank() -> DraftProblem.EMPTY_TEXT
         text.trim().length > MAX_TEXT -> DraftProblem.TEXT_TOO_LONG
         kind == RepeatKind.ONCE && !ZonedDateTime.of(date, time, now.zone).isAfter(now) -> DraftProblem.IN_PAST
         kind == RepeatKind.WEEK && weekdays.isEmpty() -> DraftProblem.NO_WEEKDAYS
+        kind != RepeatKind.ONCE && until != null && until < date -> DraftProblem.ENDS_BEFORE_START
         else -> null
     }
 
@@ -61,6 +64,8 @@ data class ReminderDraft(
         time = String.format(Locale.ROOT, "%02d:%02d", time.hour, time.minute),
         start = date.toString(),
         tz = zone.id,
+        // LocalDate.toString is ISO yyyy-MM-dd whatever the locale, as `start` above.
+        until = until?.toString(),
     )
 
     companion object {
@@ -101,6 +106,7 @@ data class ReminderDraft(
                 monthDay = repeat.monthDay ?: start.dayOfMonth,
                 date = start,
                 time = LocalTime.parse(repeat.time),
+                until = repeat.until?.let(LocalDate::parse),
             )
         }
     }
