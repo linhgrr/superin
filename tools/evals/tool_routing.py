@@ -845,8 +845,8 @@ CASES = [
         "danh dau viec gia han ho chieu la xong",
         "todo.update",
         ("todo.delete", "todo.add"),
-        lambda s: s.done == ["Gia hạn hộ chiếu"] and len(s.tasks) == 40,
-        tasks=("Gia hạn hộ chiếu", *(f"Việc vặt số {n}" for n in range(1, 40))),
+        lambda s: s.done == ["Gia hạn hộ chiếu"] and len(s.tasks) == 60,
+        tasks=("Gia hạn hộ chiếu", *(f"Việc vặt số {n}" for n in range(1, 60))),
     ),
     Case(
         "vi-search/journal-delete-old",

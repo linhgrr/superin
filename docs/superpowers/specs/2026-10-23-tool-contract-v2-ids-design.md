@@ -335,7 +335,7 @@ Every search filters in Python over a bounded read, with the match `fold(q) in f
 
   With `q` and no `month`, `journal.list` reads from the first day of the month 11 months back to the end of this one.
 - **A miss:** every tool answers its app's own `not_found` with the newest rows as candidates, plus `SEARCH_MISS` as the hint.
-- **The evals:** the four cases above are `vi-search/shopping-past-50`, `vi-search/todo-oldest`, `vi-search/journal-delete-old` and `vi-shopping/add-two-eggs`. The first three seed the thing past what a bare list answers: the 60th item, the oldest of 40 tasks, and an entry 100 days back.
+- **The evals:** the four cases above are `vi-search/shopping-past-50`, `vi-search/todo-oldest`, `vi-search/journal-delete-old` and `vi-shopping/add-two-eggs`. The first three seed the thing past what a bare list answers: the 60th item, the oldest of 60 tasks (todo.list answers 50 at most), and an entry 100 days back.
 
 ## 7. Tests that matter
 
