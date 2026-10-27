@@ -30,6 +30,10 @@ import java.time.temporal.ChronoUnit
 
 internal enum class HabitCardEvent { CheckedIn, Created, Renamed, Paused, Resumed }
 
+/** Only a check-in or created card has a check-in to undo or make; Paused, Resumed and Renamed come from habits.update. */
+private val HabitCardEvent.offersCheckIn: Boolean
+    get() = this == HabitCardEvent.CheckedIn || this == HabitCardEvent.Created
+
 /** What habits.check_in, habits.create and habits.update put in their card (apps/habits/service/tools.py `_card`). */
 internal data class HabitCard(
     val habitId: String,
@@ -140,6 +144,8 @@ internal fun HabitsChatCardRoute(card: HabitCard, platform: PlatformContext, onO
  * Slide 6: "Habits ✓ Check-in logged" (or "Habit created"), the habit with its streak and seven
  * dots, and Undo, or Check in once undone. The whole card opens the habit (spec §3.4).
  *
+ * Paused, resumed and renamed cards offer no check-in action: Undo there would delete today's check-in.
+ *
  * @param today a card whose day is before today - 6 offers no action: the server would refuse it
  *   with habits_bad_day.
  */
@@ -151,7 +157,8 @@ internal fun HabitsChatCard(
     onToggle: () -> Unit,
     onOpen: (() -> Unit)?,
 ) {
-    val actionable = !card.day.isBefore(today.minusDays(6))
+    // Undo and Check in act on a check-in: a paused, resumed or renamed card has none to undo.
+    val actionable = card.event.offersCheckIn && !card.day.isBefore(today.minusDays(6))
     ActionCard(
         icon = AppIcon.Drawable(R.drawable.habits_ic_app),
         accent = HABITS_ACCENT,

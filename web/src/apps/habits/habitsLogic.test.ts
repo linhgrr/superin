@@ -94,12 +94,20 @@ test("a day that is not on the calendar and a streak past Int are malformed too"
 });
 
 // The card draws HABIT_CARD_EVENT_KEYS[event] as its headline, in either language.
-test("a renamed card says the habit was renamed and keeps its streak and toggle", () => {
+test("a renamed card says the habit was renamed and keeps its streak", () => {
   const [en, vi] = [makeTranslator("en"), makeTranslator("vi")];
   const renamed = habitCardOf(card(params({ event: "renamed" })))!;
   expect([en.t(HABIT_CARD_EVENT_KEYS[renamed.event]), vi.t(HABIT_CARD_EVENT_KEYS[renamed.event])])
     .toEqual(["Habit renamed", "Đã đổi tên thói quen"]);
-  expect([renamed.streak, habitCardActionable(renamed, "2026-10-05")]).toEqual([12, true]);
+  expect([renamed.streak, habitCardActionable(renamed, "2026-10-05")]).toEqual([12, false]);
+});
+
+test("a paused card offers no Undo or Check in", () => {
+  expect(habitCardActionable(habitCardOf(card(params({ event: "paused" })))!, "2026-10-05")).toBe(false);
+});
+
+test("a renamed card offers no Undo or Check in", () => {
+  expect(habitCardActionable(habitCardOf(card(params({ event: "renamed" })))!, "2026-10-05")).toBe(false);
 });
 
 // Fable gate 2c item 6: habits.update renames, pauses and resumes.

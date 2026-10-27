@@ -106,8 +106,13 @@ export function habitCardOf(card: components["schemas"]["ChatCard"]): HabitCard 
   };
 }
 
-/** A card whose day is before today - 6 offers no action: the server would refuse it with habits_bad_day. */
-export const habitCardActionable = (card: HabitCard, today: string): boolean => daysBetween(card.day, today) <= 6;
+/**
+ * A card whose day is before today - 6 offers no action: the server would refuse it with habits_bad_day. Only a
+ * check-in or created card has a check-in to undo or make: Undo under Paused, Resumed or Renamed would delete
+ * today's check-in and leave the pause as it was.
+ */
+export const habitCardActionable = (card: HabitCard, today: string): boolean =>
+  (card.event === "checked_in" || card.event === "created") && daysBetween(card.day, today) <= 6;
 
 /** Per card, not per habit: two cards about one habit are two cards (spec §1.3). */
 export const habitCardKey = (c: HabitCard): string => `habits-card:${c.cardId ?? `${c.habitId}:${c.event}`}`;

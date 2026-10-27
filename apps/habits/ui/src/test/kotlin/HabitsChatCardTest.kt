@@ -161,14 +161,29 @@ class HabitsChatCardTest {
     }
 
     @Test
-    fun `a renamed card says the habit was renamed and keeps its streak and toggle`() {
+    fun `a renamed card says the habit was renamed and keeps its streak`() {
         show(card(cardParams(event = "renamed", week = "1111101")))
 
         compose.onNodeWithText(string(R.string.habits_card_renamed), useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText(NAME, useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText(resources.getQuantityString(R.plurals.habits_streak, 12, 12), useUnmergedTree = true)
             .assertIsDisplayed()
-        compose.onNodeWithText(string(R.string.habits_undo)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a paused card offers no Undo or Check in`() {
+        show(card(cardParams(event = "paused")))
+
+        compose.onNodeWithText(string(R.string.habits_undo)).assertDoesNotExist()
+        compose.onNodeWithText(string(R.string.habits_check_in)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a renamed card offers no Undo or Check in`() {
+        show(card(cardParams(event = "renamed")))
+
+        compose.onNodeWithText(string(R.string.habits_undo)).assertDoesNotExist()
+        compose.onNodeWithText(string(R.string.habits_check_in)).assertDoesNotExist()
     }
 
     @Test
