@@ -749,6 +749,33 @@ async def test_replace_refuses_what_it_cannot_do_and_writes_nothing(notes_client
     assert (miss["error"], miss["entity"]) == ("not_found", "note")
 
 
+async def test_replace_checks_the_length_before_it_builds_a_body(notes_client, notes_user, monkeypatch):
+    # A one-character old found everywhere, all=true and a long new: building first would allocate hundreds of
+    # millions of characters (and slice quadratically) only for the cap to refuse it.
+    t, c = _tools(), AppContext(user_id=notes_user)
+    small = await _create(notes_client, title="t", body="a" * 300)
+    real = t._BODY
+
+    class _NoOversizedBuild:
+        @staticmethod
+        def validate_python(value):
+            assert len(value) <= 20_000, f"built a {len(value)}-character body before checking the cap"
+            return real.validate_python(value)
+
+    monkeypatch.setattr(t, "_BODY", _NoOversizedBuild)
+    assert await t.notes_replace(c, small["id"], old="a", new="y" * 5000, all=True) == {"error": "too_long"}
+    monkeypatch.undo()
+
+    # The worst case the types allow, answered at once, and nothing written.
+    full = await _create(notes_client, title="t", body="a" * 20_000)
+    assert await t.notes_replace(c, full["id"], old="a", new="y" * 5000, all=True) == {"error": "too_long"}
+    assert (await c.repo(_models().Note).get(full["id"])).body == "a" * 20_000
+    # Within the cap, the one-pass build changes every place.
+    grown = await t.notes_replace(c, small["id"], old="a", new="bc", all=True)
+    assert grown["replaced"] == 300
+    assert (await c.repo(_models().Note).get(small["id"])).body == "bc" * 300
+
+
 async def test_replace_can_cut_a_passage_down_to_an_empty_body(notes_client, notes_user):
     c = AppContext(user_id=notes_user)
     note = await _create(notes_client, title="t", body="Đi chạy bộ rất xa")

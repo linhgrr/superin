@@ -9,6 +9,9 @@ from .models import Note, NoteBody, NoteQuery, NoteTags, NoteTitle, to_out
 
 # The body cap, checked on the appended whole: `append` alone fitting says nothing about the sum.
 _BODY = TypeAdapter(NoteBody)
+# The same cap as a number, read off NoteBody so the two cannot drift: notes.replace checks a result's length against
+# it before building the result.
+_BODY_CAP = next(m.max_length for m in NoteBody.__metadata__[0].metadata if hasattr(m, "max_length"))
 # notes.replace's old and new, as journal.replace's: the model's copy of a passage, never stripped (a space can be
 # the edit). 5000, not the body's 20000: a passage is a sentence or a paragraph, and a rewrite that long is not one.
 Passage = Annotated[str, StringConstraints(min_length=1, max_length=5000)]
@@ -278,10 +281,18 @@ async def notes_replace(ctx: AppContext, note_id: str, old: Passage, new: Replac
         return {"error": "not_in_note", "hint": _NOT_IN_NOTE}
     if len(spans) > 1 and not all:
         return {"error": "ambiguous", "count": len(spans), "hint": _AMBIGUOUS}
-    for start, end in reversed(spans):
-        body = body[:start] + new + body[end:]
+    # The length first, from the real span widths (a folded span can be wider or narrower than old): building a body
+    # the cap then refuses could take hundreds of millions of characters (a one-letter old, all=true, a long new).
+    if len(body) + sum(len(new) - (end - start) for start, end in spans) > _BODY_CAP:
+        return {"error": "too_long"}
+    parts, at = [], 0
+    for start, end in spans:
+        parts += (body[at:start], new)
+        at = end
+    body = "".join([*parts, body[at:]])
     try:
-        # Only the cap can fail: an empty body is a valid note (a title alone), unlike an empty journal entry.
+        # A backstop, NoteBody being the rule: the length is checked above, and an empty body is a valid note (a title
+        # alone), unlike an empty journal entry.
         body = _BODY.validate_python(body)
     except ValidationError:
         return {"error": "too_long"}
