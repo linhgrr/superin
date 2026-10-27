@@ -1863,7 +1863,3 @@ async def test_a_q_that_matches_nothing_lists_the_newest_expenses_with_the_searc
 
     assert (missed["error"], missed["entity"], missed["hint"]) == ("not_found", "expense", SEARCH_MISS)
     assert [row["name"] for row in missed["candidates"]] == ["Phở"]
-
-
-async def test_lend_says_a_due_date_already_notifies(expenses_client):
-    assert "A due date already sends the user a notification on that day." in tools().expenses_lend.__tool__.description

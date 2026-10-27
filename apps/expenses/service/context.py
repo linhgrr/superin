@@ -16,6 +16,15 @@ async def expenses_context(ctx: AppContext) -> list[ContextList]:
     funds = await user_goals(ctx)
     loans = [r for r in order_loans(await user_loans(ctx)) if remaining(r) > 0]
     return [
+        # Raw counts the model judges the currency from (capture smarts spec §1); first, so a full block cuts it last.
+        # The one list a logged expense can change, accepted: the block sits right before the time line, which
+        # changes every turn anyway.
+        ContextList(
+            "expenses currencies",
+            "code count, of the last 20 expenses",
+            tuple(f"{code} {n}" for code, n in await currency_counts(ctx)),
+            "expenses.list",
+        ),
         # A default the user renamed reads food: Xe, so the model never takes a key for a name.
         ContextList(
             "expenses categories",
@@ -42,13 +51,5 @@ async def expenses_context(ctx: AppContext) -> list[ContextList]:
             "id: person (direction, amount lent, currency)",
             tuple(f"{r.id}: {r.person} ({r.direction}, {r.amount:f}, {r.currency})" for r in loans),
             "expenses.loans",
-        ),
-        # Raw counts the model judges the currency from (capture smarts spec §1). The one list a logged expense can
-        # change, accepted: the block sits right before the time line, which changes every turn anyway.
-        ContextList(
-            "expenses currencies",
-            "code count, of the last 20 expenses",
-            tuple(f"{code} {n}" for code, n in await currency_counts(ctx)),
-            "expenses.list",
         ),
     ]

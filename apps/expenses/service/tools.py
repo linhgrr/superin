@@ -882,8 +882,7 @@ _LEND = (
     ' name as the user said it. amount is a decimal string greater than 0, at most 2 decimals, such as "500000".'
     + _LOAN_DATE
     + " due is the day the user said it is to be paid back, YYYY-MM-DD; leave it out when they named none. note is"
-    " anything else they said about it; leave it out when there is nothing. A due date already sends the user a"
-    " notification on that day."
+    " anything else they said about it; leave it out when there is nothing."
 )
 _REPAY = (
     "Record that a loan was paid back, in part or in full: the person paid the user back, or the user paid the"

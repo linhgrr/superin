@@ -959,7 +959,7 @@ CASES = [
         lambda s: [(at[-5:], every) for at, every in s.reminder_times] == [("20:00", "day")] and not s.tasks,
         apps=("todo", "reminders"),
     ),
-    # ask_currency with two recent currencies: the question is chips, and the tap logs in the currency tapped.
+    # A bare 14 over two recent currencies: the question is chips, and the tap logs in the currency tapped.
     Case(
         "en-ask/currency-pick",
         "lunch 14",

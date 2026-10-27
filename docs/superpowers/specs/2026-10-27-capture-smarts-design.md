@@ -60,6 +60,9 @@ So a user who logs mostly VND and sometimes USD is asked "VND or USD?" on every 
   - **Rerun:** 4 of the 5 bare-"14" cases ask first.
   - **Still failing:** `vi-expenses/tra-sua-14-currency` logged 14 VND once more, named it, and offered to fix it.
 
+- **The `expenses.lend` sentence of §2 was dropped.** Review found the loan-due push is not live (`LIVE_PUSH_TYPES` is empty), so "a due date already sends a notification" would be false. Add the sentence back when `expenses_loan_due` goes live.
+- **The currencies list comes first** in the Expenses hook. A block over 2,500 characters turns lists into count lines from the last one back, so the counts are the last Expenses list cut.
+
 ## 2. Missing times (B9)
 
 **Today.**
