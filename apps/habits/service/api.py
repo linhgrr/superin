@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Query, Response
 
 from server.sdk import AppContext, AppError, get_app_context, utc_now
 
-from .models import CheckIn, Habit, HabitIn, HabitStats, HabitSummary
+from .models import CheckIn, Habit, HabitIn, HabitPatch, HabitStats, HabitSummary
 from .streaks import (
     add_day,
     all_habits,
@@ -15,6 +15,7 @@ from .streaks import (
     in_window,
     remove_day,
     rename_habit,
+    set_pause,
     streak,
     summaries,
     summary,
@@ -59,9 +60,24 @@ async def post_habit(body: HabitIn, today: Today, ctx: AppContext = Ctx) -> Habi
 
 
 @router.patch("/habits/{habit_id}", response_model=HabitSummary)
-async def patch_habit(habit_id: str, body: HabitIn, today: Today, ctx: AppContext = Ctx) -> HabitSummary:
-    habit = await rename_habit(ctx, habit_id, body.name)
-    if habit is None:
+async def patch_habit(habit_id: str, body: HabitPatch, today: Today, ctx: AppContext = Ctx) -> HabitSummary:
+    if body.name is None and body.paused is None and body.resume_on is None:
+        raise AppError("habits_nothing_to_change", status_code=422)
+    habit: Habit | None = await _habit(ctx, habit_id)
+    # The pause first: a refused one (not_paused, invalid_resume_on) then leaves the name as it was too.
+    if body.paused is not None or body.resume_on is not None:
+        paused = await set_pause(ctx, habit, today, body.paused, body.resume_on)
+        # Literal codes, so tools/lint/check_isolation.py sees each one and asks the clients for its string.
+        if paused == {"error": "not_paused"}:
+            raise AppError("habits_not_paused", status_code=422)
+        if paused == {"error": "invalid_resume_on"}:
+            raise AppError("habits_invalid_resume_on", status_code=422)
+        # set_pause answers no other error.
+        assert not isinstance(paused, dict), paused
+        habit = paused
+    if habit is not None and body.name is not None:
+        habit = await rename_habit(ctx, habit_id, body.name)
+    if habit is None:  # deleted while this ran
         raise AppError("habits_not_found", status_code=404)
     return await summary(ctx, habit, today)
 

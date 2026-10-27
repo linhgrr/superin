@@ -39,7 +39,7 @@ async def test_undoing_a_middle_day_splits_the_run_and_best_and_total_follow(hab
 
 
 def _habit(run_len: int, run_end: date | None) -> SimpleNamespace:
-    return SimpleNamespace(run_len=run_len, run_end=run_end)
+    return SimpleNamespace(run_len=run_len, run_end=run_end, pauses=[])
 
 
 async def test_a_streak_is_alive_until_today_ends(habits_client):

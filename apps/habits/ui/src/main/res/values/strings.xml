@@ -12,7 +12,7 @@
     <!-- One label per tool in service/tools.py; AppEntryConformanceTest checks the pair. -->
     <string name="habits_tool_list">Checked your habits</string>
     <string name="habits_tool_create">Started tracking a habit</string>
-    <string name="habits_tool_update">Renamed a habit</string>
+    <string name="habits_tool_update">Updated a habit</string>
     <string name="habits_tool_check_in">Logged a check-in</string>
     <string name="habits_tool_undo_check_in">Removed a check-in</string>
     <string name="habits_tool_delete">Deleted a habit</string>
@@ -20,6 +20,9 @@
     <string name="habits_not_found">That habit no longer exists.</string>
     <string name="habits_limit_reached">You can track up to 50 habits. Delete one to add another.</string>
     <string name="habits_bad_day">Check-ins are for today or the 6 days before. Is your phone\'s date right?</string>
+    <string name="habits_not_paused">This habit isn\'t paused.</string>
+    <string name="habits_invalid_resume_on">Pick a day after today.</string>
+    <string name="habits_nothing_to_change">Nothing to change.</string>
     <!-- Screen -->
     <string name="habits_add">Add habit</string>
     <string name="habits_empty_title">No habits yet</string>
@@ -32,6 +35,12 @@
         <item quantity="one">%d-day streak</item>
         <item quantity="other">%d-day streak</item>
     </plurals>
+    <!-- Pausing (plan 2c): the row and the sheet say so; the date is the first day back. -->
+    <string name="habits_paused">Paused</string>
+    <string name="habits_paused_until">Paused · back %1$s</string>
+    <string name="habits_resume">Resume</string>
+    <!-- A paused, unchecked dot's description: the date, then this. -->
+    <string name="habits_dot_paused">%1$s, paused</string>
     <!-- Name editor -->
     <string name="habits_editor_new">New habit</string>
     <string name="habits_editor_rename">Rename habit</string>
@@ -52,10 +61,19 @@
     <string name="habits_delete_body">Its whole check-in history goes with it. This can\'t be undone.</string>
     <string name="habits_delete_confirm">Delete habit</string>
     <string name="habits_cancel">Cancel</string>
+    <string name="habits_pause">Pause</string>
+    <!-- Pause sheet -->
+    <string name="habits_pause_title">Pause “%1$s”?</string>
+    <string name="habits_pause_body">Your streak waits for you, and check-ins still count while it\'s paused.</string>
+    <string name="habits_pause_open">Until I resume</string>
+    <string name="habits_pause_until_date">Until a date…</string>
+    <string name="habits_pause_back_on">Back on</string>
     <!-- Chat card (slide 6, word for word) -->
     <string name="habits_card_checked_in">Check-in logged</string>
     <string name="habits_card_created">Habit created</string>
     <string name="habits_card_renamed">Habit renamed</string>
+    <string name="habits_card_paused">Paused</string>
+    <string name="habits_card_resumed">Resumed</string>
     <string name="habits_undo">Undo</string>
     <string name="habits_check_in">Check in</string>
 </resources>

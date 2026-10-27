@@ -28,7 +28,11 @@ import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
-internal enum class HabitCardEvent { CheckedIn, Created, Renamed }
+internal enum class HabitCardEvent { CheckedIn, Created, Renamed, Paused, Resumed }
+
+/** Only a check-in or created card has a check-in to undo or make; Paused, Resumed and Renamed come from habits.update. */
+private val HabitCardEvent.offersCheckIn: Boolean
+    get() = this == HabitCardEvent.CheckedIn || this == HabitCardEvent.Created
 
 /** What habits.check_in, habits.create and habits.update put in their card (apps/habits/service/tools.py `_card`). */
 internal data class HabitCard(
@@ -42,6 +46,8 @@ internal data class HabitCard(
     val event: HabitCardEvent,
     // The platform's id for this one card (ChatCard.id); null on cards stored before it existed.
     val cardId: String? = null,
+    // Aligned with week, true where the day was paused; all false on cards stored before plan 2c.
+    val weekPaused: List<Boolean> = NOT_PAUSED,
 )
 
 private val WEEK_BITS = Regex("[01]{7}")
@@ -53,9 +59,13 @@ internal fun habitCardOf(card: ChatCard): HabitCard? {
         "checked_in" -> HabitCardEvent.CheckedIn
         "created" -> HabitCardEvent.Created
         "renamed" -> HabitCardEvent.Renamed
+        "paused" -> HabitCardEvent.Paused
+        "resumed" -> HabitCardEvent.Resumed
         else -> return null
     }
     val week = params["week"]?.takeIf { WEEK_BITS.matches(it) } ?: return null
+    // Missing is all false (Fable gate 2c item 5); present and malformed is as bad as a malformed week.
+    val weekPaused = params["week_paused"]?.let { bits -> bits.takeIf { WEEK_BITS.matches(it) } ?: return null }
     return HabitCard(
         habitId = params["habitId"] ?: return null,
         name = card.title,
@@ -64,6 +74,7 @@ internal fun habitCardOf(card: ChatCard): HabitCard? {
         week = week.map { it == '1' },
         event = event,
         cardId = card.id,
+        weekPaused = weekPaused?.map { it == '1' } ?: NOT_PAUSED,
     )
 }
 
@@ -133,6 +144,8 @@ internal fun HabitsChatCardRoute(card: HabitCard, platform: PlatformContext, onO
  * Slide 6: "Habits ✓ Check-in logged" (or "Habit created"), the habit with its streak and seven
  * dots, and Undo, or Check in once undone. The whole card opens the habit (spec §3.4).
  *
+ * Paused, resumed and renamed cards offer no check-in action: Undo there would delete today's check-in.
+ *
  * @param today a card whose day is before today - 6 offers no action: the server would refuse it
  *   with habits_bad_day.
  */
@@ -144,7 +157,8 @@ internal fun HabitsChatCard(
     onToggle: () -> Unit,
     onOpen: (() -> Unit)?,
 ) {
-    val actionable = !card.day.isBefore(today.minusDays(6))
+    // Undo and Check in act on a check-in: a paused, resumed or renamed card has none to undo.
+    val actionable = card.event.offersCheckIn && !card.day.isBefore(today.minusDays(6))
     ActionCard(
         icon = AppIcon.Drawable(R.drawable.habits_ic_app),
         accent = HABITS_ACCENT,
@@ -154,6 +168,8 @@ internal fun HabitsChatCard(
                 HabitCardEvent.CheckedIn -> R.string.habits_card_checked_in
                 HabitCardEvent.Created -> R.string.habits_card_created
                 HabitCardEvent.Renamed -> R.string.habits_card_renamed
+                HabitCardEvent.Paused -> R.string.habits_card_paused
+                HabitCardEvent.Resumed -> R.string.habits_card_resumed
             },
         ),
         onClick = onOpen,
@@ -169,7 +185,8 @@ internal fun HabitsChatCard(
             null
         },
     ) {
-        HabitBody(card.name, ui.streak, ui.week, card.day)
+        // A card's paused days are fixed at its creation: a check-in does not change them.
+        HabitBody(card.name, ui.streak, ui.week, card.day, weekPaused = card.weekPaused)
         ui.error?.let { SuperinInlineError(it) }
     }
 }
@@ -187,10 +204,20 @@ private fun HabitsChatCardPreview() {
     val today = LocalDate.of(2026, 10, 5)
     val logged = HabitCard("1", "Drink 8 glasses of water", today, 12, List(7) { true }, HabitCardEvent.CheckedIn)
     val created = HabitCard("2", "Meditate", today, 0, List(7) { false }, HabitCardEvent.Created)
+    val paused = HabitCard(
+        "3",
+        "Run",
+        today,
+        4,
+        listOf(true, true, true, true, false, false, false),
+        HabitCardEvent.Paused,
+        weekPaused = listOf(false, false, false, false, false, false, true),
+    )
     SuperinTheme {
         Column(Modifier.padding(Spacing.base), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
             HabitsChatCard(logged, HabitCardUi(logged.streak, logged.week), today, {}, {})
             HabitsChatCard(logged, HabitCardUi(11, List(6) { true } + false), today, {}, {})
+            HabitsChatCard(paused, HabitCardUi(paused.streak, paused.week), today, {}, {})
             HabitsChatCard(
                 created,
                 HabitCardUi(0, created.week, error = UserMessage(R.string.habits_not_found)),

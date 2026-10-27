@@ -16,6 +16,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -26,10 +27,20 @@ private const val HABITS = "/v1/apps/habits/habits"
 private const val NOT_FOUND = """{"error":{"code":"habits_not_found","params":{},"request_id":"r"}}"""
 private const val STATS = """{"streak":3,"best_streak":5,"total":9,"days":["2026-10-04","2026-10-05"]}"""
 
-/** A HabitSummary as the server writes it; [week] is seven 0/1 digits, oldest first. */
-private fun habit(id: String, streak: Int = 0, week: String = "0000000", name: String = "Habit $id") =
-    """{"id":"$id","name":"$name","streak":$streak,"checked_today":${week.last() == '1'},""" +
-        """"week":${week.map { it == '1' }}}"""
+/**
+ * A HabitSummary as the server writes it; [week] is seven 0/1 digits, oldest first. A [paused] habit
+ * is paused from today, back on [resumeOn] (null: until resumed).
+ */
+private fun habit(
+    id: String,
+    streak: Int = 0,
+    week: String = "0000000",
+    name: String = "Habit $id",
+    paused: Boolean = false,
+    resumeOn: String? = null,
+) = """{"id":"$id","name":"$name","streak":$streak,"checked_today":${week.last() == '1'},""" +
+    """"week":${week.map { it == '1' }},"paused":$paused,"resume_on":${resumeOn?.let { "\"$it\"" }},""" +
+    """"week_paused":${List(7) { paused && it == 6 }}}"""
 
 private fun rows(vararg habits: String) = habits.joinToString(",", "[", "]")
 
@@ -62,6 +73,7 @@ class HabitsViewModelTest {
         var listed = rows(habit("h1"))
         var write = habit("h1")
         var failing = emptySet<HttpMethod>()
+        var failCode = "habits_not_found"
         var hold: Pair<HttpMethod, CompletableDeferred<Unit>>? = null
         val log = mutableListOf<String>()
 
@@ -73,7 +85,8 @@ class HabitsViewModelTest {
                 log += "${request.method.value} $path$query $body".trim()
                 // Read before any hold, so a held request answers what was true when it was sent.
                 val (status, answer) = when {
-                    request.method in failing -> HttpStatusCode.NotFound to NOT_FOUND
+                    request.method in failing ->
+                        HttpStatusCode.NotFound to NOT_FOUND.replace("habits_not_found", failCode)
                     request.method == HttpMethod.Get && path.isEmpty() -> HttpStatusCode.OK to listed
                     path.endsWith("/stats") -> HttpStatusCode.OK to STATS
                     request.method == HttpMethod.Delete && "/checkins/" !in path -> HttpStatusCode.NoContent to ""
@@ -361,6 +374,77 @@ class HabitsViewModelTest {
         assertTrue(backend.log.contains("DELETE /h1"))
         assertEquals(listOf("h2"), content(vm).habits.map { it.id })
         assertNull(content(vm).detail)
+    }
+
+    @Test
+    fun `pausing sends paused and the day back for today, and the row shows the answer`() = runTest(dispatcher) {
+        val backend = Backend()
+        val vm = backend.vm()
+        vm.refresh()
+        idle()
+        backend.write = habit("h1", paused = true, resumeOn = "2026-11-03")
+        backend.listed = rows(habit("h1", paused = true, resumeOn = "2026-11-03"))
+        var done = 0
+
+        vm.pause("h1", LocalDate.of(2026, 11, 3)) { done++ }
+        idle()
+
+        assertEquals(
+            listOf("PATCH /h1?today=2026-10-05 {\"paused\":true,\"resume_on\":\"2026-11-03\"}"),
+            backend.log.filter { it.startsWith("PATCH") },
+        )
+        val row = content(vm).habits.single()
+        assertTrue(row.paused)
+        assertEquals("2026-11-03", row.resumeOn)
+        assertEquals(1, done)
+    }
+
+    @Test
+    fun `pausing with no day back sends paused alone, and resuming sends paused false`() = runTest(dispatcher) {
+        val backend = Backend()
+        val vm = backend.vm()
+        vm.refresh()
+        idle()
+
+        vm.pause("h1", null)
+        idle()
+        vm.resume("h1")
+        idle()
+
+        assertEquals(
+            listOf("PATCH /h1?today=2026-10-05 {\"paused\":true}", "PATCH /h1?today=2026-10-05 {\"paused\":false}"),
+            backend.log.filter { it.startsWith("PATCH") },
+        )
+        assertFalse(content(vm).habits.single().paused)
+    }
+
+    @Test
+    fun `a resume the server refuses as not paused says so`() = runTest(dispatcher) {
+        val backend = Backend()
+        val vm = backend.vm()
+        vm.refresh()
+        idle()
+        backend.failing = setOf(HttpMethod.Patch)
+        backend.failCode = "habits_not_paused"
+
+        vm.resume("h1")
+        idle()
+
+        assertEquals(UserMessage(R.string.habits_not_paused), data(vm).error)
+    }
+
+    @Test
+    fun `the done-today count leaves paused habits out of both numbers`() = runTest(dispatcher) {
+        val backend = Backend().apply {
+            listed = rows(habit("h1", week = "0000001"), habit("h2"), habit("h3", week = "0000001", paused = true))
+        }
+        val vm = backend.vm()
+
+        vm.refresh()
+        idle()
+
+        assertEquals(1, content(vm).doneToday)
+        assertEquals(2, content(vm).activeCount)
     }
 
     @Test

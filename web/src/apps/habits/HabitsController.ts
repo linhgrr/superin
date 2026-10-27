@@ -16,9 +16,21 @@ export type HabitDetail = { habitId: string; stats: HabitStats | null; error: Us
  * The habits as the server summarised them for `today`. Streaks and dots are never computed here (spec §3.2):
  * a write shows the row the server answered with, then reloads.
  */
-export type HabitsContent = { habits: Habit[]; today: string; detail: HabitDetail | null };
+export type HabitsContent = {
+  habits: Habit[];
+  today: string;
+  detail: HabitDetail | null;
+  /** The habits with a write in flight, so the screen can disable Pause and Resume on them. Absent (a copy saved
+   *  for offline, which never holds one) is none. */
+  writing?: readonly string[];
+};
 
-export const doneToday = (c: HabitsContent): number => c.habits.filter((h) => h.checked_today).length;
+/** The habits not paused: the done-today line counts these only (plan 2c ruling 9). */
+export const activeCount = (c: HabitsContent): number => c.habits.filter((h) => !h.paused).length;
+
+export const doneToday = (c: HabitsContent): number => c.habits.filter((h) => !h.paused && h.checked_today).length;
+
+export const isWriting = (c: HabitsContent, id: string): boolean => c.writing?.includes(id) === true;
 
 /** HabitsViewModel.kt, line for line. `today` is the device's calendar day, read afresh for every request. */
 export class HabitsController extends PluginController<HabitsContent> {
@@ -42,7 +54,7 @@ export class HabitsController extends PluginController<HabitsContent> {
   }
 
   protected override snapshotOf(content: HabitsContent): HabitsContent {
-    return { ...content, detail: null };
+    return { ...content, detail: null, writing: undefined };
   }
 
   refresh(): void {
@@ -63,6 +75,17 @@ export class HabitsController extends PluginController<HabitsContent> {
 
   rename(id: string, name: string, onSuccess?: () => void): void {
     this.mutate(id, async (today, signal) => this.put(signal, await this.api.rename(id, name, today)), onSuccess);
+  }
+
+  /** Pauses from today; `resumeOn` is the first day back (after today), null until `resume`. */
+  pause(id: string, resumeOn: string | null, onSuccess?: () => void): void {
+    const body = resumeOn === null ? { paused: true } : { paused: true, resume_on: resumeOn };
+    this.mutate(id, async (today, signal) => this.put(signal, await this.api.patch(id, body, today)), onSuccess);
+  }
+
+  /** Ends the pause: today counts as active again. */
+  resume(id: string): void {
+    this.mutate(id, async (today, signal) => this.put(signal, await this.api.patch(id, { paused: false }, today)));
   }
 
   /** Checks `day` in when `checked`, out otherwise. */
@@ -118,7 +141,12 @@ export class HabitsController extends PluginController<HabitsContent> {
         const detail = shown?.value.detail ?? null;
         return {
           kind: "data",
-          value: { habits, today: day, detail: detail !== null && habits.some((h) => h.id === detail.habitId) ? detail : null },
+          value: {
+            habits,
+            today: day,
+            detail: detail !== null && habits.some((h) => h.id === detail.habitId) ? detail : null,
+            writing: [...this.writing],
+          },
           error: shown?.error,
         };
       });
@@ -134,11 +162,13 @@ export class HabitsController extends PluginController<HabitsContent> {
   private mutate(key: string, call: (today: string, signal: AbortSignal) => Promise<void>, onSuccess?: () => void): void {
     if (this.writing.has(key) || this.refusedOffline()) return;
     this.writing.add(key);
+    this.showWriting();
     void this.guarded(async (signal) => {
       try {
         await call(this.today(), signal);
       } finally {
         this.writing.delete(key);
+        this.showWriting();
       }
       if (signal.aborted) return;
       onSuccess?.();
@@ -153,6 +183,11 @@ export class HabitsController extends PluginController<HabitsContent> {
       const at = c.habits.findIndex((h) => h.id === row.id);
       return { ...c, habits: at < 0 ? [...c.habits, row] : c.habits.map((h, n) => (n === at ? row : h)) };
     });
+  }
+
+  /** The flight set as the screen sees it; `writing` above stays the guard. */
+  private showWriting(): void {
+    this.edit((c) => ({ ...c, writing: [...this.writing] }));
   }
 
   private edit(change: (c: HabitsContent) => HabitsContent): void {

@@ -1,7 +1,9 @@
 import { expect, test } from "vitest";
 import type { components } from "@/generated/api";
 import { makeTranslator } from "@/platform/strings";
-import { HABIT_CARD_EVENT_KEYS, habitCardActionable, habitCardOf, habitsToolLabel, twelveWeeks, weekDays } from "./habitsLogic";
+import {
+  HABIT_CARD_EVENT_KEYS, habitCardActionable, habitCardOf, habitsToolLabel, pausedLabel, twelveWeeks, weekDays,
+} from "./habitsLogic";
 
 const wednesday = "2026-10-07";
 
@@ -31,6 +33,7 @@ const params = (o: Record<string, string> = {}) =>
 test("params become the card, every event parses, and anything malformed is not Habits' to draw", () => {
   expect(habitCardOf(card(params()))).toEqual({
     habitId: "h1", name: "Đọc sách", day: "2026-10-05", streak: 12, week: Array(7).fill(true), event: "checked_in", cardId: null,
+    weekPaused: Array(7).fill(false),
   });
   expect(habitCardOf(card(params({ event: "created" })))?.event).toBe("created");
   expect(habitCardOf(card(params({ event: "renamed" })))?.event).toBe("renamed");
@@ -41,6 +44,34 @@ test("params become the card, every event parses, and anything malformed is not 
     params({ day: "yesterday" }), params({ streak: "many" })]) {
     expect(habitCardOf(card(bad)), JSON.stringify(bad)).toBeNull();
   }
+});
+
+test("paused and resumed events parse, and a missing week_paused reads as all false", () => {
+  const paused = habitCardOf(card(params({ event: "paused", week_paused: "0000011" })));
+  expect(paused?.event).toBe("paused");
+  expect(paused?.weekPaused).toEqual([false, false, false, false, false, true, true]);
+  expect(habitCardOf(card(params({ event: "resumed" })))?.event).toBe("resumed");
+  expect(habitCardOf(card(params()))?.weekPaused).toEqual(Array(7).fill(false));
+  // Present but malformed is as malformed as a bad week: not Habits' to draw.
+  expect(habitCardOf(card(params({ week_paused: "00011" })))).toBeNull();
+  expect(habitCardOf(card(params({ week_paused: "00000x1" })))).toBeNull();
+});
+
+// Plan 2c ruling 7: the two new headlines, in either language.
+test("a paused or resumed card says so, in both languages", () => {
+  const [en, vi] = [makeTranslator("en"), makeTranslator("vi")];
+  expect([en.t(HABIT_CARD_EVENT_KEYS.paused), vi.t(HABIT_CARD_EVENT_KEYS.paused)]).toEqual(["Paused", "Đã tạm dừng"]);
+  expect([en.t(HABIT_CARD_EVENT_KEYS.resumed), vi.t(HABIT_CARD_EVENT_KEYS.resumed)]).toEqual(["Resumed", "Đã tiếp tục"]);
+});
+
+// HabitWeek.kt pausedSubtitle: the locale's weekday-short and month-day.
+test("a paused habit reads Paused with its day back, or Paused alone, and an active one reads nothing", () => {
+  const en = makeTranslator("en");
+  const habit = (paused: boolean, resume_on: string | null) => ({ paused, resume_on });
+  expect(pausedLabel(habit(true, "2026-11-03"), en)).toBe("Paused · back Tue, Nov 3");
+  expect(pausedLabel(habit(true, null), en)).toBe("Paused");
+  expect(pausedLabel(habit(false, null), en)).toBeNull();
+  expect(pausedLabel(habit(true, "2026-11-03"), makeTranslator("vi"))).toBe("Đang tạm dừng · tiếp tục Thứ 3, 3 thg 11");
 });
 
 test("a card six days old still offers Undo", () => {
@@ -63,15 +94,24 @@ test("a day that is not on the calendar and a streak past Int are malformed too"
 });
 
 // The card draws HABIT_CARD_EVENT_KEYS[event] as its headline, in either language.
-test("a renamed card says the habit was renamed and keeps its streak and toggle", () => {
+test("a renamed card says the habit was renamed and keeps its streak", () => {
   const [en, vi] = [makeTranslator("en"), makeTranslator("vi")];
   const renamed = habitCardOf(card(params({ event: "renamed" })))!;
   expect([en.t(HABIT_CARD_EVENT_KEYS[renamed.event]), vi.t(HABIT_CARD_EVENT_KEYS[renamed.event])])
     .toEqual(["Habit renamed", "Đã đổi tên thói quen"]);
-  expect([renamed.streak, habitCardActionable(renamed, "2026-10-05")]).toEqual([12, true]);
+  expect([renamed.streak, habitCardActionable(renamed, "2026-10-05")]).toEqual([12, false]);
 });
 
+test("a paused card offers no Undo or Check in", () => {
+  expect(habitCardActionable(habitCardOf(card(params({ event: "paused" })))!, "2026-10-05")).toBe(false);
+});
+
+test("a renamed card offers no Undo or Check in", () => {
+  expect(habitCardActionable(habitCardOf(card(params({ event: "renamed" })))!, "2026-10-05")).toBe(false);
+});
+
+// Fable gate 2c item 6: habits.update renames, pauses and resumes.
 test("habits.update has its own label, in both languages", () => {
   const key = habitsToolLabel("habits.update")!;
-  expect([makeTranslator("en").t(key), makeTranslator("vi").t(key)]).toEqual(["Renamed a habit", "Đã đổi tên một thói quen"]);
+  expect([makeTranslator("en").t(key), makeTranslator("vi").t(key)]).toEqual(["Updated a habit", "Đã cập nhật thói quen"]);
 });

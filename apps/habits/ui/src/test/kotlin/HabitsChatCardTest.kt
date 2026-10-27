@@ -101,6 +101,35 @@ class HabitsChatCardTest {
     }
 
     @Test
+    fun `paused and resumed events parse, and a missing week_paused reads as all false`() {
+        val paused = habitCardOf(chatCard(cardParams(event = "paused") + ("week_paused" to "0000011")))
+        assertEquals(HabitCardEvent.Paused, paused?.event)
+        assertEquals(List(5) { false } + listOf(true, true), paused?.weekPaused)
+        assertEquals(HabitCardEvent.Resumed, habitCardOf(chatCard(cardParams(event = "resumed")))?.event)
+        assertEquals(List(7) { false }, habitCardOf(chatCard(cardParams()))?.weekPaused)
+        // Present but malformed is as malformed as a bad week: not Habits' to draw.
+        assertNull(habitCardOf(chatCard(cardParams() + ("week_paused" to "00011"))))
+    }
+
+    @Test
+    fun `a paused card says so and draws its paused days as dashes, a checked one as checked`() {
+        show(card(cardParams(event = "paused", week = "1111101") + ("week_paused" to "0000011")))
+
+        compose.onNodeWithText(string(R.string.habits_card_paused), useUnmergedTree = true).assertIsDisplayed()
+        dot(MONDAY).assertIsOn()
+        compose.onNodeWithContentDescription(
+            resources.getString(R.string.habits_dot_paused, dateFormat.format(MONDAY.minusDays(1))),
+        ).assertIsOff()
+    }
+
+    @Test
+    fun `a resumed card says so`() {
+        show(card(cardParams(event = "resumed")))
+
+        compose.onNodeWithText(string(R.string.habits_card_resumed), useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
     fun `a check-in card says so, shows the streak and the dots ending on its day, and offers Undo`() {
         show(card(cardParams(week = "1111101")))
 
@@ -132,14 +161,29 @@ class HabitsChatCardTest {
     }
 
     @Test
-    fun `a renamed card says the habit was renamed and keeps its streak and toggle`() {
+    fun `a renamed card says the habit was renamed and keeps its streak`() {
         show(card(cardParams(event = "renamed", week = "1111101")))
 
         compose.onNodeWithText(string(R.string.habits_card_renamed), useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText(NAME, useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText(resources.getQuantityString(R.plurals.habits_streak, 12, 12), useUnmergedTree = true)
             .assertIsDisplayed()
-        compose.onNodeWithText(string(R.string.habits_undo)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a paused card offers no Undo or Check in`() {
+        show(card(cardParams(event = "paused")))
+
+        compose.onNodeWithText(string(R.string.habits_undo)).assertDoesNotExist()
+        compose.onNodeWithText(string(R.string.habits_check_in)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a renamed card offers no Undo or Check in`() {
+        show(card(cardParams(event = "renamed")))
+
+        compose.onNodeWithText(string(R.string.habits_undo)).assertDoesNotExist()
+        compose.onNodeWithText(string(R.string.habits_check_in)).assertDoesNotExist()
     }
 
     @Test
@@ -165,7 +209,7 @@ class HabitsChatCardTest {
                 val on = request.method == HttpMethod.Put
                 respond(
                     """{"id":"h1","name":"$NAME","streak":${if (on) 12 else 11},"checked_today":$on,""" +
-                        """"week":[true,true,true,true,true,true,$on]}""",
+                        """"week":[true,true,true,true,true,true,$on],"paused":false,"resume_on":null,"week_paused":[false,false,false,false,false,false,false]}""",
                     HttpStatusCode.OK,
                     JSON_HEADERS,
                 )
@@ -192,7 +236,7 @@ class HabitsChatCardTest {
             val http = platformHttp(dispatcher) {
                 respond(
                     """{"id":"h1","name":"$NAME","streak":0,"checked_today":false,""" +
-                        """"week":[true,false,true,true,false,false,false]}""",
+                        """"week":[true,false,true,true,false,false,false],"paused":false,"resume_on":null,"week_paused":[false,false,false,false,false,false,false]}""",
                     HttpStatusCode.OK,
                     JSON_HEADERS,
                 )
@@ -236,7 +280,7 @@ class HabitsChatCardTest {
                 gate.await()
                 respond(
                     """{"id":"h1","name":"$NAME","streak":12,"checked_today":true,""" +
-                        """"week":[true,true,true,true,true,true,true]}""",
+                        """"week":[true,true,true,true,true,true,true],"paused":false,"resume_on":null,"week_paused":[false,false,false,false,false,false,false]}""",
                     HttpStatusCode.OK,
                     JSON_HEADERS,
                 )

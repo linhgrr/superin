@@ -246,6 +246,8 @@ FirstAppsScreenTest.kt: tapping a row reports its id — Compose UI test; the we
 HabitsChatCardTest.kt: AppEntry ChatCard falls back to DefaultChatCard for params it cannot parse — Compose UI test; the web has no component tests
 HabitsChatCardTest.kt: a check-in card says so, shows the streak and the dots ending on its day, and offers Undo — Compose UI test; the web has no component tests
 HabitsChatCardTest.kt: a created card offers Check in — Compose UI test; the web has no component tests
+HabitsChatCardTest.kt: a paused card says so and draws its paused days as dashes, a checked one as checked — Compose UI test; the web has no component tests
+HabitsChatCardTest.kt: a resumed card says so — Compose UI test; the web has no component tests
 HabitsChatCardTest.kt: the dots end on the card's own day across a week and month boundary — Compose UI test; the web has no component tests
 InstallMomentTest.kt: a finished pop calls onPopped once — Compose UI test; the web has no component tests
 InstallMomentTest.kt: at rest the tile is laid out like a plain AppTile — Compose UI test; the web has no component tests

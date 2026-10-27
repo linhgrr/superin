@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -21,11 +22,15 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasProgressBarRangeInfo
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -35,9 +40,12 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.superin.apps.habits.generated.HabitStats
@@ -48,6 +56,7 @@ import com.superin.platform.sdk.ui.ScreenState
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -56,8 +65,10 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.time.LocalDate
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import java.util.TimeZone
 
 private val TODAY = LocalDate.of(2026, 10, 5)
 
@@ -67,13 +78,24 @@ private const val FRAME = "frame"
 /** The shell's bottom chrome in the frame tests: a navigation bar plus the floating tab bar. */
 private val SHELL_CHROME = WindowInsets(bottom = 100.dp)
 
-/** A HabitSummary literal; [week] is seven 0/1 digits, oldest first. */
-private fun habit(id: String, name: String, streak: Int = 0, week: String = "0000000") = HabitSummary(
+/** A HabitSummary literal; [week] and [weekPaused] are seven 0/1 digits, oldest first. */
+private fun habit(
+    id: String,
+    name: String,
+    streak: Int = 0,
+    week: String = "0000000",
+    paused: Boolean = false,
+    resumeOn: String? = null,
+    weekPaused: String = if (paused) "0000001" else "0000000",
+) = HabitSummary(
     id = id,
     name = name,
     streak = streak,
     checkedToday = week.last() == '1',
     week = week.map { it == '1' },
+    paused = paused,
+    resumeOn = resumeOn,
+    weekPaused = weekPaused.map { it == '1' },
 )
 
 /**
@@ -115,9 +137,16 @@ class HabitsScreenTest {
             calls += "create $name"
             done()
         },
+        onPause: (String, LocalDate?, () -> Unit) -> Boolean = { id, back, done ->
+            calls += "pause $id $back"
+            done()
+            true
+        },
+        // Set through this instead, for a test of what survives a recreation.
+        restoration: StateRestorationTester? = null,
     ) {
         shown = ScreenState.Data(HabitsContent(habits, TODAY, detail))
-        compose.setContent {
+        val content: @Composable () -> Unit = {
             CompositionLocalProvider(LocalChromeInsets provides chrome) {
                 SuperinTheme {
                     Box(Modifier.fillMaxWidth().height(height).testTag(FRAME)) {
@@ -135,12 +164,15 @@ class HabitsScreenTest {
                                 done()
                             },
                             onDelete = { calls += "delete $it" },
+                            onPause = onPause,
+                            onResume = { calls += "resume $it" },
                             onErrorShown = {},
                         )
                     }
                 }
             }
         }
+        if (restoration != null) restoration.setContent(content) else compose.setContent(content)
     }
 
     private val stats = HabitStats(streak = 3, bestStreak = 5, total = 9, days = listOf("2026-10-04", "2026-10-05"))
@@ -159,11 +191,12 @@ class HabitsScreenTest {
     fun `Delete asks first, and only the confirmation deletes`() {
         setScreen(listOf(habit("h1", "Read")), detail = HabitDetail("h1", stats))
 
-        compose.onNodeWithText(string(R.string.habits_delete)).performClick()
+        // The sheet scrolls: on Robolectric's 470 dp screen, Delete sits below the fold.
+        compose.onNodeWithText(string(R.string.habits_delete)).performScrollTo().performClick()
         compose.onNodeWithText(string(R.string.habits_cancel)).performClick()
         assertEquals(emptyList<String>(), calls)
 
-        compose.onNodeWithText(string(R.string.habits_delete)).performClick()
+        compose.onNodeWithText(string(R.string.habits_delete)).performScrollTo().performClick()
         compose.onNodeWithText(string(R.string.habits_delete_confirm)).performClick()
         assertEquals(listOf("delete h1"), calls)
     }
@@ -172,7 +205,7 @@ class HabitsScreenTest {
     fun `Rename closes the sheet and opens the editor on the habit's name`() {
         setScreen(listOf(habit("h1", "Read")), detail = HabitDetail("h1", stats))
 
-        compose.onNodeWithText(string(R.string.habits_rename)).performClick()
+        compose.onNodeWithText(string(R.string.habits_rename)).performScrollTo().performClick()
 
         assertEquals(listOf("close"), calls)
         compose.onNodeWithText(string(R.string.habits_editor_rename)).assertIsDisplayed()
@@ -425,6 +458,262 @@ class HabitsScreenTest {
 
         compose.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertDoesNotExist()
         compose.onNodeWithText(string(R.string.habits_not_found)).assertIsDisplayed()
+    }
+
+    /** A paused, unchecked dot: its description adds "paused" to the date. */
+    private fun pausedDot(day: LocalDate) =
+        compose.onNodeWithContentDescription(resources.getString(R.string.habits_dot_paused, dateFormat.format(day)))
+
+    @Test
+    fun `a paused habit says when it is back, offers Resume, and its dots still toggle`() {
+        setScreen(listOf(habit("h1", "Read", streak = 4, paused = true, resumeOn = "2026-11-03")))
+
+        compose.onNodeWithText("Paused · back Tue, Nov 3", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText(plural(R.plurals.habits_streak, 4, 4), useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.habits_resume)).performClick()
+        pausedDot(TODAY).assertIsOff().performClick()
+
+        assertEquals(listOf("resume h1", "toggle h1 2026-10-05 true"), calls)
+    }
+
+    @Test
+    fun `an open-ended pause reads Paused alone, and an active habit offers no Resume`() {
+        setScreen(listOf(habit("h1", "Read", paused = true), habit("h2", "Run")))
+
+        compose.onNodeWithText(string(R.string.habits_paused), useUnmergedTree = true).assertIsDisplayed()
+        compose.onAllNodesWithText(string(R.string.habits_resume)).assertCountEquals(1)
+    }
+
+    @Test
+    fun `a checked-in paused day draws as checked, not as a dash`() {
+        setScreen(listOf(habit("h1", "Read", week = "0000001", paused = true, weekPaused = "0000011")))
+
+        dot(TODAY).assertIsOn()
+        pausedDot(TODAY).assertDoesNotExist()
+        pausedDot(TODAY.minusDays(1)).assertIsOff()
+    }
+
+    @Test
+    fun `the done-today line leaves paused habits out, and hides once every habit is paused`() {
+        setScreen(listOf(habit("h1", "Read", week = "0000001"), habit("h2", "Run", paused = true)))
+        compose.onNodeWithText(plural(R.plurals.habits_done_today, 1, 1, 1)).assertIsDisplayed()
+
+        compose.runOnUiThread {
+            shown = ScreenState.Data(
+                HabitsContent(listOf(habit("h1", "Read", paused = true), habit("h2", "Run", paused = true)), TODAY),
+            )
+        }
+        compose.waitForIdle()
+
+        compose.onNodeWithText(plural(R.plurals.habits_done_today, 1, 1, 1)).assertDoesNotExist()
+        compose.onNodeWithText(plural(R.plurals.habits_done_today, 0, 0, 0)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `an active habit's sheet offers Pause above Rename, and Pause hands over to the pause choices`() {
+        setScreen(listOf(habit("h1", "Read")), detail = HabitDetail("h1", stats))
+        val pause = compose.onNodeWithText(string(R.string.habits_pause)).getUnclippedBoundsInRoot()
+        val rename = compose.onNodeWithText(string(R.string.habits_rename)).getUnclippedBoundsInRoot()
+        assertTrue("Pause ends at ${pause.bottom}, Rename starts at ${rename.top}", pause.bottom <= rename.top)
+        compose.onNodeWithText(string(R.string.habits_resume)).assertDoesNotExist()
+
+        compose.onNodeWithText(string(R.string.habits_pause)).performClick()
+
+        assertEquals(listOf("close"), calls)
+        compose.onNodeWithText(string(R.string.habits_pause_open)).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.habits_pause_until_date)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `Until I resume pauses with no day back and closes the choices`() {
+        setScreen(listOf(habit("h1", "Read")), detail = HabitDetail("h1", stats))
+        compose.onNodeWithText(string(R.string.habits_pause)).performClick()
+
+        compose.onNodeWithText(string(R.string.habits_pause_open)).performClick()
+        compose.waitForIdle()
+
+        assertEquals(listOf("close", "pause h1 null"), calls)
+        compose.onNodeWithText(string(R.string.habits_pause_open)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `Until a date opens a picker for the day back`() {
+        setScreen(listOf(habit("h1", "Read")), detail = HabitDetail("h1", stats))
+        compose.onNodeWithText(string(R.string.habits_pause)).performClick()
+
+        compose.onNodeWithText(string(R.string.habits_pause_until_date)).performClick()
+
+        compose.onNodeWithText(string(R.string.habits_pause_back_on)).assertIsDisplayed()
+        assertEquals(listOf("close"), calls)
+    }
+
+    @Test
+    fun `only days after today can be picked as the day back`() {
+        val selectable = afterToday(TODAY)
+        fun millis(d: LocalDate) = d.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+
+        assertFalse(selectable.isSelectableDate(millis(TODAY)))
+        assertFalse(selectable.isSelectableDate(millis(TODAY.minusDays(1))))
+        assertTrue(selectable.isSelectableDate(millis(TODAY.plusDays(1))))
+        assertTrue(selectable.isSelectableYear(TODAY.year + 1))
+        assertFalse(selectable.isSelectableYear(TODAY.year - 1))
+    }
+
+    @Test
+    fun `a refused pause keeps the choices open and shows its error once`() {
+        val failure = UserMessage(R.string.habits_invalid_resume_on)
+        setScreen(
+            listOf(habit("h1", "Read")),
+            detail = HabitDetail("h1", stats),
+            onPause = { id, back, _ ->
+                calls += "pause $id $back"
+                shown = ScreenState.Data(HabitsContent(listOf(habit("h1", "Read")), TODAY), error = failure)
+                true
+            },
+        )
+        compose.onNodeWithText(string(R.string.habits_pause)).performClick()
+
+        compose.onNodeWithText(string(R.string.habits_pause_open)).performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithText(string(R.string.habits_pause_open)).assertIsDisplayed()
+        compose.onAllNodesWithText(string(R.string.habits_invalid_resume_on)).assertCountEquals(1)
+    }
+
+    @Test
+    fun `a paused habit's sheet says when it is back and offers Resume instead of Pause`() {
+        setScreen(
+            listOf(habit("h1", "Read", paused = true, resumeOn = "2026-11-03")),
+            detail = HabitDetail("h1", stats),
+        )
+
+        compose.onNodeWithText(string(R.string.habits_pause)).assertDoesNotExist()
+        // The row behind the sheet says it too: one on the row, one in the sheet.
+        compose.onAllNodesWithText("Paused · back Tue, Nov 3", useUnmergedTree = true).assertCountEquals(2)
+        compose.onAllNodesWithText(string(R.string.habits_resume)).assertCountEquals(2)
+        // The sheet's: inside its plain scroll, not the list's lazy one.
+        compose.onNode(
+            hasText(string(R.string.habits_resume)) and
+                hasAnyAncestor(hasScrollAction() and !hasScrollToIndexAction()),
+        ).performScrollTo().performClick()
+
+        assertEquals(listOf("resume h1"), calls)
+    }
+
+    @Test
+    fun `the pause sheet names the habit, and a pause in flight disables both choices behind a progress`() {
+        // A write that has not landed: the screen never hears back.
+        setScreen(
+            listOf(habit("h1", "Read")),
+            detail = HabitDetail("h1", stats),
+            onPause = { id, back, _ ->
+                calls += "pause $id $back"
+                true
+            },
+        )
+        compose.onNodeWithText(string(R.string.habits_pause)).performClick()
+        compose.onNodeWithText(resources.getString(R.string.habits_pause_title, "Read")).assertIsDisplayed()
+        compose.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertDoesNotExist()
+
+        compose.onNodeWithText(string(R.string.habits_pause_open)).performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithText(string(R.string.habits_pause_open)).assertIsNotEnabled()
+        compose.onNodeWithText(string(R.string.habits_pause_until_date)).assertIsNotEnabled()
+        compose.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertExists()
+        assertEquals(listOf("close", "pause h1 null"), calls)
+    }
+
+    @Test
+    fun `a pause that did not start leaves the choices usable, and a second tap goes through`() {
+        // The first try is dropped (another write on the habit is in flight); the second starts.
+        var started = false
+        setScreen(
+            listOf(habit("h1", "Read")),
+            detail = HabitDetail("h1", stats),
+            onPause = { id, back, _ ->
+                calls += "pause $id $back"
+                started.also { started = true }
+            },
+        )
+        compose.onNodeWithText(string(R.string.habits_pause)).performClick()
+
+        compose.onNodeWithText(string(R.string.habits_pause_open)).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(string(R.string.habits_pause_open)).assertIsEnabled()
+        compose.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertDoesNotExist()
+
+        compose.onNodeWithText(string(R.string.habits_pause_open)).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(string(R.string.habits_pause_open)).assertIsNotEnabled()
+        assertEquals(listOf("close", "pause h1 null", "pause h1 null"), calls)
+    }
+
+    @Test
+    fun `the pause choices and the day-back picker survive a recreation`() {
+        val restoration = StateRestorationTester(compose)
+        setScreen(listOf(habit("h1", "Read")), detail = HabitDetail("h1", stats), restoration = restoration)
+        compose.onNodeWithText(string(R.string.habits_pause)).performClick()
+        compose.onNodeWithText(string(R.string.habits_pause_until_date)).performClick()
+
+        restoration.emulateSavedInstanceStateRestore()
+
+        compose.onNodeWithText(string(R.string.habits_pause_back_on)).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.habits_cancel)).performClick()
+        compose.onNodeWithText(string(R.string.habits_pause_back_on)).assertDoesNotExist()
+        compose.onNodeWithText(string(R.string.habits_pause_open)).assertIsDisplayed().assertIsEnabled()
+    }
+
+    @Test
+    fun `a picked day is the UTC midnight's own date, whatever the device's zone`() {
+        val millis = LocalDate.of(2026, 11, 3).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        val saved = TimeZone.getDefault()
+        try {
+            // West of UTC, the same instant is still Nov 2 locally: the pick must not slip a day.
+            TimeZone.setDefault(TimeZone.getTimeZone("America/Los_Angeles"))
+            assertEquals(LocalDate.of(2026, 11, 3), pickedDay(millis))
+        } finally {
+            TimeZone.setDefault(saved)
+        }
+    }
+
+    @Test
+    fun `the row's Resume is compact with a 48 dp touch target, and does nothing once the habit is back`() {
+        var paused by mutableStateOf(true)
+        compose.setContent {
+            SuperinTheme {
+                Box(Modifier.width(296.dp)) {
+                    HabitBody(
+                        "Read",
+                        streak = 1,
+                        week = List(7) { false },
+                        anchor = TODAY,
+                        pausedLabel = if (paused) string(R.string.habits_paused) else null,
+                        onResume = { calls += "resume" },
+                        onToggle = { _, _ -> },
+                    )
+                }
+            }
+        }
+        val resume = compose.onNodeWithText(string(R.string.habits_resume)).fetchSemanticsNode()
+        val touch = resume.touchBoundsInRoot
+        val min = with(compose.density) { 48.dp.toPx() }
+        assertTrue("touch height ${touch.height} px, needs $min", touch.height >= min - 1f)
+        assertTrue("touch width ${touch.width} px, needs $min", touch.width >= min - 1f)
+        assertTrue("drawn ${resume.boundsInRoot.height} px tall", resume.boundsInRoot.height < min)
+        val center = resume.boundsInRoot.center
+        compose.mainClock.autoAdvance = false
+
+        compose.runOnUiThread { paused = false }
+        compose.mainClock.advanceTimeByFrame()
+        compose.mainClock.advanceTimeByFrame()
+        // Mid-fade the old button is still there under the finger.
+        compose.onRoot().performTouchInput { click(center) }
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+
+        assertEquals(emptyList<String>(), calls)
+        compose.onNodeWithText(string(R.string.habits_resume)).assertDoesNotExist()
     }
 
     @Test

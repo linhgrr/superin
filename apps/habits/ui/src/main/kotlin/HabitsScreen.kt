@@ -36,6 +36,7 @@ import com.superin.platform.sdk.ui.SuperinRefreshBox
 import com.superin.platform.sdk.ui.SuperinScaffold
 import com.superin.platform.sdk.ui.insetGroupItem
 import com.superin.platform.sdk.ui.isRefreshing
+import com.superin.platform.sdk.ui.theme.AnimatedRow
 import com.superin.platform.sdk.ui.theme.Motion
 import com.superin.platform.sdk.ui.theme.Spacing
 import com.superin.platform.sdk.ui.theme.SuperinTheme
@@ -73,6 +74,8 @@ fun HabitsRoute(vm: HabitsViewModel, openHabitId: String?) {
         onCreate = vm::create,
         onRename = vm::rename,
         onDelete = vm::delete,
+        onPause = vm::pause,
+        onResume = vm::resume,
         onErrorShown = vm::errorShown,
     )
 }
@@ -97,6 +100,9 @@ fun HabitsScreen(
     onCreate: (String, () -> Unit) -> Unit,
     onRename: (String, String, () -> Unit) -> Unit,
     onDelete: (String) -> Unit,
+    // Answers whether the write started (HabitsViewModel.pause).
+    onPause: (String, LocalDate?, () -> Unit) -> Boolean,
+    onResume: (String) -> Unit,
     onErrorShown: () -> Unit,
 ) {
     val data = state as? ScreenState.Data
@@ -110,11 +116,19 @@ fun HabitsScreen(
     var name by rememberSaveable { mutableStateOf("") }
     // Whether this editor tried a save; only then is the standing error its own.
     var editAttempted by rememberSaveable(target) { mutableStateOf(false) }
-    // The open sheet (the ViewModel's), and whether it tried a Delete: the same rule.
+    // The open sheet (the ViewModel's), and whether it tried a Delete or a Resume: the same rule.
     val detail = data?.value?.detail
     val sheetHabit = habits?.find { it.id == detail?.habitId }
-    var deleteAttempted by rememberSaveable(detail?.habitId) { mutableStateOf(false) }
-    val inlineError = (target != null && editAttempted) || (sheetHabit != null && deleteAttempted)
+    var sheetAttempted by rememberSaveable(detail?.habitId) { mutableStateOf(false) }
+    // The pause sheet's habit, and whether it tried a pause: the same rule again.
+    var pausing by rememberSaveable { mutableStateOf<String?>(null) }
+    val pauseHabit = habits?.find { it.id == pausing }
+    var pauseAttempted by rememberSaveable(pausing) { mutableStateOf(false) }
+    // The choice whose write is in flight. A refusal ends it: the error it raised stands instead.
+    var pauseChoice by rememberSaveable(pausing) { mutableStateOf<PauseChoice?>(null) }
+    val inlineError = (target != null && editAttempted) ||
+        (sheetHabit != null && sheetAttempted) ||
+        (pauseHabit != null && pauseAttempted)
 
     fun openEditor(id: String, start: String) {
         target = id
@@ -130,7 +144,12 @@ fun HabitsScreen(
 
     fun closeSheet() {
         onCloseHabit()
-        if (deleteAttempted) onErrorShown()
+        if (sheetAttempted) onErrorShown()
+    }
+
+    fun closePause() {
+        pausing = null
+        if (pauseAttempted) onErrorShown()
     }
 
     LaunchedEffect(openHabitId, habits) {
@@ -173,7 +192,7 @@ fun HabitsScreen(
                 topInset = padding.calculateTopPadding(),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                HabitList(content, listState, padding, onOpenHabit, onToggle)
+                HabitList(content, listState, padding, onOpenHabit, onToggle, onResume)
             }
         }
     }
@@ -206,17 +225,45 @@ fun HabitsScreen(
             habit = sheetHabit,
             detail = detail,
             today = data.value.today,
-            error = if (deleteAttempted) data.error else null,
+            error = if (sheetAttempted) data.error else null,
+            // Hands over to the pause sheet, as Rename to the editor, rather than stacking a second sheet.
+            onPause = {
+                closeSheet()
+                pausing = sheetHabit.id
+            },
+            onResume = {
+                sheetAttempted = true
+                onResume(sheetHabit.id)
+            },
             // Hands over to the name editor rather than stacking a second sheet on this one.
             onRename = {
                 closeSheet()
                 openEditor(sheetHabit.id, sheetHabit.name)
             },
             onDelete = {
-                deleteAttempted = true
+                sheetAttempted = true
                 onDelete(sheetHabit.id)
             },
             onDismiss = ::closeSheet,
+        )
+    }
+
+    if (data != null && pauseHabit != null) {
+        PauseSheet(
+            name = pauseHabit.name,
+            today = data.value.today,
+            pending = pauseChoice.takeIf { data.error == null },
+            error = if (pauseAttempted) data.error else null,
+            onPause = { choice, back ->
+                // A standing error (a refused try, or one from before) is cleared first, so a refusal of
+                // this try is the one that shows, and the progress shows until it lands.
+                if (data.error != null) onErrorShown()
+                pauseAttempted = true
+                // Busy only once the write started. One dropped behind another write on this habit (a
+                // check-in still landing) sent nothing: the rows stay usable, so a second tap goes through.
+                pauseChoice = choice.takeIf { onPause(pauseHabit.id, back, ::closePause) }
+            },
+            onDismiss = ::closePause,
         )
     }
 }
@@ -236,6 +283,7 @@ private fun HabitList(
     padding: PaddingValues,
     onOpenHabit: (String) -> Unit,
     onToggle: (String, LocalDate, Boolean) -> Unit,
+    onResume: (String) -> Unit,
 ) {
     val habits = content.habits
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = padding) {
@@ -255,16 +303,26 @@ private fun HabitList(
             }
         } else {
             item(key = "done") {
-                val line =
-                    pluralStringResource(R.plurals.habits_done_today, habits.size, content.doneToday, habits.size)
-                // A check-in changes the count: the line cross-fades rather than snapping, and only the
-                // incoming count is spoken.
-                Crossfade(
-                    line,
-                    rowMotion().padding(horizontal = Spacing.screenMargin, vertical = Spacing.md),
-                    animationSpec = Motion.fast(),
-                    label = "doneToday",
-                ) { Text(it, Modifier.semanticsOnlyWhen(it == line), style = MaterialTheme.typography.titleMedium) }
+                // Paused habits are out of both numbers. With every habit paused there is no line, never
+                // "0 of 0" (Fable gate 2c item 8): it shrinks away showing the last count it had.
+                val active = content.activeCount
+                val line = if (active > 0) {
+                    pluralStringResource(R.plurals.habits_done_today, active, content.doneToday, active)
+                } else {
+                    null
+                }
+                AnimatedRow(line, rowMotion()) { shown ->
+                    // A check-in changes the count: the line cross-fades rather than snapping, and only the
+                    // incoming count is spoken.
+                    Crossfade(
+                        shown,
+                        Modifier.padding(horizontal = Spacing.screenMargin, vertical = Spacing.md),
+                        animationSpec = Motion.fast(),
+                        label = "doneToday",
+                    ) {
+                        Text(it, Modifier.semanticsOnlyWhen(it == shown), style = MaterialTheme.typography.titleMedium)
+                    }
+                }
             }
             itemsIndexed(habits, key = { _, habit -> habit.id }) { index, habit ->
                 HabitRow(
@@ -274,6 +332,7 @@ private fun HabitList(
                     count = habits.size,
                     onOpen = { onOpenHabit(habit.id) },
                     onToggle = { day, on -> onToggle(habit.id, day, on) },
+                    onResume = { onResume(habit.id) },
                     modifier = rowMotion(),
                 )
             }
@@ -290,12 +349,25 @@ private fun HabitRow(
     count: Int,
     onOpen: () -> Unit,
     onToggle: (LocalDate, Boolean) -> Unit,
+    onResume: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // Role.Button, as the card this replaces announced itself; clipped by the group, so the ripple keeps its corners.
     Column(modifier.insetGroupItem(index, count).clickable(role = Role.Button, onClick = onOpen)) {
         if (index > 0) InsetSeparator()
-        HabitBody(habit.name, habit.streak, habit.week, today, Modifier.padding(Spacing.base), onToggle)
+        // Paused: dimmed, its subtitle under the name, Resume trailing the streak. The dots stay
+        // toggleable, since a check-in on a paused day counts (Fable gate 2c item 3).
+        HabitBody(
+            habit.name,
+            habit.streak,
+            habit.week,
+            today,
+            Modifier.padding(Spacing.base),
+            weekPaused = habit.weekPaused,
+            pausedLabel = pausedSubtitle(habit),
+            onResume = onResume,
+            onToggle = onToggle,
+        )
     }
 }
 
@@ -308,6 +380,9 @@ private val PREVIEW_HABITS = listOf(
         week = List(7) {
             true
         },
+        paused = false,
+        resumeOn = null,
+        weekPaused = List(7) { false },
     ),
     HabitSummary(
         id = "2",
@@ -315,6 +390,9 @@ private val PREVIEW_HABITS = listOf(
         streak = 0,
         checkedToday = false,
         week = listOf(true, false, true, true, false, false, false),
+        paused = false,
+        resumeOn = null,
+        weekPaused = List(7) { false },
     ),
     HabitSummary(
         id = "3",
@@ -322,6 +400,9 @@ private val PREVIEW_HABITS = listOf(
         streak = 2,
         checkedToday = false,
         week = listOf(false, false, false, false, true, true, false),
+        paused = true,
+        resumeOn = "2026-10-12",
+        weekPaused = listOf(false, false, false, false, false, true, true),
     ),
 )
 
@@ -369,6 +450,8 @@ private fun HabitsScreenPreview(darkTheme: Boolean, empty: Boolean = false, erro
             onCreate = { _, _ -> },
             onRename = { _, _, _ -> },
             onDelete = {},
+            onPause = { _, _, _ -> true },
+            onResume = {},
             onErrorShown = {},
         )
     }
