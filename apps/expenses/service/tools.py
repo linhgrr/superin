@@ -1026,7 +1026,7 @@ _GOAL_CREATE = (
     " is in the account's currency; a different currency answers goal_account."
     " The result not_found lists the asset accounts as candidates: pick the one the user"
     " meant and call again with its id. Call it even when 'Your data' already lists a fund with that name, and never"
-    " change that fund instead: the result exists means the user already has a fund with that name: offer"
+    " change that fund instead. The result exists means the user already has a fund with that name: offer"
     " to change it with expenses.goal_update instead of creating another. A second fund with the same name is made on"
     " the Funds screen. The result's pace is how much to save a month; quote it as given, in the fund's currency, and"
     " never convert it to other units."
