@@ -39,6 +39,27 @@ test("Undo removes the check-in on the card's day, then the card offers Check in
   expect(c.getState().checked).toBe(true);
 });
 
+// Fable gate 2c item 3: a check-in on a paused day counts, so a paused card keeps its Check in.
+test("a paused card's Check in checks its own day in, and its paused days stay as the card drew them", async () => {
+  const requests: string[] = [];
+  const { http } = await fakeHttp((req) => {
+    requests.push(line(req));
+    return summary(1, [false, false, false, false, false, false, true]);
+  });
+  const paused = habitCardOf({
+    app_id: "habits", title: NAME,
+    params: { habitId: "h1", day: MONDAY, streak: "0", week: "0000000", week_paused: "0000001", event: "paused" },
+  })!;
+  const c = new HabitCardController(createHabitsApi(http), paused, () => MONDAY);
+
+  c.toggle();
+  await flush();
+
+  expect(requests).toEqual(["PUT /v1/apps/habits/habits/h1/checkins/2026-10-05?today=2026-10-05"]);
+  expect(c.getState()).toMatchObject({ streak: 1, checked: true, pending: false, error: null });
+  expect(paused.weekPaused).toEqual([false, false, false, false, false, false, true]);
+});
+
 test("after an action an older card draws the server's week, shifted to end on the card's day", async () => {
   // The server's week ends Wednesday Oct 7: Oct 1 … Oct 7, with Monday Oct 5 now undone.
   const { http } = await fakeHttp(() => summary(0, [true, false, true, true, false, false, false]));
@@ -91,7 +112,7 @@ test("offline, Undo sends nothing, keeps the week as it was, and says it needs a
   const week = [false, false, false, false, false, false, true];
   const c = new HabitCardController(
     createHabitsApi(http),
-    { habitId: "h1", name: "Run", day: "2026-10-05", streak: 2, week, event: "checked_in", cardId: null },
+    { habitId: "h1", name: "Run", day: "2026-10-05", streak: 2, week, event: "checked_in", cardId: null, weekPaused: Array(7).fill(false) },
     () => "2026-10-05",
   );
   setOnline(false);

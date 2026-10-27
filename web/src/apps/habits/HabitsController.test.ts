@@ -3,7 +3,7 @@ import { envelope, fakeHttp, flush, json, memSnapshots, noContent, setOnline } f
 import { OFFLINE_WRITE } from "@/platform/online";
 import type { ScreenState } from "@/platform/screenState";
 import { createHabitsApi, type Habit } from "./habitsApi";
-import { doneToday, HabitsController, type HabitsContent } from "./HabitsController";
+import { activeCount, doneToday, HabitsController, type HabitsContent } from "./HabitsController";
 
 const habit = (id: string, o: Partial<Habit> = {}): Habit =>
   ({ id, name: `h${id}`, streak: 0, checked_today: false, week: Array(7).fill(false), paused: false, resume_on: null, week_paused: Array(7).fill(false), ...o });
@@ -50,13 +50,19 @@ const ids = (c: HabitsController) => content(c).habits.map((h) => h.id);
 const HABITS = "/v1/apps/habits/habits";
 const STATS = { streak: 3, best_streak: 5, total: 9, days: ["2026-10-04", "2026-10-05"] };
 
-/** A HabitSummary as the server writes it; `week` is seven 0/1 digits, oldest first. */
-const row = (id: string, streak = 0, week = "0000000", name = `Habit ${id}`): Habit =>
-  ({ id, name, streak, checked_today: week.endsWith("1"), week: [...week].map((d) => d === "1"), paused: false, resume_on: null, week_paused: Array(7).fill(false) });
+/**
+ * A HabitSummary as the server writes it; `week` is seven 0/1 digits, oldest first. A `paused` habit is paused
+ * from today, back on `resumeOn` (null: until resumed).
+ */
+const row = (id: string, streak = 0, week = "0000000", name = `Habit ${id}`, paused = false, resumeOn: string | null = null): Habit =>
+  ({
+    id, name, streak, checked_today: week.endsWith("1"), week: [...week].map((d) => d === "1"),
+    paused, resume_on: resumeOn, week_paused: Array.from({ length: 7 }, (_, i) => paused && i === 6),
+  });
 
 /**
  * A fake Habits backend over the real Api. GET /habits answers `listed`, stats answer STATS, DELETE of a habit
- * answers 204, every other write answers `write`. A method in `failing` answers habits_not_found. A request of
+ * answers 204, every other write answers `write`. A method in `failing` answers `failCode`. A request of
  * `hold`'s method waits for its gate. Every request is logged as "METHOD path?query body", the path relative
  * to /v1/apps/habits/habits.
  */
@@ -65,6 +71,7 @@ class Backend {
   listed: Habit[] = [row("h1")];
   write: Habit = row("h1");
   failing = new Set<string>();
+  failCode = "habits_not_found";
   hold: { method: string; gate: Promise<void> } | null = null;
   log: string[] = [];
 
@@ -75,7 +82,7 @@ class Backend {
       this.log.push(`${req.method} ${path}${url.search} ${await req.text()}`.trim());
       // Built before any hold, so a held request answers what was true when it was sent.
       const answer =
-        this.failing.has(req.method) ? envelope("habits_not_found", 404)
+        this.failing.has(req.method) ? envelope(this.failCode, 404)
         : req.method === "GET" && path === "" ? json(200, this.listed)
         : path.endsWith("/stats") ? json(200, STATS)
         : req.method === "DELETE" && !path.includes("/checkins/") ? noContent()
@@ -302,6 +309,79 @@ test("deleting a habit drops its row and its sheet", async () => {
   expect(backend.log).toContain("DELETE /h1");
   expect(ids(c)).toEqual(["h2"]);
   expect(content(c).detail).toBeNull();
+});
+
+test("pausing sends paused and the day back for today, and the row shows the answer", async () => {
+  const { backend, c } = await loaded();
+  backend.write = row("h1", 0, "0000000", "Habit h1", true, "2026-11-03");
+  backend.listed = [row("h1", 0, "0000000", "Habit h1", true, "2026-11-03")];
+  let done = 0;
+
+  c.pause("h1", "2026-11-03", () => done++);
+  await flush();
+
+  expect(backend.log.filter((l) => l.startsWith("PATCH"))).toEqual(['PATCH /h1?today=2026-10-05 {"paused":true,"resume_on":"2026-11-03"}']);
+  const shown = content(c).habits[0];
+  expect([shown.paused, shown.resume_on]).toEqual([true, "2026-11-03"]);
+  expect(done).toBe(1);
+});
+
+test("pausing with no day back sends paused alone, and resuming sends paused false", async () => {
+  const { backend, c } = await loaded();
+
+  c.pause("h1", null);
+  await flush();
+  c.resume("h1");
+  await flush();
+
+  expect(backend.log.filter((l) => l.startsWith("PATCH"))).toEqual([
+    'PATCH /h1?today=2026-10-05 {"paused":true}', 'PATCH /h1?today=2026-10-05 {"paused":false}',
+  ]);
+  expect(content(c).habits[0].paused).toBe(false);
+});
+
+test("a resume the server refuses as not paused says so", async () => {
+  const { backend, c } = await loaded();
+  backend.failing = new Set(["PATCH"]);
+  backend.failCode = "habits_not_paused";
+
+  c.resume("h1");
+  await flush();
+
+  expect(data(c).error).toEqual({ key: "habits_not_paused" });
+});
+
+test("the done-today count leaves paused habits out of both numbers", async () => {
+  const { c } = await loaded(withListed(row("h1", 0, "0000001"), row("h2"), row("h3", 0, "0000001", "Habit h3", true)));
+
+  expect(doneToday(content(c))).toBe(1);
+  expect(activeCount(content(c))).toBe(2);
+});
+
+// Web-only: the screen disables Pause and Resume from what is listed here (a dropped double tap is not enough).
+test("a habit with a write in flight is listed as writing until the write lands", async () => {
+  const { backend, c } = await loaded();
+  const patch = Promise.withResolvers<void>();
+  backend.hold = { method: "PATCH", gate: patch.promise };
+
+  c.resume("h1");
+  await flush();
+  expect(content(c).writing).toEqual(["h1"]);
+  c.resume("h1");
+  patch.resolve();
+  await flush();
+
+  expect(content(c).writing).toEqual([]);
+  expect(backend.log.filter((l) => l.startsWith("PATCH"))).toHaveLength(1);
+});
+
+test("a rename sends only the name, as older builds did", async () => {
+  const { backend, c } = await loaded();
+
+  c.rename("h1", "Read");
+  await flush();
+
+  expect(backend.log.filter((l) => l.startsWith("PATCH"))).toEqual(['PATCH /h1?today=2026-10-05 {"name":"Read"}']);
 });
 
 test("a reload that lands after a newer one is dropped", async () => {

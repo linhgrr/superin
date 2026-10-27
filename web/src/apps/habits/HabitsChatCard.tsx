@@ -15,7 +15,7 @@ import { HabitBody } from "./HabitWeek";
 
 const ICON = { kind: "glyph", name: "habits_ic_app" } as const;
 
-/** Habits' chat card (HabitsAppEntry.kt ChatCard): its own for a well-formed check-in or create, else the default one. */
+/** Habits' chat card (HabitsAppEntry.kt ChatCard): its own for a well-formed Habits card, else the default one. */
 export function HabitsChatCard({ card, platform, onOpen }: ChatCardProps) {
   const { t } = useT();
   const habit = habitCardOf(card);
@@ -57,7 +57,8 @@ function HabitsChatCardView({ card, platform, onOpen }: { card: HabitCard; platf
         )
       }
     >
-      <HabitBody name={card.name} nameId={nameId} streak={ui.streak} week={ui.week} anchor={card.day} />
+      {/* A card's paused days are fixed at its creation: a check-in does not change them. */}
+      <HabitBody name={card.name} nameId={nameId} streak={ui.streak} week={ui.week} anchor={card.day} weekPaused={card.weekPaused} />
       <AnimatedRow shown={ui.error !== null}>
         {ui.error && <InlineError text={resolve(translator, ui.error)} />}
       </AnimatedRow>
