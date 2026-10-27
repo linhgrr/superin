@@ -17,7 +17,11 @@ def month_of(day: date) -> str:
 
 async def month_entries(ctx: AppContext, month: str, limit: int) -> list[Entry]:
     """One month of the caller's entries: newest day first, and within a day newest written first."""
-    start, end = month_range(month)
+    return await entries_between(ctx, *month_range(month), limit)
+
+
+async def entries_between(ctx: AppContext, start: date, end: date, limit: int) -> list[Entry]:
+    """The caller's entries on days in [start, end), in month_entries' order."""
     return (
         await ctx.repo(Entry)
         .find(Entry.day >= start, Entry.day < end)

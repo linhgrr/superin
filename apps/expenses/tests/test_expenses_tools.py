@@ -6,7 +6,7 @@ from typing import Literal, get_args, get_origin, get_type_hints
 import pytest
 
 from server.agent.dispatch import DEFAULT_MAX_RESULT_CHARS, dispatch
-from server.sdk import HINTS, NEWEST_CANDIDATES, AppContext, not_found
+from server.sdk import HINTS, NEWEST_CANDIDATES, SEARCH_MISS, AppContext, not_found
 from server.tests.confirming import confirmed, in_chat, refusals
 
 ZONE = "Asia/Ho_Chi_Minh"
@@ -1863,3 +1863,41 @@ async def test_every_expenses_delete_asks_first_and_names_its_target(expenses_cl
     assert len((await t.expenses_incomes(c, month="2026-10"))["incomes"]) == 1
     assert made["key"] in [r["key"] for r in await t.expenses_categories(c)]
     assert budgets_module().active_limits(await budgets_module().versions(c), "VND", "2026-10") is not None
+
+
+async def test_q_finds_the_months_expenses_by_title_with_a_total(expenses_client, expenses_user):
+    """Tool contract v2 §6: q filters the month's titles, folded, and says how many matched."""
+    t = tools()
+    c = ctx(expenses_user)
+    early = await t.expenses_log(c, Decimal("45000"), "Phở bò", "food", "VND", date(2026, 10, 3))
+    await t.expenses_log(c, Decimal("30000"), "Cà phê", "food", "VND", date(2026, 10, 4))
+    late = await t.expenses_log(c, Decimal("50000"), "PHO ga", "food", "VND", date(2026, 10, 5))
+    await t.expenses_log(c, Decimal("40000"), "Phở", "food", "VND", date(2026, 9, 30))
+
+    found = await t.expenses_list(c, month="2026-10", q="pho", limit=1)
+
+    assert [r["id"] for r in found["matches"]] == [late["id"]] and found["total"] == 2
+    every = await t.expenses_list(c, month="2026-10", q="pho")
+    assert [r["id"] for r in every["matches"]] == [late["id"], early["id"]]
+
+
+async def test_day_narrows_the_list_to_one_day(expenses_client, expenses_user):
+    t = tools()
+    c = ctx(expenses_user)
+    await t.expenses_log(c, Decimal("45000"), "Phở", "food", "VND", date(2026, 10, 3))
+    lunch = await t.expenses_log(c, Decimal("60000"), "Cơm", "food", "VND", date(2026, 10, 4))
+
+    listed = await t.expenses_list(c, day=date(2026, 10, 4))
+
+    assert [r["id"] for r in listed] == [lunch["id"]]
+
+
+async def test_a_q_that_matches_nothing_lists_the_newest_expenses_with_the_search_hint(expenses_client, expenses_user):
+    t = tools()
+    c = ctx(expenses_user)
+    await t.expenses_log(c, Decimal("45000"), "Phở", "food", "VND", date(2026, 10, 3))
+
+    missed = await t.expenses_list(c, month="2026-10", q="xăng")
+
+    assert (missed["error"], missed["entity"], missed["hint"]) == ("not_found", "expense", SEARCH_MISS)
+    assert [row["name"] for row in missed["candidates"]] == ["Phở"]

@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from server.models import ScheduledJob
-from server.sdk import CONFIRM_HINT, HINTS, AppContext, not_found, utc_now
+from server.sdk import CONFIRM_HINT, HINTS, SEARCH_MISS, AppContext, not_found, utc_now
 from server.tests.confirming import confirmed, in_chat, refusals
 from server.tests.conftest import auth_headers
 
@@ -476,3 +476,38 @@ async def test_a_token_issued_for_one_task_never_deletes_another(todo_client):
     out = await tools_mod.todo_delete(in_chat(c, "t2", previous="t1"), second["id"], confirm=token)
     assert out["error"] == "confirm_needed" and out["confirm"] != token and out["target"]["id"] == second["id"]
     assert len((await todo_client.get("/v1/apps/todo/tasks")).json()["items"]) == 2
+
+
+async def test_q_finds_tasks_by_title_ignoring_case_and_marks_with_a_total(todo_client):
+    """Tool contract v2 §6: q filters the newest tasks' titles, folded, and says how many matched."""
+    tools_mod = sys.modules["superin_apps.todo.service.tools"]
+    c = AppContext(user_id="dev-todo-q", app_id="todo")
+    essay = await tools_mod.todo_add(c, "Nộp bài tập kinh tế")
+    await tools_mod.todo_add(c, "Mua sữa")
+    lab = await tools_mod.todo_add(c, "Làm BÀI TẬP lab")
+
+    found = await tools_mod.todo_list(c, q="bai tap", limit=1)
+
+    assert [t["id"] for t in found["matches"]] == [lab["id"]] and found["total"] == 2
+    assert [t["id"] for t in (await tools_mod.todo_list(c, q="bai tap"))["matches"]] == [lab["id"], essay["id"]]
+
+
+async def test_q_reaches_done_tasks_only_with_include_done(todo_client):
+    tools_mod = sys.modules["superin_apps.todo.service.tools"]
+    c = AppContext(user_id="dev-todo-q", app_id="todo")
+    task = await tools_mod.todo_add(c, "Gọi mẹ")
+    await tools_mod.todo_update(c, task["id"], done=True)
+
+    assert (await tools_mod.todo_list(c, q="goi me"))["error"] == "not_found"
+    assert (await tools_mod.todo_list(c, q="goi me", include_done=True))["total"] == 1
+
+
+async def test_a_q_that_matches_nothing_lists_the_newest_tasks_with_the_search_hint(todo_client):
+    tools_mod = sys.modules["superin_apps.todo.service.tools"]
+    c = AppContext(user_id="dev-todo-q", app_id="todo")
+    await tools_mod.todo_add(c, "Mua sữa")
+
+    missed = await tools_mod.todo_list(c, q="giặt đồ")
+
+    assert (missed["error"], missed["hint"]) == ("not_found", SEARCH_MISS)
+    assert [row["name"] for row in missed["candidates"]] == ["Mua sữa"]
