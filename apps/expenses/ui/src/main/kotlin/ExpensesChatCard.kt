@@ -308,7 +308,7 @@ internal fun BudgetChatCard(card: BudgetCard, today: LocalDate, onOpen: (() -> U
     }
 }
 
-internal enum class NetWorthEvent { NetWorth, AccountCreated, BalanceSet }
+internal enum class NetWorthEvent { NetWorth, AccountCreated, BalanceSet, AccountUpdated }
 
 /** What the account tools put in their card (apps/expenses/service/tools.py `_net_worth_card`). */
 internal data class NetWorthCard(
@@ -332,6 +332,7 @@ internal fun netWorthCardOf(card: ChatCard): NetWorthCard? {
         "net_worth" -> NetWorthEvent.NetWorth
         "account_created" -> NetWorthEvent.AccountCreated
         "balance_set" -> NetWorthEvent.BalanceSet
+        "account_updated" -> NetWorthEvent.AccountUpdated
         else -> return null
     }
     fun decimal(key: String) = p[key]?.takeIf { it.toBigDecimalOrNull() != null }
@@ -365,6 +366,7 @@ internal fun NetWorthChatCard(card: NetWorthCard, onOpen: (() -> Unit)?) {
         NetWorthEvent.NetWorth -> R.string.expenses_assets_net_worth
         NetWorthEvent.AccountCreated -> R.string.expenses_card_account_created
         NetWorthEvent.BalanceSet -> R.string.expenses_card_balance_set
+        NetWorthEvent.AccountUpdated -> R.string.expenses_card_account_updated
     }
     ActionCard(
         icon = AppIcon.Drawable(R.drawable.expenses_ic_app),
@@ -406,9 +408,12 @@ internal fun NetWorthChatCard(card: NetWorthCard, onOpen: (() -> Unit)?) {
     }
 }
 
-internal enum class LoanEvent { Added, Repaid }
+internal enum class LoanEvent { Added, Repaid, Updated }
 
-/** What expenses.lend and expenses.repay put in their card (apps/expenses/service/tools.py `_loan_card`). */
+/**
+ * What expenses.lend, expenses.repay and expenses.loan_update put in their card (apps/expenses/service/tools.py
+ * `_loan_card`).
+ */
 internal data class LoanCard(
     val loanId: String,
     val person: String,
@@ -428,6 +433,7 @@ internal fun loanCardOf(card: ChatCard): LoanCard? {
     val event = when (p["event"]) {
         "loan_added" -> LoanEvent.Added
         "repaid" -> LoanEvent.Repaid
+        "loan_updated" -> LoanEvent.Updated
         else -> return null
     }
     fun text(key: String) = p[key]?.ifEmpty { null }
@@ -465,6 +471,7 @@ internal fun LoanChatCard(card: LoanCard, onOpen: (() -> Unit)?) {
     val event = when (card.event) {
         LoanEvent.Added -> R.string.expenses_card_loan_added
         LoanEvent.Repaid -> R.string.expenses_card_loan_repaid
+        LoanEvent.Updated -> R.string.expenses_card_loan_updated
     }
     ActionCard(
         icon = AppIcon.Drawable(R.drawable.expenses_ic_app),
@@ -632,9 +639,12 @@ private fun NetWorthChatCardPreview() {
     }
 }
 
-internal enum class GoalEvent { Created, Added }
+internal enum class GoalEvent { Created, Added, Updated }
 
-/** What expenses.goal_create and expenses.goal_add put in their card (apps/expenses/service/tools.py `_goal_card`). */
+/**
+ * What expenses.goal_create, expenses.goal_add and expenses.goal_update put in their card
+ * (apps/expenses/service/tools.py `_goal_card`).
+ */
 internal data class GoalCard(
     val goalId: String,
     val name: String,
@@ -655,6 +665,7 @@ internal fun goalCardOf(card: ChatCard): GoalCard? {
     val event = when (p["event"]) {
         "goal_created" -> GoalEvent.Created
         "goal_added" -> GoalEvent.Added
+        "goal_updated" -> GoalEvent.Updated
         else -> return null
     }
     fun text(key: String) = p[key]?.ifEmpty { null }
@@ -734,6 +745,7 @@ internal fun GoalChatCard(card: GoalCard, onOpen: (() -> Unit)?) {
     val event = when (card.event) {
         GoalEvent.Created -> R.string.expenses_card_goal_created
         GoalEvent.Added -> R.string.expenses_card_goal_added
+        GoalEvent.Updated -> R.string.expenses_card_goal_updated
     }
     ActionCard(
         icon = AppIcon.Drawable(R.drawable.expenses_ic_app),

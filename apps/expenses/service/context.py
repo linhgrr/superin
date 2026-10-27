@@ -45,8 +45,8 @@ async def expenses_context(ctx: AppContext) -> list[ContextList]:
             "expenses.goals",
         ),
         ContextList(
-            # The amount lent is fixed for life, unlike what remains: it tells two loans to one person apart
-            # without a repayment changing the block.
+            # The amount lent changes only when the loan is edited, unlike what remains, which every repayment moves:
+            # it tells two loans to one person apart without a repayment changing the block.
             "expenses open loans",
             "id: person (direction, amount lent, currency)",
             tuple(f"{r.id}: {r.person} ({r.direction}, {r.amount:f}, {r.currency})" for r in loans),

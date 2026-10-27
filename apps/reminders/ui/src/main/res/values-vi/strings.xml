@@ -51,8 +51,10 @@
     <string name="reminders_data_push">Thông báo vào đúng giờ bạn hẹn</string>
     <string name="reminders_tool_add">Đã đặt lời nhắc</string>
     <string name="reminders_tool_list">Đã xem các lời nhắc</string>
+    <string name="reminders_tool_update">Đã sửa lời nhắc</string>
     <string name="reminders_tool_delete">Đã xoá lời nhắc</string>
     <string name="reminders_card_set">Đã đặt lời nhắc</string>
+    <string name="reminders_card_updated">Đã sửa lời nhắc</string>
     <string name="reminders_card_edit">Sửa</string>
     <string name="reminders_card_delete">Xoá</string>
 </resources>

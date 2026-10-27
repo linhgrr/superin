@@ -128,6 +128,13 @@ def test_read_tools_are_marked_read_only_and_writers_are_not():
     assert todo_add.__tool__.read_only is False
 
 
+def test_write_tools_run_sequentially_and_read_only_tools_in_parallel():
+    tools, _ = build_toolset([todo_add.__tool__, todo_list.__tool__], AppContext(user_id="u1"), 8_000)
+    by_name = {t.name: t for t in tools}
+    assert by_name[wire_name(todo_add.__tool__.name)].sequential is True
+    assert by_name[wire_name(todo_list.__tool__.name)].sequential is False
+
+
 async def test_a_hidden_tool_is_offered_only_once_its_app_is_unlocked():
     unlocked: set[str] = set()
     tools, by_wire = build_toolset(

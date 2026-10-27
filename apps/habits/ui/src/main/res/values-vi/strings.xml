@@ -12,6 +12,7 @@
     <!-- Mỗi tool trong service/tools.py một nhãn; AppEntryConformanceTest kiểm tra. -->
     <string name="habits_tool_list">Đã xem các thói quen</string>
     <string name="habits_tool_create">Đã bắt đầu theo dõi một thói quen</string>
+    <string name="habits_tool_update">Đã đổi tên một thói quen</string>
     <string name="habits_tool_check_in">Đã điểm danh</string>
     <string name="habits_tool_undo_check_in">Đã bỏ một lần điểm danh</string>
     <string name="habits_tool_delete">Đã xoá một thói quen</string>
@@ -51,6 +52,7 @@
     <!-- Thẻ trong chat -->
     <string name="habits_card_checked_in">Đã điểm danh</string>
     <string name="habits_card_created">Đã tạo thói quen</string>
+    <string name="habits_card_renamed">Đã đổi tên thói quen</string>
     <string name="habits_undo">Hoàn tác</string>
     <string name="habits_check_in">Điểm danh</string>
 </resources>

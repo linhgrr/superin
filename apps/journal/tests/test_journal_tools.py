@@ -491,3 +491,16 @@ async def test_replace_matches_a_decomposed_entry_as_it_shows(journal_client, jo
     out = await t.journal_replace(c, saved["id"], old="mệt", new="vui")
 
     assert out["text"] == "Hôm nay vui quá"
+
+
+async def test_replace_refuses_a_result_past_the_cap_before_building_it(journal_client, journal_user):
+    t, c = tools(), ctx(journal_user)
+    saved = await t.journal_write(c, "a" * 4000, "okay", date(2026, 10, 5))
+
+    out = await t.journal_replace(c, saved["id"], old="a", new="b" * 5000, all=True)
+
+    assert out == {"error": "too_long"}
+    assert (await t.journal_get(c, saved["id"]))["text"] == "a" * 4000
+    # The one-pass build keeps the text between the matches.
+    many = await t.journal_write(c, "x-y-z", "okay", date(2026, 10, 5))
+    assert (await t.journal_replace(c, many["id"], old="-", new=" + ", all=True))["text"] == "x + y + z"

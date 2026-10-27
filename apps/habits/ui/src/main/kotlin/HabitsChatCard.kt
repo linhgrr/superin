@@ -28,9 +28,9 @@ import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
-internal enum class HabitCardEvent { CheckedIn, Created }
+internal enum class HabitCardEvent { CheckedIn, Created, Renamed }
 
-/** What habits.check_in and habits.create put in their card (apps/habits/service/tools.py `_card`). */
+/** What habits.check_in, habits.create and habits.update put in their card (apps/habits/service/tools.py `_card`). */
 internal data class HabitCard(
     val habitId: String,
     val name: String,
@@ -52,6 +52,7 @@ internal fun habitCardOf(card: ChatCard): HabitCard? {
     val event = when (params["event"]) {
         "checked_in" -> HabitCardEvent.CheckedIn
         "created" -> HabitCardEvent.Created
+        "renamed" -> HabitCardEvent.Renamed
         else -> return null
     }
     val week = params["week"]?.takeIf { WEEK_BITS.matches(it) } ?: return null
@@ -152,6 +153,7 @@ internal fun HabitsChatCard(
             when (card.event) {
                 HabitCardEvent.CheckedIn -> R.string.habits_card_checked_in
                 HabitCardEvent.Created -> R.string.habits_card_created
+                HabitCardEvent.Renamed -> R.string.habits_card_renamed
             },
         ),
         onClick = onOpen,

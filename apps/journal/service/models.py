@@ -9,7 +9,9 @@ from pymongo import IndexModel
 from server.sdk import UtcMillis, utc_now
 
 # The user's own words (spec section 5.1), trimmed of outer whitespace only: "   " is refused.
-EntryText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=5000)]
+# An entry's cap, in characters; journal.replace checks a result against it before building it.
+ENTRY_CHARS = 5000
+EntryText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=ENTRY_CHARS)]
 # Adding a value breaks every installed client older than the change (the generated Kotlin enum is
 # closed): ship the client first, or make the output models' `mood` a plain `str`.
 Mood = Literal["great", "good", "okay", "low", "bad"]

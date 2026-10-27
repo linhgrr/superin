@@ -38,7 +38,10 @@ class NotesAppEntry : AppEntry {
         "notes.add" -> R.string.notes_tool_add
         "notes.search" -> R.string.notes_tool_search
         "notes.list" -> R.string.notes_tool_list
+        "notes.get" -> R.string.notes_tool_get
         "notes.update" -> R.string.notes_tool_update
+        // A word swapped in the body is an update to the note: the same label says exactly that.
+        "notes.replace" -> R.string.notes_tool_update
         "notes.delete" -> R.string.notes_tool_delete
         else -> null
     }

@@ -45,12 +45,19 @@ internal data class CardRepeat(
     val time: String,
 )
 
-/** What reminders.add puts in its card (apps/reminders/service/tools.py `_card`). */
+/**
+ * Whether the card is about a new reminder or a changed one (the card's `event` param). A card stored before the
+ * param existed, or one with an event this build does not know, reads as [Added]: the headline it always had.
+ */
+internal enum class ReminderCardEvent { Added, Updated }
+
+/** What reminders.add and reminders.update put in their card (apps/reminders/service/tools.py `_card`). */
 internal data class ReminderCard(
     val reminderId: String,
     val text: String,
     val nextFireAt: Long,
     val repeat: CardRepeat?,
+    val event: ReminderCardEvent = ReminderCardEvent.Added,
     // The platform's id for this one card (ChatCard.id); null on cards stored before it existed.
     val cardId: String? = null,
 )
@@ -69,7 +76,8 @@ internal fun reminderCardOf(card: ChatCard): ReminderCard? {
             time = params["time"] ?: return@let null,
         )
     }
-    return ReminderCard(id, card.title, next, repeat, card.id)
+    val event = if (params["event"] == "updated") ReminderCardEvent.Updated else ReminderCardEvent.Added
+    return ReminderCard(id, card.title, next, repeat, event, card.id)
 }
 
 internal data class ReminderCardUi(
@@ -154,7 +162,12 @@ internal fun ReminderChatCard(
         icon = AppIcon.Drawable(R.drawable.reminders_ic_app),
         accent = REMINDERS_ACCENT,
         appName = stringResource(R.string.reminders_title),
-        event = stringResource(R.string.reminders_card_set),
+        event = stringResource(
+            when (card.event) {
+                ReminderCardEvent.Added -> R.string.reminders_card_set
+                ReminderCardEvent.Updated -> R.string.reminders_card_updated
+            },
+        ),
         onClick = onEdit.takeUnless { ui.deleted },
         actions = if (ui.deleted) {
             if (ui.canUndo) {

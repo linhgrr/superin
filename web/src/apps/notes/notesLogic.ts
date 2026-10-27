@@ -60,7 +60,10 @@ export function notesToolLabel(tool: string): string | null {
     case "notes.add": return "notes_tool_add";
     case "notes.search": return "notes_tool_search";
     case "notes.list": return "notes_tool_list";
+    case "notes.get": return "notes_tool_get";
     case "notes.update": return "notes_tool_update";
+    // A word swapped in the body is an update to the note: the same label says exactly that.
+    case "notes.replace": return "notes_tool_update";
     case "notes.delete": return "notes_tool_delete";
     default: return null;
   }

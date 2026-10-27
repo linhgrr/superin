@@ -12,7 +12,7 @@ import { InlineError } from "@/platform/ui/ScreenContent";
 import { resolve } from "@/platform/userMessage";
 import { ReminderCardController } from "./ReminderCardController";
 import { createRemindersApi } from "./remindersApi";
-import { cardWhen, REMINDERS_ACCENT, reminderCardKey, reminderCardOf, repeatSummary, type ReminderCard } from "./remindersLogic";
+import { cardWhen, REMINDER_CARD_EVENT_KEYS, REMINDERS_ACCENT, reminderCardKey, reminderCardOf, repeatSummary, type ReminderCard } from "./remindersLogic";
 
 const ICON = { kind: "glyph", name: "reminders_ic_app" } as const;
 
@@ -59,7 +59,7 @@ function ReminderChatCardView({ card, platform, onOpen }: { card: ReminderCard; 
       icon={ICON}
       accent={REMINDERS_ACCENT}
       appName={t("reminders_title")}
-      event={t("reminders_card_set")}
+      event={t(REMINDER_CARD_EVENT_KEYS[card.event])}
       onClick={ui.deleted ? null : onOpen}
       // No footer at all for a reminder already gone: nothing is left to do.
       actions={actions.some(Boolean) ? actions : null}

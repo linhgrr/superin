@@ -3,7 +3,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Depends, Path, Response
 
-from server.sdk import AppContext, AppError, get_app_context
+from server.sdk import AppContext, AppError, Schedule, get_app_context
 
 from .models import REMINDER_TYPE, ReminderIn, ReminderList, ReminderOut, to_out
 
@@ -15,11 +15,15 @@ Ctx = Depends(get_app_context)
 ReminderId = Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")]
 
 
-async def _save(ctx: AppContext, reminder_id: str, body: ReminderIn) -> ReminderOut:
-    schedule = await ctx.schedule(
+async def save(ctx: AppContext, reminder_id: str, body: ReminderIn) -> Schedule:
+    """The one write of a whole reminder under its id: create, PUT, restore and the reminders.update tool."""
+    return await ctx.schedule(
         reminder_id, type=REMINDER_TYPE, params={"text": body.text}, at=body.at, repeat=body.repeat
     )
-    return to_out(schedule)
+
+
+async def _save(ctx: AppContext, reminder_id: str, body: ReminderIn) -> ReminderOut:
+    return to_out(await save(ctx, reminder_id, body))
 
 
 @router.get("/reminders", response_model=ReminderList)

@@ -221,6 +221,8 @@ async def test_today_is_the_zones_date_not_utcs(habits_client, monkeypatch):
         ("habits_create", {"name": "   "}),
         ("habits_create", {"name": "x" * 81}),
         ("habits_check_in", {"habit_id": "a" * 24, "day": "2026-13-01"}),
+        ("habits_update", {"habit_id": "a" * 24, "name": "   "}),
+        ("habits_update", {"habit_id": "a" * 24, "name": "x" * 81}),
     ],
 )
 async def test_dispatch_rejects_what_rest_rejects(tools, habits_user, name, args):
@@ -252,3 +254,82 @@ async def test_delete_asks_first_with_the_habit_and_refuses_a_bad_token(tools, h
     )
     assert [r["error"] for r in await refusals(tools.habits_delete, c, habit["id"])] == ["confirm_needed"] * 2
     assert [h["name"] for h in await tools.habits_list(c)] == ["Read"]
+
+
+async def test_update_renames_a_habit_and_keeps_its_check_ins_and_streak(tools, habits_user):
+    c = ctx(habits_user)
+    habit = await tools.habits_create(c, name="Read")
+    await tools.habits_check_in(c, habit_id=habit["id"], day=TODAY - timedelta(days=1))
+    await tools.habits_check_in(c, habit_id=habit["id"])
+
+    out = await tools.habits_update(c, habit_id=habit["id"], name="Read books")
+
+    card = out.pop("display")
+    assert out == {
+        "id": habit["id"],
+        "name": "Read books",
+        "streak": 2,
+        "checked_today": True,
+        "week": [False] * 5 + [True, True],
+    }
+    assert card == {
+        "app_id": "habits",
+        "title": "Read books",
+        "params": {"habitId": habit["id"], "day": "2026-10-05", "streak": "2", "week": "0000011", "event": "renamed"},
+    }
+    assert await models().CheckIn.find_all().count() == 2
+    assert [h["name"] for h in await tools.habits_list(c)] == ["Read books"]
+
+
+async def test_update_to_another_habits_name_answers_exists(tools, habits_user):
+    c = ctx(habits_user)
+    read = await tools.habits_create(c, name="Đọc sách")
+    run = await tools.habits_create(c, name="Run")
+
+    out = await tools.habits_update(c, habit_id=run["id"], name="doc  SACH")
+
+    assert (out["error"], out["entity"], out["id"], out["name"]) == ("exists", "habit", read["id"], "Đọc sách")
+    assert "Another habit already has that name" in out["hint"]
+    assert [h["name"] for h in await tools.habits_list(c)] == ["Đọc sách", "Run"]
+
+
+async def test_update_may_respell_a_habits_own_name(tools, habits_user):
+    """Fable gate 2a item 6: the twin guard looks at another habit, never the habit itself."""
+    c = ctx(habits_user)
+    habit = await tools.habits_create(c, name="chay bo")
+
+    out = await tools.habits_update(c, habit_id=habit["id"], name="Chạy bộ")
+
+    assert (out["id"], out["name"]) == (habit["id"], "Chạy bộ")
+
+
+async def test_update_answers_errors_as_data(tools, habits_user):
+    c = ctx(habits_user)
+    habit = await tools.habits_create(c, name="Read")
+    assert await tools.habits_update(c, habit_id=habit["id"]) == {"error": "nothing_to_change"}
+    assert await tools.habits_update(ctx(habits_user, None), habit_id=habit["id"], name="X") == {
+        "error": "timezone_unknown"
+    }
+    expected = not_found("habit", [{"id": habit["id"], "name": "Read"}])
+    for wrong in ("0" * 24, "garbage", "Read"):
+        assert await tools.habits_update(c, habit_id=wrong, name="Write") == expected
+    assert await tools.habits_update(ctx("someone-else"), habit_id=habit["id"], name="X") == not_found("habit", [])
+    assert [h["name"] for h in await tools.habits_list(c)] == ["Read"]
+
+
+async def test_the_habit_tools_point_to_update_for_a_rename(tools, habits_client):
+    update = tools.habits_update.__tool__.description
+    for phrase in (
+        "habit_id is the id from 'Your data' (or habits.list)",
+        "keeps its check-ins and streak",
+        "nothing_to_change",
+        "exists",
+        "timezone_unknown",
+        "not_found lists every habit as candidates",
+    ):
+        assert phrase in update, phrase
+    assert update.isascii()
+    for name in ("habits_create", "habits_list"):
+        assert "habits.update" in getattr(tools, name).__tool__.description, name
+    names = {t["name"] for t in (await habits_client.get("/v1/debug/tools")).json()}
+    assert "habits.update" in names

@@ -21,13 +21,13 @@ import java.util.Locale
 internal val EXPENSES_ACCENT = AppAccent.Sky
 
 /** A net-worth card's own events (apps/expenses/service/tools.py `_net_worth_card`). */
-internal val NET_WORTH_EVENTS = setOf("net_worth", "account_created", "balance_set")
+internal val NET_WORTH_EVENTS = setOf("net_worth", "account_created", "balance_set", "account_updated")
 
 /** A loan card's own events (apps/expenses/service/tools.py `_loan_card`). */
-internal val LOAN_EVENTS = setOf("loan_added", "repaid")
+internal val LOAN_EVENTS = setOf("loan_added", "repaid", "loan_updated")
 
 /** A goal card's own events (apps/expenses/service/tools.py `_goal_card`). */
-internal val GOAL_EVENTS = setOf("goal_created", "goal_added")
+internal val GOAL_EVENTS = setOf("goal_created", "goal_added", "goal_updated")
 
 /**
  * What opens the Assets view (spec §4.5, plan 1 deviation 1, plan 2 deviation 4): [account] an account whose sheet
@@ -163,13 +163,18 @@ class ExpensesAppEntry : AppEntry {
         "expenses.net_worth" -> R.string.expenses_tool_net_worth
         "expenses.accounts" -> R.string.expenses_tool_accounts
         "expenses.account_create" -> R.string.expenses_tool_account_create
+        "expenses.account_update" -> R.string.expenses_tool_account_update
+        "expenses.account_delete" -> R.string.expenses_tool_account_delete
         "expenses.balance_set" -> R.string.expenses_tool_balance_set
         "expenses.lend" -> R.string.expenses_tool_lend
         "expenses.repay" -> R.string.expenses_tool_repay
         "expenses.loans" -> R.string.expenses_tool_loans
+        "expenses.loan_update" -> R.string.expenses_tool_loan_update
+        "expenses.loan_delete" -> R.string.expenses_tool_loan_delete
         "expenses.goal_create" -> R.string.expenses_tool_goal_create
         "expenses.goal_add" -> R.string.expenses_tool_goal_add
         "expenses.goal_update" -> R.string.expenses_tool_goal_update
+        "expenses.goal_delete" -> R.string.expenses_tool_goal_delete
         "expenses.goals" -> R.string.expenses_tool_goals
         "expenses.income" -> R.string.expenses_tool_income
         "expenses.incomes" -> R.string.expenses_tool_incomes

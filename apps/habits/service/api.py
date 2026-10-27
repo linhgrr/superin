@@ -7,7 +7,18 @@ from fastapi import APIRouter, Depends, Query, Response
 from server.sdk import AppContext, AppError, get_app_context, utc_now
 
 from .models import CheckIn, Habit, HabitIn, HabitStats, HabitSummary
-from .streaks import add_day, all_habits, create_habit, delete_habit, in_window, remove_day, streak, summaries, summary
+from .streaks import (
+    add_day,
+    all_habits,
+    create_habit,
+    delete_habit,
+    in_window,
+    remove_day,
+    rename_habit,
+    streak,
+    summaries,
+    summary,
+)
 
 router = APIRouter()
 # Identity only: the platform gates every route here on install at the mount.
@@ -49,7 +60,7 @@ async def post_habit(body: HabitIn, today: Today, ctx: AppContext = Ctx) -> Habi
 
 @router.patch("/habits/{habit_id}", response_model=HabitSummary)
 async def patch_habit(habit_id: str, body: HabitIn, today: Today, ctx: AppContext = Ctx) -> HabitSummary:
-    habit = await ctx.repo(Habit).update(habit_id, {"name": body.name})
+    habit = await rename_habit(ctx, habit_id, body.name)
     if habit is None:
         raise AppError("habits_not_found", status_code=404)
     return await summary(ctx, habit, today)

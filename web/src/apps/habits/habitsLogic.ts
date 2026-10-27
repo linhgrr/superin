@@ -39,14 +39,25 @@ export function twelveWeeks(today: string, firstDay: 1 | 7): (string | null)[][]
 }
 
 /**
- * What habits.check_in and habits.create put in their card (apps/habits/service/tools.py `_card`). `day` is
+ * What habits.check_in, habits.create and habits.update put in their card (apps/habits/service/tools.py `_card`). `day` is
  * the check-in day and the last dot's; `week` is seven booleans, oldest first, ending at `day`. `cardId` is the
  * platform's id for this one card; null on cards stored before it existed.
  */
 export type HabitCard = {
   habitId: string; name: string; day: string; streak: number; week: boolean[];
-  event: "checked_in" | "created"; cardId: string | null;
+  event: HabitCardEvent; cardId: string | null;
 };
+
+type HabitCardEvent = "checked_in" | "created" | "renamed";
+
+/** Each habit card event's headline (HabitsChatCard.kt); its keys are the card's own events. */
+export const HABIT_CARD_EVENT_KEYS: Readonly<Record<HabitCardEvent, string>> = {
+  checked_in: "habits_card_checked_in",
+  created: "habits_card_created",
+  renamed: "habits_card_renamed",
+};
+
+const isHabitCardEvent = (e: string | undefined): e is HabitCardEvent => e !== undefined && Object.hasOwn(HABIT_CARD_EVENT_KEYS, e);
 
 const WEEK_BITS = /^[01]{7}$/;
 
@@ -54,7 +65,7 @@ const WEEK_BITS = /^[01]{7}$/;
 export function habitCardOf(card: components["schemas"]["ChatCard"]): HabitCard | null {
   const params = card.params ?? {};
   const event = params.event;
-  if (event !== "checked_in" && event !== "created") return null;
+  if (!isHabitCardEvent(event)) return null;
   const { week, habitId } = params;
   const day = dayOrNull(params.day);
   const streak = intOrNull(params.streak, INT_MAX);
@@ -75,6 +86,7 @@ export function habitsToolLabel(tool: string): string | null {
   switch (tool) {
     case "habits.list": return "habits_tool_list";
     case "habits.create": return "habits_tool_create";
+    case "habits.update": return "habits_tool_update";
     case "habits.check_in": return "habits_tool_check_in";
     case "habits.undo_check_in": return "habits_tool_undo_check_in";
     case "habits.delete": return "habits_tool_delete";

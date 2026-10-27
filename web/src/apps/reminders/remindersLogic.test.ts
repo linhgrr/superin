@@ -2,7 +2,10 @@ import { expect, test } from "vitest";
 import { formatTime } from "@/platform/dates";
 import { makeTranslator } from "@/platform/i18n";
 import type { Reminder } from "./remindersApi";
-import { cardWhen, nextFireText, reminderCardOf, reminderSummary, remindersNotification, repeatSummary } from "./remindersLogic";
+import {
+  cardWhen, nextFireText, REMINDER_CARD_EVENT_KEYS, reminderCardOf, reminderSummary, remindersNotification, remindersToolLabel,
+  repeatSummary,
+} from "./remindersLogic";
 
 const zone = "Asia/Ho_Chi_Minh";
 const DAY = 86_400_000;
@@ -75,10 +78,32 @@ test("params become the card, a repeat included", () => {
   };
   expect(reminderCardOf(card)).toEqual({
     reminderId: "r1", text: "Đi tắm", nextFireAt: 1_789_291_800_000,
-    repeat: { every: "week", interval: 2, weekdays: [0, 2], monthDay: null, time: "07:00" }, cardId: null,
+    repeat: { every: "week", interval: 2, weekdays: [0, 2], monthDay: null, time: "07:00" }, event: "added", cardId: null,
   });
   expect(reminderCardOf({ app_id: "reminders", title: "x", params: {} })).toBeNull();
   expect(reminderCardOf({ app_id: "reminders", title: "x", params: { reminderId: "r1" } })).toBeNull();
+});
+test("the event param tells a changed reminder from a new one, and an old or unknown one reads as new", () => {
+  const eventOf = (extra: Record<string, string>) => reminderCardOf({
+    app_id: "reminders", title: "Đi tắm", params: { reminderId: "r1", nextFireAt: "1789291800000", ...extra },
+  })?.event;
+  expect(eventOf({ event: "updated" })).toBe("updated");
+  expect(eventOf({ event: "added" })).toBe("added");
+  // A card stored before the param existed.
+  expect(eventOf({})).toBe("added");
+  // An event this build does not know still draws the card.
+  expect(eventOf({ event: "snoozed" })).toBe("added");
+});
+// The card draws REMINDER_CARD_EVENT_KEYS[event] as its headline, in either language.
+test("an updated card's headline says the reminder was updated", () => {
+  const [en, vi] = [makeTranslator("en"), makeTranslator("vi")];
+  const both = (key: string) => [en.t(key), vi.t(key)];
+  expect(both(REMINDER_CARD_EVENT_KEYS.updated)).toEqual(["Reminder updated", "Đã sửa lời nhắc"]);
+  expect(both(REMINDER_CARD_EVENT_KEYS.added)).toEqual(["Reminder set", "Đã đặt lời nhắc"]);
+});
+test("reminders.update has its own label, in both languages", () => {
+  const key = remindersToolLabel("reminders.update")!;
+  expect([makeTranslator("en").t(key), makeTranslator("vi").t(key)]).toEqual(["Updated a reminder", "Đã sửa lời nhắc"]);
 });
 // The when line of RemindersChatCardTest.kt's two rendering titles; the card draws exactly this string.
 test("the card shows when it fires next and how it repeats", () => {

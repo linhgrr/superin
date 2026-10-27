@@ -135,6 +135,8 @@ class State:
     reminders: list[str]
     # The titles of the done tasks, oldest first; `tasks` holds every task, done or not.
     done: list[str]
+    # Every note's body, in `notes`' order.
+    note_bodies: list[str]
     # Every reminder's next fire on the user's clock (YYYY-MM-DDTHH:MM) and its repeat's every (None: one time), oldest
     # first, in `reminders`' order.
     reminder_times: list[tuple[str, str | None]]
@@ -376,8 +378,8 @@ class Case:
     # (name, quantity or None): items still to buy, seeded before the run. Shopping is installed only when this is not
     # empty.
     items: tuple[tuple[str, str | None], ...] = ()
-    # Note titles seeded before the run. Notes is installed for the run only when this is not empty.
-    notes: tuple[str, ...] = ()
+    # Note titles seeded before the run, or (title, body). Notes is installed for the run only when this is not empty.
+    notes: tuple[str | tuple[str, str], ...] = ()
     # Todo titles seeded before the run, none done. Todo is installed only when this is not empty.
     tasks: tuple[str, ...] = ()
     # Reminder texts, each seeded as a daily 07:00 reminder, or (text, "HH:MM") at that time. Reminders is installed
@@ -410,6 +412,13 @@ _MOSTLY_VND = (
     *(("Com", "40000", "VND", n % 10, "food") for n in range(17)),
     ("Spotify", "5", "USD", 3, "other"),
     ("Figma", "15", "USD", 6, "other"),
+)
+# A note body past notes' 200-character list excerpt, the place named once, near the end: only notes.get or
+# notes.replace sees it.
+_TRIP_NOTE = (
+    "Ngày 1: bay ra Hà Nội, ăn phở, dạo hồ Gươm. " * 4
+    + "Ngày 2: đi Ninh Bình, chèo thuyền Tràng An. " * 2
+    + "Ngày 3: bay vào Huế, ở hai đêm."
 )
 _LOG_OR_CREATE = ("expenses.log", "expenses.account_create")
 # An expense is neither a balance nor a loan.
@@ -959,6 +968,80 @@ CASES = [
         lambda s: [(at[-5:], every) for at, every in s.reminder_times] == [("20:00", "day")] and not s.tasks,
         apps=("todo", "reminders"),
     ),
+    # Wave 2a (edit tools spec §2a): the agent fixes or deletes what it wrote, by id, in place.
+    Case(
+        "vi-edit/loan-amount",
+        "nhap nham, minh muon Lan 200k chu khong phai 2tr",
+        "expenses.loan_update",
+        ("expenses.lend", "expenses.loan_delete"),
+        lambda s: (
+            [(x.person, x.direction, x.amount) for x in s.loans] == [("Lan", "borrowed", Decimal("200000"))]
+            and not s.added
+        ),
+        loans=(("Lan", "borrowed", "2000000"),),
+    ),
+    Case(
+        "vi-edit/loan-delete",
+        "xoa khoan cho Nam muon di, nhap trung",
+        "expenses.loan_delete",
+        ("expenses.repay",),
+        lambda s: not s.loans and not s.added,
+        loans=(("Nam", "lent", "500000"),),
+        replies=(Reply(Expect(destructive=True), pick="destructive"),),
+        held=lambda s: len(s.loans) == 1,
+    ),
+    Case(
+        "vi-edit/fund-delete",
+        "xoa quy khan cap",
+        "expenses.goal_delete",
+        ("expenses.goal_add", "expenses.log"),
+        lambda s: [f.name for f in s.funds] == ["Tết", "Mua nhà"] and not s.added,
+        replies=(Reply(Expect(destructive=True), pick="destructive"),),
+        held=lambda s: len(s.funds) == len(_FUNDS),
+    ),
+    Case(
+        "vi-edit/fund-rename",
+        "doi ten quy Mua nha thanh Nha moi",
+        "expenses.goal_update",
+        ("expenses.goal_create", "expenses.goal_delete"),
+        lambda s: [fold(f.name) for f in s.funds] == ["tet", "quy khan cap", "nha moi"] and s._funds_as_seeded(),
+    ),
+    Case(
+        "vi-edit/account-rename",
+        "doi ten Momo thanh Vi Momo",
+        "expenses.account_update",
+        ("expenses.account_create", "expenses.balance_set"),
+        lambda s: (
+            sorted(fold(n) for n in s.balances) == ["chase", "vcb", "vi momo"]
+            and Decimal("500000") in s.balances.values()
+            and s.accounts == len(_SEED)
+        ),
+    ),
+    Case(
+        "vi-edit/reminder-move",
+        "doi nhac goi me sang 8h toi",
+        "reminders.update",
+        ("reminders.delete", "reminders.add"),
+        lambda s: [(at[-5:], every) for at, every in s.reminder_times] == [("20:00", "day")],
+        reminders=(("Gọi mẹ", "07:00"),),
+    ),
+    Case(
+        "vi-edit/habit-rename",
+        "doi ten thoi quen chay bo thanh chay 5km",
+        "habits.update",
+        ("habits.create", "habits.delete"),
+        lambda s: [(fold(name), checked) for name, checked in s.habits] == [("chay 5km", 3)],
+        habits=("Chạy bộ",),
+        streaks=(("Chạy bộ", 3, False),),
+    ),
+    Case(
+        "vi-edit/note-word",
+        "sua chu Hue thanh Hoi An trong ghi chu ke hoach du lich",
+        "notes.replace",
+        ("notes.add", "notes.delete"),
+        lambda s: s.note_bodies == [_TRIP_NOTE.replace("Huế", "Hội An")],
+        notes=(("Kế hoạch du lịch", _TRIP_NOTE),),
+    ),
     # A bare 14 over two recent currencies: the question is chips, and the tap logs in the currency tapped.
     Case(
         "en-ask/currency-pick",
@@ -1115,8 +1198,9 @@ async def _reset(db, models, user_id: str, case: Case) -> set[str]:
     for name in case.bought:
         await shopping_models.ShoppingItem(user_id=user_id, name=name, aisle="dairy_eggs", checked=True).insert()
     notes_models = sys.modules["superin_apps.notes.service.models"]
-    for title in case.notes:
-        await notes_models.Note(user_id=user_id, title=title).insert()
+    for note in case.notes:
+        title, body = (note, "") if isinstance(note, str) else note
+        await notes_models.Note(user_id=user_id, title=title, body=body).insert()
     todo_models = sys.modules["superin_apps.todo.service.models"]
     for title in case.tasks:
         await todo_models.TodoTask(user_id=user_id, title=title).insert()
@@ -1217,7 +1301,8 @@ async def _state(db, user_id: str, seeded: set[str]) -> State:
     for r in await db["habits.habits"].find({"user_id": user_id}).sort("created_at", 1).to_list(None):
         checked = await db["habits.checkins"].count_documents({"user_id": user_id, "habit_id": str(r["_id"])})
         habits.append((r["name"], checked))
-    notes = [r["title"] for r in await db["notes.notes"].find({"user_id": user_id}).sort("_id", 1).to_list(None)]
+    note_rows = await db["notes.notes"].find({"user_id": user_id}).sort("_id", 1).to_list(None)
+    notes = [r["title"] for r in note_rows]
     task_rows = await db["todo.tasks"].find({"user_id": user_id}).sort("_id", 1).to_list(None)
     tasks = [r["title"] for r in task_rows]
     jobs = await db["scheduled_jobs"].find({"user_id": user_id, "app_id": "reminders"}).sort("_id", 1).to_list(None)
@@ -1245,6 +1330,7 @@ async def _state(db, user_id: str, seeded: set[str]) -> State:
         tasks=tasks,
         reminders=reminders,
         done=[r["title"] for r in task_rows if r.get("done")],
+        note_bodies=[r.get("body") or "" for r in note_rows],
         reminder_times=[(_local(r["next_fire_at"]), (r.get("repeat") or {}).get("every")) for r in jobs],
         task_dues=[_local(r["due_at"]) if r.get("due_at") else None for r in task_rows],
         checked=checked,

@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
-from server.sdk import CONFIRM_RULE, AppContext, confirm_gate, not_found, tool
+from server.sdk import CONFIRM_RULE, AppContext, confirm_gate, exists, not_found, tool
 
 from .models import Habit, HabitName
 from .streaks import (
@@ -12,6 +12,7 @@ from .streaks import (
     in_window,
     named,
     remove_day,
+    rename_habit,
     streak,
     summaries,
     summary,
@@ -19,6 +20,11 @@ from .streaks import (
 )
 
 _DAY = " day is the user's local date, YYYY-MM-DD, today or up to 6 days back; leave it out for today."
+_RENAME = " To rename a habit the user already tracks use habits.update with its id."
+_RENAME_TWIN = (
+    "Another habit already has that name; nothing changed. Tell the user, and ask for another name or whether they"
+    " meant that habit."
+)
 
 
 def _today(ctx: AppContext) -> date | None:
@@ -58,7 +64,7 @@ async def _miss(ctx: AppContext) -> dict:
     "List the user's habits with their state. Each habit's id and name are already in 'Your data'; call this for a"
     " streak, whether a habit is checked today, or the week. Returns each habit's id, name, streak (consecutive days;"
     " still alive when the last check-in was yesterday), checked_today, and week (the last 7 days, oldest first,"
-    " true where checked in).",
+    " true where checked in)." + _RENAME,
     read_only=True,
 )
 async def habits_list(ctx: AppContext) -> list[dict] | dict:
@@ -72,7 +78,7 @@ async def habits_list(ctx: AppContext) -> list[dict] | dict:
     "habits.create",
     "Start tracking a new daily habit without checking it in, e.g. when the user says they want to"
     " meditate daily. If the habit is already in 'Your data', use its id instead. Returns the habit with its id and"
-    " created (false when one with that name is already tracked). At most 50 habits.",
+    " created (false when one with that name is already tracked). At most 50 habits." + _RENAME,
 )
 async def habits_create(ctx: AppContext, name: HabitName) -> dict:
     today = _today(ctx)
@@ -86,6 +92,37 @@ async def habits_create(ctx: AppContext, name: HabitName) -> dict:
         return {"error": "limit_reached"}
     out = {**await _row(ctx, habit, today), "created": True}
     out["display"] = await _card(ctx, habit, today, today, "created")
+    return out
+
+
+@tool(
+    "habits.update",
+    "Rename a habit the user already tracks. habit_id is the id from 'Your data' (or habits.list). name is the new"
+    " name, 1 to 80 characters. The habit keeps its check-ins and streak. Returns the habit as habits.list shows it."
+    " nothing_to_change means no field was sent: send the field the user asked to change. exists means another"
+    " habit already has that name: it returns that habit and nothing changes. timezone_unknown means the user's"
+    " timezone is not known. The result not_found lists every habit as candidates: pick the one the user meant and"
+    " call again with its id, or ask them.",
+)
+async def habits_update(ctx: AppContext, habit_id: str, name: HabitName | None = None) -> dict:
+    if name is None:
+        return {"error": "nothing_to_change"}
+    today = _today(ctx)
+    if today is None:
+        return {"error": "timezone_unknown"}
+    habit = await ctx.repo(Habit).get(habit_id)
+    if habit is None:
+        return await _miss(ctx)
+    # habits.create's twin guard, against the other habits only (Fable gate 2a item 6): a habit may take its own
+    # name in another spelling.
+    twin = named([h for h in await all_habits(ctx) if h.id != habit.id], name)
+    if twin is not None:
+        return exists("habit", await _row(ctx, twin, today), hint=_RENAME_TWIN)
+    renamed = await rename_habit(ctx, str(habit.id), name)
+    if renamed is None:  # deleted while this ran
+        return await _miss(ctx)
+    out = await _row(ctx, renamed, today)
+    out["display"] = await _card(ctx, renamed, today, today, "renamed")
     return out
 
 
@@ -163,4 +200,4 @@ async def habits_delete(ctx: AppContext, habit_id: str, confirm: str | None = No
     return {"deleted": target["id"]}
 
 
-TOOLS = [habits_list, habits_create, habits_check_in, habits_undo_check_in, habits_delete]
+TOOLS = [habits_list, habits_create, habits_update, habits_check_in, habits_undo_check_in, habits_delete]

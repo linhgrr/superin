@@ -18,7 +18,7 @@ from server.sdk import (
 )
 
 from .entries import entries_between, insert_entry, month_entries, month_of, month_range, update_entry
-from .models import Entry, EntryText, Month, Mood, to_out
+from .models import ENTRY_CHARS, Entry, EntryText, Month, Mood, to_out
 
 # A list row's and a card's share of a long entry. ChatCard params are capped at 200 characters
 # (server/agent/models.py; a card over the cap is dropped whole), and a list row must stay whole
@@ -258,8 +258,12 @@ async def journal_replace(ctx: AppContext, entry_id: str, old: Passage, new: Rep
         return {"error": "not_in_entry", "hint": _NOT_IN_ENTRY}
     if len(spans) > 1 and not all:
         return {"error": "ambiguous", "count": len(spans), "hint": _AMBIGUOUS}
-    for start, end in reversed(spans):
-        text = text[:start] + new + text[end:]
+    # The result's length before it is built: a one-letter old found everywhere with all=true and a long new would
+    # otherwise build millions of characters only to be refused. A folded span can be wider than old.
+    if len(text) + sum(len(new) - (end - start) for start, end in spans) > ENTRY_CHARS:
+        return {"error": "too_long"}
+    edges = [0, *(edge for span in spans for edge in span), len(text)]
+    text = new.join(text[edges[i] : edges[i + 1]] for i in range(0, len(edges), 2))
     try:
         text = _ENTRY_TEXT.validate_python(text)
     except ValidationError as error:

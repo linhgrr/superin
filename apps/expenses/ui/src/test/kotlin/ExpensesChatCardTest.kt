@@ -445,6 +445,15 @@ class ExpensesChatCardTest {
             card.copy(params = params + mapOf("event" to "net_worth", "accountName" to "", "accountBalance" to "")),
         )
         assertEquals(NetWorthEvent.NetWorth to null, read?.event to read?.accountName)
+        assertEquals(
+            NetWorthEvent.AccountUpdated,
+            netWorthCardOf(card.copy(params = params + ("event" to "account_updated")))?.event,
+        )
+        // An edit's card names its account, as every write's does.
+        val unnamed = params + mapOf("event" to "account_updated", "accountName" to "")
+        assertNull(netWorthCardOf(card.copy(params = unnamed)))
+        // An event this build does not know: the default card, never a crash.
+        assertNull(netWorthCardOf(card.copy(params = params + ("event" to "account_archived"))))
         val budget = mapOf(
             "currency" to "VND",
             "totalLimit" to "1",
@@ -527,6 +536,8 @@ class ExpensesChatCardTest {
         assertNull(loanCardOf(card.copy(params = params + ("remaining" to "lots"))))
         assertNull(loanCardOf(card.copy(params = params + ("due" to "soon"))))
         assertNull(loanCardOf(card.copy(params = params + ("event" to "balance_set"))))
+        assertEquals(LoanEvent.Updated, loanCardOf(card.copy(params = params + ("event" to "loan_updated")))?.event)
+        assertNull(loanCardOf(card.copy(params = params + ("event" to "loan_archived"))))
         assertNull(loanCardOf(card.copy(params = null)))
     }
 
@@ -602,7 +613,38 @@ class ExpensesChatCardTest {
         assertNull(goalCardOf(card.copy(params = params + ("progress" to "lots"))))
         assertNull(goalCardOf(card.copy(params = params + ("due" to "soon"))))
         assertNull(goalCardOf(card.copy(params = params + ("event" to "repaid"))))
+        assertEquals(GoalEvent.Updated, goalCardOf(card.copy(params = params + ("event" to "goal_updated")))?.event)
+        assertNull(goalCardOf(card.copy(params = params + ("event" to "goal_archived"))))
         assertNull(goalCardOf(card.copy(params = null)))
+    }
+
+    @Test
+    fun `an edit's card says what was changed, on the same card as its sibling event`() {
+        val loan = LoanCard("l1", "Nam", LENT, "500", "500", "USD", null, LoanEvent.Updated, "c1")
+        val account =
+            NetWorthCard("USD", "10000", "12000", "2000", null, "VCB", "12000", NetWorthEvent.AccountUpdated, "c2")
+        val goal = GoalCard("g1", "Trip", null, "200", "1000", "USD", null, GoalEvent.Updated, "c3")
+        compose.setContent {
+            SuperinTheme {
+                Column {
+                    LoanChatCard(loan, onOpen = null)
+                    NetWorthChatCard(account, onOpen = null)
+                    GoalChatCard(goal, onOpen = null)
+                }
+            }
+        }
+
+        val texts = listOf(
+            string(R.string.expenses_card_loan_updated),
+            "Nam owes you",
+            string(R.string.expenses_card_account_updated),
+            "VCB: $12,000.00",
+            string(R.string.expenses_card_goal_updated),
+            "🎯 Trip",
+        )
+        for (text in texts) compose.onNodeWithText(text, useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.expenses_card_loan_added), useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithText(string(R.string.expenses_card_balance_set), useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test

@@ -2,14 +2,9 @@
 import { useId } from "react";
 import { useT } from "@/platform/i18n";
 import { ActionCard, CardAction } from "@/platform/ui/ActionCard";
-import { EXPENSES_ACCENT, formatMoney, signedMoney, type NetWorthCard } from "./expensesLogic";
+import { EXPENSES_ACCENT, formatMoney, NET_WORTH_EVENT_KEYS, signedMoney, type NetWorthCard } from "./expensesLogic";
 
 const ICON = { kind: "glyph", name: "expenses_ic_app" } as const;
-const EVENT_KEYS = {
-  net_worth: "expenses_assets_net_worth",
-  account_created: "expenses_card_account_created",
-  balance_set: "expenses_card_balance_set",
-} as const;
 
 /**
  * The net worth after a chat read or write (ExpensesChatCard.kt NetWorthChatCard, spec §5.2): for a write, "VCB:
@@ -25,7 +20,7 @@ export function NetWorthChatCard({ card, onOpen }: { card: NetWorthCard; onOpen:
       icon={ICON}
       accent={EXPENSES_ACCENT}
       appName={t("expenses_title")}
-      event={t(EVENT_KEYS[card.event])}
+      event={t(NET_WORTH_EVENT_KEYS[card.event])}
       onClick={onOpen}
       actions={onOpen && <CardAction label={t("expenses_card_open_assets")} onClick={onOpen} describedBy={titleId} />}
     >

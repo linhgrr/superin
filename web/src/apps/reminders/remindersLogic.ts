@@ -59,8 +59,16 @@ export type ReminderCard = {
   text: string;
   nextFireAt: number;
   repeat: { every: Repeat["every"]; interval: number; weekdays: number[]; monthDay: number | null; time: string } | null;
+  /** A new reminder or a changed one; a card stored before the param existed, or with an unknown one, reads as added. */
+  event: "added" | "updated";
   /** The platform's id for this one card; null on cards stored before it existed. */
   cardId: string | null;
+};
+
+/** Each reminder card event's headline (RemindersChatCard.kt). */
+export const REMINDER_CARD_EVENT_KEYS: Readonly<Record<ReminderCard["event"], string>> = {
+  added: "reminders_card_set",
+  updated: "reminders_card_updated",
 };
 
 const EVERY: readonly Repeat["every"][] = ["day", "week", "month"];
@@ -80,7 +88,8 @@ export function reminderCardOf(card: components["schemas"]["ChatCard"]): Reminde
     monthDay: intOrNull(params.monthDay),
     time: params.time,
   };
-  return { reminderId, text: card.title, nextFireAt, repeat, cardId: card.id ?? null };
+  const event = params.event === "updated" ? "updated" : "added";
+  return { reminderId, text: card.title, nextFireAt, repeat, event, cardId: card.id ?? null };
 }
 
 const WEEK = 7 * 86_400_000;
@@ -109,6 +118,7 @@ export function remindersToolLabel(tool: string): string | null {
   switch (tool) {
     case "reminders.add": return "reminders_tool_add";
     case "reminders.list": return "reminders_tool_list";
+    case "reminders.update": return "reminders_tool_update";
     case "reminders.delete": return "reminders_tool_delete";
     default: return null;
   }

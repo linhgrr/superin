@@ -51,8 +51,10 @@
     <string name="reminders_data_push">Notifications at the times you set</string>
     <string name="reminders_tool_add">Scheduled a reminder</string>
     <string name="reminders_tool_list">Checked your reminders</string>
+    <string name="reminders_tool_update">Updated a reminder</string>
     <string name="reminders_tool_delete">Deleted a reminder</string>
     <string name="reminders_card_set">Reminder set</string>
+    <string name="reminders_card_updated">Reminder updated</string>
     <string name="reminders_card_edit">Edit</string>
     <string name="reminders_card_delete">Delete</string>
     <string name="reminders_card_when" translatable="false">%1$s · %2$s</string>

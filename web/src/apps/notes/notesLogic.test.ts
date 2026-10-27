@@ -41,8 +41,10 @@ test("blank tag segments are dropped", () => {
 });
 
 test("every notes tool has its own label", () => {
-  expect(["notes.add", "notes.search", "notes.list", "notes.update", "notes.delete", "notes.other"].map(notesToolLabel))
-    .toEqual(["notes_tool_add", "notes_tool_search", "notes_tool_list", "notes_tool_update", "notes_tool_delete", null]);
+  expect(["notes.add", "notes.search", "notes.list", "notes.get", "notes.update", "notes.delete", "notes.other"].map(notesToolLabel))
+    .toEqual(["notes_tool_add", "notes_tool_search", "notes_tool_list", "notes_tool_get", "notes_tool_update", "notes_tool_delete", null]);
+  // A word swapped in the body is an update to the note: the same label says exactly that.
+  expect(notesToolLabel("notes.replace")).toBe("notes_tool_update");
 });
 
 test("a row carries the server's updated_at as epoch millis, in either offset spelling, and refuses an unparseable one", () => {

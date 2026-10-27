@@ -3,7 +3,7 @@ import { useId } from "react";
 import { useT } from "@/platform/i18n";
 import { ActionCard, CardAction } from "@/platform/ui/ActionCard";
 import { GoalBar } from "./FundsView";
-import { EXPENSES_ACCENT, formatMoney, GOAL_GLYPH, goalCardFill, type GoalCard } from "./expensesLogic";
+import { EXPENSES_ACCENT, formatMoney, GOAL_EVENT_KEYS, GOAL_GLYPH, goalCardFill, type GoalCard } from "./expensesLogic";
 
 const ICON = { kind: "glyph", name: "expenses_ic_app" } as const;
 
@@ -19,7 +19,7 @@ export function GoalChatCard({ card, onOpen }: { card: GoalCard; onOpen: (() => 
       icon={ICON}
       accent={EXPENSES_ACCENT}
       appName={t("expenses_title")}
-      event={t(card.event === "goal_added" ? "expenses_card_goal_added" : "expenses_card_goal_created")}
+      event={t(GOAL_EVENT_KEYS[card.event])}
       onClick={onOpen}
       actions={onOpen && <CardAction label={t("expenses_card_open_funds")} onClick={onOpen} describedBy={titleId} />}
     >

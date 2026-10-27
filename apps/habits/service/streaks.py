@@ -96,6 +96,12 @@ async def create_habit(ctx: AppContext, name: str) -> Habit | None:
     return await ctx.repo(Habit).insert(name=name)
 
 
+async def rename_habit(ctx: AppContext, habit_id: str, name: str) -> Habit | None:
+    """PATCH /habits/{id} and habits.update: the new name, check-ins and streak untouched; None if there was no such
+    habit."""
+    return await ctx.repo(Habit).update(habit_id, {"name": name})
+
+
 async def delete_habit(ctx: AppContext, habit_id: str) -> Habit | None:
     """The deleted habit, its check-ins gone too; None if there was no such habit."""
     habit = await ctx.repo(Habit).delete(habit_id)

@@ -18,7 +18,15 @@ from server.sdk import (
     tool,
 )
 
-from .accounts import ACCOUNT_TYPES, create_account, set_balance, to_account_out, user_accounts
+from .accounts import (
+    ACCOUNT_TYPES,
+    create_account,
+    delete_account,
+    edit_account,
+    set_balance,
+    to_account_out,
+    user_accounts,
+)
 from .budgets import active_limits, versions, write_limits
 from .categories import (
     DEFAULTS,
@@ -35,6 +43,7 @@ from .goals import (
     check_expense_fund,
     contributed,
     create_goal,
+    delete_goal,
     edit_goal,
     fund_names,
     fund_sums,
@@ -46,8 +55,9 @@ from .goals import (
 )
 from .incomes import create_income, delete_income, edit_income, month_incomes, to_income_out
 from .ledger import CurrencyNet, figures_of, month_budgets, month_of, month_range, net_worth, previous_month, totals
-from .loans import create_loan, order_loans, remaining, repay, to_loan_out, user_loans
+from .loans import create_loan, delete_loan, edit_loan, order_loans, remaining, repay, to_loan_out, user_loans
 from .models import (
+    AccountEdit,
     AccountIn,
     AccountName,
     Amount,
@@ -690,6 +700,27 @@ def _account_candidate(row: ExpenseAccount) -> dict:
     }
 
 
+async def _account_miss(ctx: AppContext) -> dict:
+    """An account id that is no account of the user's: every account, assets first, as expenses.accounts lists them."""
+    return not_found("account", [_account_candidate(r) for r in await user_accounts(ctx)])
+
+
+_ACCOUNT_MISS = (
+    " The result not_found lists the user's accounts as candidates: pick the one the user meant and call again with"
+    " its id, or ask them."
+)
+
+
+async def _funds_following(ctx: AppContext, account: ExpenseAccount) -> list[str]:
+    """The names of the funds whose progress is this account's balance now: those whose link resolves to it."""
+    accounts = await user_accounts(ctx)
+    return [
+        g.name
+        for g in await user_goals(ctx)
+        if (linked := resolve_account(g, accounts)) is not None and linked.id == account.id
+    ]
+
+
 # goal_create's account miss (tool contract v2 §2.2): the one non-search miss whose hint is not the entity's own.
 ASSETS_ONLY_HINT = (
     "No asset account has that id; a fund links only to an asset account, never a debt. Pick the right one from"
@@ -773,7 +804,8 @@ async def expenses_net_worth(ctx: AppContext, currency: Currency | None = None) 
 
 @tool(
     "expenses.accounts",
-    "List the user's accounts with their ids; call it to get an id for expenses.balance_set or expenses.goal_create."
+    "List the user's accounts with their ids; call it to get an id for expenses.balance_set, expenses.account_update,"
+    " expenses.account_delete or expenses.goal_create."
     " Assets first then debts, each oldest first. Returns accounts: id, name, kind, type, currency and balance (a"
     " decimal string in the account's currency). When none is the account the user named, call no other tool: name"
     " the accounts they have and ask whether to add it; never call expenses.account_create in the same turn.",
@@ -798,7 +830,8 @@ async def expenses_accounts(ctx: AppContext) -> dict:
 @tool(
     "expenses.account_create",
     "Add an account the user keeps a balance for, with its balance now. Only when the user asked for a new account"
-    " or agreed to one you proposed in an earlier turn; never create one because a name was not found."
+    " or agreed to one you proposed in an earlier turn; never create one because a name was not found. To rename or"
+    " correct an account use expenses.account_update; to remove one, expenses.account_delete."
     + _ACCOUNT
     + _AS_OF
     + _CURRENCY,
@@ -853,7 +886,7 @@ async def expenses_account_create(
 async def expenses_balance_set(ctx: AppContext, account_id: str, balance: Balance, as_of: date | None = None) -> dict:
     row = await ctx.repo(ExpenseAccount).get(account_id)
     if row is None:
-        return not_found("account", [_account_candidate(r) for r in await user_accounts(ctx)])
+        return await _account_miss(ctx)
     if as_of is not None and _is_future(ctx, as_of):
         return {"error": "future_date"}
     day = as_of or _today(ctx)
@@ -871,6 +904,99 @@ async def expenses_balance_set(ctx: AppContext, account_id: str, balance: Balanc
     return out
 
 
+_FOLLOWING = " funds_following names the funds linked to this account, whose progress followed its balance."
+
+
+@tool(
+    "expenses.account_update",
+    "Change one of the user's accounts, by its id from 'Your data' (or expenses.accounts): rename it, change its"
+    ' emoji, or correct its kind or type ("doi ten Momo thanh Vi Momo"). Send only what changes. A renamed account'
+    " keeps its balance and its history. The currency is fixed: money in another currency is another account"
+    " (expenses.account_create). The balance moves only through expenses.balance_set, never here. emoji is one emoji."
+    " kind is asset or debt; type is optional: for an asset cash, bank, ewallet, savings, investment, property or"
+    " other; for a debt credit_card, loan or other. A kind change without type sets the type to other. A type of the"
+    " other kind answers bad_account_type with the valid types, and changes nothing. Returns the account,"
+    " funds_following and a net worth card."
+    + _FOLLOWING
+    + " After a kind change it also names the funds the change touched. When the kind becomes debt, those funds read"
+    " unlinked afterwards: their progress is then the money put into them less what was spent from them; tell the"
+    " user. When it becomes asset, funds linked to it follow its balance again. nothing_to_change means no field was"
+    " sent: send the field"
+    " the user asked to change." + _ACCOUNT_MISS,
+)
+async def expenses_account_update(
+    ctx: AppContext,
+    account_id: str,
+    name: AccountName | None = None,
+    emoji: CategoryEmoji | None = None,
+    kind: Literal["asset", "debt"] | None = None,
+    type: Literal["cash", "bank", "ewallet", "savings", "investment", "property", "credit_card", "loan", "other"]
+    | None = None,
+) -> dict:
+    if name is None and emoji is None and kind is None and type is None:
+        return {"error": "nothing_to_change"}
+    row = await ctx.repo(ExpenseAccount).get(account_id)
+    if row is None:
+        return await _account_miss(ctx)
+    new_kind = kind or row.kind
+    # A kind change without a type is other, as account_create's missing type (Fable gate 2a item 2): the stored type
+    # stays only while it is one of the new kind's.
+    chosen = type or (row.type if row.type in ACCOUNT_TYPES[new_kind] else "other")
+    if chosen not in ACCOUNT_TYPES[new_kind]:
+        return {"error": "bad_account_type", "types": list(ACCOUNT_TYPES[new_kind])}
+    before = await _funds_following(ctx, row)
+    body = AccountEdit(name=name or row.name, emoji=row.emoji if emoji is None else emoji, kind=new_kind, type=chosen)
+    try:
+        row = await edit_account(ctx, str(row.id), body)
+    except AppError as e:
+        if e.code == "expenses_not_found":  # deleted between the read and the write
+            return await _account_miss(ctx)
+        return _error(e)
+    # Before and after the write: a debt becoming an asset is followed again, an asset becoming a debt no longer, and
+    # either way the user is told which funds the change touched.
+    following = before + [n for n in await _funds_following(ctx, row) if n not in before]
+    out = _account_row(row) | {"funds_following": following}
+    card = await _card_after_write(ctx, row, "account_updated")
+    if "error" in card:
+        return card
+    out["display"] = card
+    return out
+
+
+@tool(
+    "expenses.account_delete",
+    "Delete one of the user's accounts for good, by its id from 'Your data' (or expenses.accounts), only when the"
+    " user asks to remove it. Its balance history is deleted with it, and it leaves the net worth. Expenses and loans"
+    " do not change." + _FOLLOWING + " Each such fund is kept and reads unlinked afterwards: its progress is then the"
+    " money put into it less what was spent from it; tell the user. funds_following is in the confirm target and in"
+    " the result. Returns deleted (its id) and funds_following. " + CONFIRM_RULE + _ACCOUNT_MISS,
+)
+async def expenses_account_delete(ctx: AppContext, account_id: str, confirm: str | None = None) -> dict:
+    row = await ctx.repo(ExpenseAccount).get(account_id)
+    if row is None:
+        return await _account_miss(ctx)
+    following = await _funds_following(ctx, row)
+    target = _account_candidate(row) | {"funds_following": following}
+    asked = await confirm_gate(
+        ctx, tool="expenses.account_delete", key={"account_id": target["id"]}, target=target, confirm=confirm
+    )
+    if asked is not None:
+        return asked
+    try:
+        await delete_account(ctx, target["id"])
+    except AppError as e:
+        # ScopedRepo.delete can also raise invalid_token (a deleted account): only a missing account is a miss.
+        if e.code != "expenses_not_found":
+            return _error(e)
+        return await _account_miss(ctx)
+    # The tool has no Undo to restore a link for (the REST delete keeps it for its Undo): clear it, so the fund reads
+    # unlinked and a later goal_update does not fail with goal_account.
+    for fund in await user_goals(ctx):
+        if fund.account_id == target["id"]:
+            await ctx.repo(ExpenseGoal).update(str(fund.id), {"account_id": None})
+    return {"deleted": target["id"], "funds_following": following}
+
+
 # Loans (spec §5.1). ASCII only, as every description here: the Vietnamese phrases are written unaccented.
 _LOAN_DATE = (
     " date is the user's local date, YYYY-MM-DD; never a future date, not before 2000-01-01; leave it out for today."
@@ -882,7 +1008,12 @@ _LEND = (
     ' name as the user said it. amount is a decimal string greater than 0, at most 2 decimals, such as "500000".'
     + _LOAN_DATE
     + " due is the day the user said it is to be paid back, YYYY-MM-DD; leave it out when they named none. note is"
-    " anything else they said about it; leave it out when there is nothing."
+    " anything else they said about it; leave it out when there is nothing. To fix a loan already recorded use"
+    " expenses.loan_update, never a second expenses.lend; to remove one, expenses.loan_delete."
+)
+_LOAN_MISS = (
+    " The result not_found lists the open loans as candidates: pick the one the user meant and call again with its id,"
+    " or ask them."
 )
 _REPAY = (
     "Record that a loan was paid back, in part or in full: the person paid the user back, or the user paid the"
@@ -899,9 +1030,30 @@ _REPAY = (
     " remaining 0."
 )
 _LOANS = (
-    "List the user's loans with their ids; call before expenses.repay. Returns each loan with its id, person,"
-    " direction (lent: they owe the user, borrowed: the user owes them), what remains, its repayments and its due"
-    " date. Open loans only, unless include_settled."
+    "List the user's loans with their ids; call before expenses.repay, expenses.loan_update or expenses.loan_delete."
+    " Returns each loan with its id, person, direction (lent: they owe the user, borrowed: the user owes them), what"
+    " remains, its repayments and its due date. Open loans only, unless include_settled."
+)
+_LOAN_UPDATE = (
+    "Fix a loan the user already recorded, by its id from 'Your data' (or expenses.loans), or a settled loan's id"
+    " from expenses.loans with include_settled: never record a second loan to correct the first"
+    ' ("nhap nham, minh muon Lan 200k chu khong phai 2tr"). Send only what changes: person, direction (lent or'
+    ' borrowed), amount (a decimal string greater than 0, at most 2 decimals, such as "200000"), currency (ISO 4217;'
+    " it relabels the amounts and never converts them), date (the day of the loan, YYYY-MM-DD; never a future date,"
+    " not before 2000-01-01), due (YYYY-MM-DD), clear_due=true to remove the due date, note (an empty note removes"
+    " it). Its repayments stay as they are. Returns the loan and a card. nothing_to_change means no field was sent:"
+    " send the field the user corrected. due_conflict means due and clear_due were both sent. repay_over means the"
+    " new amount is below what was already repaid; repay_before_loan means the new date is after a repayment's date;"
+    " future_date and date_too_old refuse the date. Each of those changes nothing: tell the user."
+    " The result not_found lists every loan, open or settled, newest first, as candidates: pick the one the user"
+    " meant and call again with its id, or ask them."
+)
+_LOAN_DELETE = (
+    "Delete a loan for good, by its id from 'Your data' (or expenses.loans), only when the user asks to remove it"
+    ' ("xoa khoan cho Nam muon di, nhap trung"). A loan that was paid back is not deleted: record that with'
+    " expenses.repay. Its repayments go with it, and it leaves the net"
+    " worth: what is lent or borrowed no longer counts. The confirm target carries its amount and repayment_count,"
+    " how many repayments it has. Returns deleted (its id). " + CONFIRM_RULE + _LOAN_MISS
 )
 
 
@@ -987,12 +1139,23 @@ def _loan_candidate(row: ExpenseLoan) -> dict:
     }
 
 
+async def _loan_miss(ctx: AppContext) -> dict:
+    """A loan id that is no loan of the user's: the open loans, in the view's order."""
+    open_loans = [r for r in order_loans(await user_loans(ctx)) if remaining(r) > 0]
+    return not_found("loan", [_loan_candidate(r) for r in open_loans])
+
+
+async def _loan_miss_all(ctx: AppContext) -> dict:
+    """The same miss for a tool that also takes a settled loan's id: every loan, open and settled, newest first."""
+    loans = sorted(await user_loans(ctx), key=lambda r: (r.created_at, str(r.id)), reverse=True)
+    return not_found("loan", [_loan_candidate(r) for r in loans])
+
+
 @tool("expenses.repay", _REPAY)
 async def expenses_repay(ctx: AppContext, loan_id: str, amount: Amount | None = None, date: Day | None = None) -> dict:
     row = await ctx.repo(ExpenseLoan).get(loan_id)
     if row is None:
-        open_loans = [r for r in order_loans(await user_loans(ctx)) if remaining(r) > 0]
-        return not_found("loan", [_loan_candidate(r) for r in open_loans])
+        return await _loan_miss(ctx)
     if date is not None and _is_future(ctx, date):
         return {"error": "future_date"}
     day = date or _today(ctx)
@@ -1018,6 +1181,73 @@ async def expenses_loans(ctx: AppContext, include_settled: bool = False) -> dict
     if not include_settled:
         rows = [r for r in rows if remaining(r) > 0]
     return {"loans": [_loan_row(r) for r in rows]}
+
+
+@tool("expenses.loan_update", _LOAN_UPDATE)
+async def expenses_loan_update(
+    ctx: AppContext,
+    loan_id: str,
+    person: LoanPerson | None = None,
+    direction: Literal["lent", "borrowed"] | None = None,
+    amount: Amount | None = None,
+    currency: Currency | None = None,
+    date: Day | None = None,
+    due: Day | None = None,
+    clear_due: bool = False,
+    note: LoanNote | None = None,
+) -> dict:
+    if due is not None and clear_due:
+        return {"error": "due_conflict"}
+    given = (person, direction, amount, currency, date, due, note)
+    if all(v is None for v in given) and not clear_due:
+        return {"error": "nothing_to_change"}
+    row = await ctx.repo(ExpenseLoan).get(loan_id)
+    if row is None:
+        return await _loan_miss_all(ctx)
+    if date is not None and _is_future(ctx, date):
+        return {"error": "future_date"}
+    # The REST PUT's whole loan (spec 2a): what was not sent is read back, the repayments included, so check_loan
+    # judges the new amount and date against them.
+    body = LoanIn(
+        person=person or row.person,
+        direction=direction or row.direction,
+        amount=row.amount if amount is None else amount,
+        currency=currency or row.currency,
+        date=date or row.date,
+        due=None if clear_due else row.due if due is None else due,
+        note=row.note if note is None else note,
+        repayments=row.repayments,
+    )
+    try:
+        row = await edit_loan(ctx, str(row.id), body)
+    except AppError as e:
+        if e.code == "expenses_not_found":  # deleted between the read and the write
+            return await _loan_miss_all(ctx)
+        return _error(e)
+    out = _loan_row(row)
+    out["display"] = _loan_card(row, "loan_updated")
+    return out
+
+
+@tool("expenses.loan_delete", _LOAN_DELETE)
+async def expenses_loan_delete(ctx: AppContext, loan_id: str, confirm: str | None = None) -> dict:
+    row = await ctx.repo(ExpenseLoan).get(loan_id)
+    if row is None:
+        return await _loan_miss(ctx)
+    target = _loan_candidate(row) | {"amount": f"{row.amount:f}", "repayment_count": len(row.repayments)}
+    asked = await confirm_gate(
+        ctx, tool="expenses.loan_delete", key={"loan_id": target["id"]}, target=target, confirm=confirm
+    )
+    if asked is not None:
+        return asked
+    try:
+        await delete_loan(ctx, target["id"])
+    except AppError as e:
+        # ScopedRepo.delete can also raise invalid_token (a deleted account): only a missing loan is a miss.
+        if e.code != "expenses_not_found":
+            return _error(e)
+        return await _loan_miss(ctx)
+    return {"deleted": target["id"]}
 
 
 # Funds (spec §5.1). ASCII only, as every description here: the Vietnamese phrases are written unaccented.
@@ -1059,29 +1289,53 @@ _GOAL_ADD = (
     " linked_goal means the fund follows an account's balance: use expenses.balance_set on that account instead. The"
     " result goal_overdrawn gives what the fund holds: tell the user, never take out more."
     " Spending money from a fund is not taking it out: log the expense with expenses.log and its fund_id."
-    " Renaming or deleting a fund happens on the Funds screen; no tool does it."
+    " To rename or change a fund use expenses.goal_update; to delete one, expenses.goal_delete."
+)
+_FUND_MISS = (
+    " The result not_found lists every fund as candidates: pick the one the user meant and call again with its id, or"
+    " ask them."
 )
 _GOAL_UPDATE = (
-    "Change one of the user's funds: its target amount, or the day they want it by (due, YYYY-MM-DD), or clear_due to"
-    ' remove the date ("dat han quy Mua nha 23/10/2030", "doi muc tieu quy Tet thanh 15tr"). It never renames or'
-    " deletes a fund: the user does that on the Funds screen, which the card's Open button opens. Returns the fund and"
-    " a card. Its pace is how much to save a month; quote it as given, in the fund's currency, and never convert it"
-    " to other units."
+    "Change one of the user's funds: its name or emoji, its target amount, the day they want it by (due, YYYY-MM-DD),"
+    " or clear_due to remove the date; or link it to an asset account (account_id) or drop the link (unlink)"
+    ' ("dat han quy Mua nha 23/10/2030", "doi muc tieu quy Tet thanh 15tr", "doi ten quy xe may thanh quy SH"). Send'
+    " only what changes. To delete a fund use expenses.goal_delete. Returns the fund and a card. Its pace is how much"
+    " to save a month; quote it as given, in the fund's currency, and never convert it to other units."
     " goal_id is the id from 'Your data' (or expenses.goals): match the user's words to a fund name yourself."
-    ' target is a decimal string greater than 0, at most 2 decimals, such as "15000000", in the fund\'s currency;'
-    " leave it out to keep"
-    " it. due may be any day, past or future; leave it out to keep it, and never pass it with clear_due. The result"
-    " not_found lists every fund as candidates: pick the one the user meant and call again with its id, or ask them."
-    " The result goal_account means the fund's linked account is gone or changed: tell the user to fix the link on"
-    " the Funds screen."
+    " name is the fund's new name, leaving out the word quy; emoji is one emoji."
+    ' target is a decimal string greater than 0, at most 2 decimals, such as "15000000", in the fund\'s currency.'
+    " due may be any day, past or future; never pass it with clear_due (due_conflict)."
+    " account_id links the fund to one of the user's asset accounts in the fund's currency, by its id from 'Your data'"
+    " (or expenses.accounts), so the fund's progress is that account's balance; unlink=true drops the link, and its"
+    " progress is then the money put into it less what was spent from it. Never pass both (link_conflict)."
+    " nothing_to_change means no field was sent: send the field the user asked to change. The result exists means"
+    " another fund already has that name and nothing changed: tell the user and ask for another name, or whether"
+    " they meant that fund."
+    + _FUND_MISS
+    + " An account_id that is no asset account of the user's answers not_found with entity account, listing the asset"
+    " accounts as candidates. The result goal_account means the account is not in the fund's currency, or the fund's"
+    " stored link points to an account that is gone or changed: link another with account_id or drop the link with"
+    " unlink=true, then make the change."
 )
 _GOALS = (
-    "The user's funds and savings goals, each with its id, which expenses.goal_add and expenses.goal_update need:"
-    " each fund's progress toward its target, its due date, how much to save each"
+    "The user's funds and savings goals, each with its id, which expenses.goal_add, expenses.goal_update and"
+    " expenses.goal_delete need: each fund's progress toward its target, its due date, how much to save each"
     " month to make it in time (pace; quote it as given, in the fund's currency, and never convert it to other"
     " units), how many months it is overdue, whether it is reached, and the account it"
     ' follows. Use it for "tiet kiem duoc bao nhieu roi", "quy Tet duoc bao nhieu roi", "how much have I saved".'
-    " Renaming or deleting a fund happens on the Funds screen; no tool does it."
+    " To rename or change a fund use expenses.goal_update; to delete one, expenses.goal_delete."
+)
+_GOAL_DELETE = (
+    "Delete one of the user's funds for good, by its id from 'Your data' (or expenses.goals), only when the user asks"
+    ' to remove it ("xoa quy khan cap"). The fund is deleted with every amount put into it or taken out of it; no'
+    " account's balance changes. The months it was saved in show more money left, as money put into the fund no longer"
+    " counts as set aside. Expenses paid from it are kept: they read as paid from a fund with no name, and"
+    " still stay out of the month's budget. expenses_from_it in the confirm target is how many there are. Returns"
+    " deleted (its id). " + CONFIRM_RULE + _FUND_MISS
+)
+_RENAME_TWIN = (
+    "Another fund already has that name; nothing changed. Tell the user, and ask for another name or whether they"
+    " meant that fund."
 )
 
 
@@ -1211,33 +1465,83 @@ async def expenses_goal_update(
     target: Amount | None = None,
     due: Day | None = None,
     clear_due: bool = False,
+    name: GoalName | None = None,
+    emoji: CategoryEmoji | None = None,
+    account_id: str | None = None,
+    unlink: bool = False,
 ) -> dict:
     if due is not None and clear_due:
         return {"error": "due_conflict"}
-    if target is None and due is None and not clear_due:
-        return {"error": "nothing_to_update"}
+    if account_id is not None and unlink:
+        return {"error": "link_conflict"}
+    given = (target, due, name, emoji, account_id)
+    if all(v is None for v in given) and not clear_due and not unlink:
+        return {"error": "nothing_to_change"}
     row = await _goal_of(ctx, goal_id)
     if isinstance(row, dict):
         return row
-    # Through edit_goal, as the REST whole-goal edit: the currency stays and check_goal runs. A due date is any day
-    # (spec §1.1), so check_day never runs on it. ponytail: edit_goal is read-then-$set, and one reply's tool calls run
-    # concurrently (server/agent/registry.py never sets `sequential`), so two updates on one fund in one turn can
-    # lose one; the fix is the same as add_to_goal's.
+    if name is not None:
+        # goal_create's twin guard, against the other funds only (Fable gate 2a item 6): a fund may take its own name
+        # in another spelling.
+        twin = next(
+            (r for r in await user_goals(ctx) if r.id != row.id and same_name(name, r.name)),
+            None,
+        )
+        if twin is not None:
+            return exists("fund", _goal_row(await _goal_now(ctx, twin)), hint=_RENAME_TWIN)
+    link = row.account_id
+    if unlink:
+        link = None
+    elif account_id is not None:
+        # Asset accounts only, as goal_create (deviation 8): a debt's id misses like a name does.
+        linked = await ctx.repo(ExpenseAccount).get(account_id)
+        if linked is None or linked.kind != "asset":
+            assets = [r for r in await user_accounts(ctx) if r.kind == "asset"]
+            return not_found("account", [_account_candidate(r) for r in assets], hint=ASSETS_ONLY_HINT)
+        link = str(linked.id)
+    # Through edit_goal, as the REST whole-goal edit: the currency stays and check_goal runs, so a link to an account
+    # in another currency, or a stored link whose account is gone, answers goal_account. A due date is any day
+    # (spec §1.1), so check_day never runs on it. edit_goal is read-then-$set; write tools run one at a time
+    # (server/agent/registry.py), so two updates on one fund in one turn do not lose one.
     body = GoalIn(
-        name=row.name,
-        emoji=row.emoji,
+        name=name or row.name,
+        emoji=row.emoji if emoji is None else emoji,
         currency=row.currency,
         target=row.target if target is None else target,
         due=None if clear_due else row.due if due is None else due,
-        account_id=row.account_id,
+        account_id=link,
         contributions=row.contributions,
     )
     try:
         row = await edit_goal(ctx, str(row.id), body)
     except AppError as e:
+        if e.code == "expenses_not_found":  # deleted between the read and the write
+            return await _fund_miss(ctx)
         return _error(e)
     out = await _goal_now(ctx, row)
-    return _goal_row(out) | {"display": _goal_card(out, "goal_added")}
+    return _goal_row(out) | {"display": _goal_card(out, "goal_updated")}
+
+
+@tool("expenses.goal_delete", _GOAL_DELETE)
+async def expenses_goal_delete(ctx: AppContext, goal_id: str, confirm: str | None = None) -> dict:
+    row = await _goal_of(ctx, goal_id)
+    if isinstance(row, dict):
+        return row
+    paid_from_it = await ctx.repo(Expense).count(Expense.fund == str(row.id))
+    target = _goal_row(await _goal_now(ctx, row)) | {"expenses_from_it": paid_from_it}
+    asked = await confirm_gate(
+        ctx, tool="expenses.goal_delete", key={"goal_id": target["id"]}, target=target, confirm=confirm
+    )
+    if asked is not None:
+        return asked
+    try:
+        await delete_goal(ctx, target["id"])
+    except AppError as e:
+        # ScopedRepo.delete can also raise invalid_token (a deleted account): only a missing fund is a miss.
+        if e.code != "expenses_not_found":
+            return _error(e)
+        return await _fund_miss(ctx)
+    return {"deleted": target["id"]}
 
 
 @tool("expenses.goals", _GOALS, read_only=True)
@@ -1439,12 +1743,17 @@ TOOLS = [
     expenses_accounts,
     expenses_account_create,
     expenses_balance_set,
+    expenses_account_update,
+    expenses_account_delete,
     expenses_lend,
     expenses_repay,
     expenses_loans,
+    expenses_loan_update,
+    expenses_loan_delete,
     expenses_goal_create,
     expenses_goal_add,
     expenses_goal_update,
+    expenses_goal_delete,
     expenses_goals,
     expenses_income,
     expenses_incomes,

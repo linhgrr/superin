@@ -12,6 +12,7 @@
     <!-- One label per tool in service/tools.py; AppEntryConformanceTest checks the pair. -->
     <string name="habits_tool_list">Checked your habits</string>
     <string name="habits_tool_create">Started tracking a habit</string>
+    <string name="habits_tool_update">Renamed a habit</string>
     <string name="habits_tool_check_in">Logged a check-in</string>
     <string name="habits_tool_undo_check_in">Removed a check-in</string>
     <string name="habits_tool_delete">Deleted a habit</string>
@@ -54,6 +55,7 @@
     <!-- Chat card (slide 6, word for word) -->
     <string name="habits_card_checked_in">Check-in logged</string>
     <string name="habits_card_created">Habit created</string>
+    <string name="habits_card_renamed">Habit renamed</string>
     <string name="habits_undo">Undo</string>
     <string name="habits_check_in">Check in</string>
 </resources>
