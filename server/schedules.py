@@ -42,11 +42,17 @@ def _rule(repeat: Repeat) -> rrule:
         # 1..28 exist in every month. Past that, "the last existing day <= day": the
         # largest of 28..day this month has -- so 31 means every month's last day.
         extra = {"bymonthday": day} if day <= 28 else {"bymonthday": tuple(range(28, day + 1)), "bysetpos": -1}
+    if repeat.until is not None:
+        # The end of that local day, so an occurrence on it still fires on any DST day.
+        extra["until"] = datetime.combine(repeat.until, time.max, tzinfo=ZoneInfo(repeat.tz))
     return rrule(_FREQ[repeat.every], interval=repeat.interval, dtstart=dtstart, **extra)
 
 
-def next_fire(repeat: Repeat, after: datetime) -> datetime:
-    """The first occurrence strictly after `after`, as UTC at millisecond precision."""
+def next_fire(repeat: Repeat, after: datetime) -> datetime | None:
+    """The first occurrence strictly after `after`, as UTC at millisecond precision.
+
+    None when the rule has no occurrence after `after` (its `until` has passed).
+    """
     after_utc = as_utc(after)
     rule = _rule(repeat)
     nxt = rule.after(after_utc.astimezone(ZoneInfo(repeat.tz)))
@@ -57,7 +63,7 @@ def next_fire(repeat: Repeat, after: datetime) -> datetime:
     while nxt is not None and nxt.astimezone(UTC) <= after_utc:
         nxt = rule.after(nxt)
     if nxt is None:
-        raise ValueError("repeat has no occurrence after the given time")
+        return None
     out = nxt.astimezone(UTC)
     return out.replace(microsecond=(out.microsecond // 1000) * 1000)
 
@@ -94,13 +100,17 @@ async def upsert(
         at = as_utc(at).replace(microsecond=(at.microsecond // 1000) * 1000)
         if at <= now:
             raise AppError("validation_error", status_code=422)
+    next_fire_at = at if at is not None else next_fire(repeat, now)
+    if next_fire_at is None:
+        # A repeat whose until leaves no fire after now: nothing to store.
+        raise AppError("schedule_ended", status_code=422)
     fields = {
         "type": type,
         "params": {str(k): str(v) for k, v in params.items()},
         "at": at,
         "repeat": repeat.model_dump(mode="json") if repeat is not None else None,
         "deliver_late": deliver_late,
-        "next_fire_at": at if at is not None else next_fire(repeat, now),
+        "next_fire_at": next_fire_at,
         # Bumped on every write: the dispatcher's claim matches on it, so an edit
         # between its find and its claim makes the stale claim miss.
         "updated_at": now,
@@ -178,6 +188,7 @@ async def _fire(app, job: ScheduledJob, now: datetime) -> bool:
     # is what lets everything below read `job` rather than re-read the row.
     guard = {"_id": job.id, "next_fire_at": seen, "updated_at": job.updated_at}
     collection = ScheduledJob.get_motor_collection()
+    finished = False
     if job.repeat is None:
         claimed = await collection.find_one_and_delete(guard)
     else:
@@ -186,20 +197,27 @@ async def _fire(app, job: ScheduledJob, now: datetime) -> bool:
             # this one.
             upcoming = next_fire(Repeat.model_validate(job.repeat), max(now, seen))
         except (ValidationError, ValueError):
-            # A row whose stored `repeat` no longer validates, or whose rule has no
-            # further occurrence, would otherwise raise before the claim -- on every
-            # tick, staying due at the head of the sort and starving the rest of the
-            # page. Park it an hour out instead of deleting it: spec §8 wants a loud,
-            # repeated signal, not silent loss.
+            # A row whose stored `repeat` no longer validates would otherwise raise
+            # before the claim -- on every tick, staying due at the head of the sort and
+            # starving the rest of the page. Park it an hour out instead of deleting it:
+            # spec §8 wants a loud, repeated signal, not silent loss.
             await collection.update_one(guard, {"$set": {"next_fire_at": now + timedelta(hours=1)}})
             logger.exception(
                 "schedule_fire_skipped", reason="invalid_repeat", user_id=job.user_id, app_id=job.app_id, key=job.key
             )
             return True
-        claimed = await collection.find_one_and_update(guard, {"$set": {"next_fire_at": upcoming}})
+        if upcoming is None:
+            # Its until has passed: this is the last fire, so it leaves as a one-time
+            # push does. The same guard, so an edit that extended until wins.
+            finished = True
+            claimed = await collection.find_one_and_delete(guard)
+        else:
+            claimed = await collection.find_one_and_update(guard, {"$set": {"next_fire_at": upcoming}})
     if claimed is None:
         return False
     log = {"user_id": job.user_id, "app_id": job.app_id, "key": job.key}
+    if finished:
+        logger.info("schedule_finished", **log)
     if now - seen > timedelta(seconds=app.state.settings.schedule_grace_seconds) and not job.deliver_late:
         logger.info("schedule_fire_skipped", reason="late", **log)
         return True

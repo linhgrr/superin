@@ -162,6 +162,46 @@ async def test_an_edit_between_find_and_claim_makes_the_stale_claim_miss(demo_ap
     assert [data["label"] for _user, data, _prio in demo_app.state.push.calls] == ["new"]
 
 
+def _finished_daily() -> Repeat:
+    # Its until was yesterday, so the fire now due has nothing after it.
+    return Repeat(
+        every="day", time="07:00", start=date(2026, 1, 1), until=utc_now().date() - timedelta(days=1), tz="UTC"
+    )
+
+
+async def test_a_repeat_past_its_until_fires_its_last_time_and_is_deleted(demo_app):
+    await _install()
+    await _due(repeat=_finished_daily())
+
+    await fire_due(demo_app)
+    await fire_due(demo_app)
+
+    assert demo_app.state.push.calls == [("u1", {"label": "x", "type": "demo_ping", "app_id": "demo"}, True)]
+    assert await ScheduledJob.find_all().count() == 0
+
+
+async def test_an_edit_that_extends_until_makes_the_stale_delete_claim_miss(demo_app):
+    await _install()
+    stale = await _due(repeat=_finished_daily())
+    extended = Repeat(
+        every="day", time="07:00", start=date(2026, 1, 1), until=utc_now().date() + timedelta(days=7), tz="UTC"
+    )
+    await ScheduledJob.get_motor_collection().update_one(
+        {"_id": stale.id},
+        {"$set": {"repeat": extended.model_dump(mode="json"), "updated_at": utc_now() + timedelta(milliseconds=5)}},
+    )
+
+    assert await _fire(demo_app, stale, utc_now()) is False
+    assert demo_app.state.push.calls == []
+    survivor = await ScheduledJob.get(stale.id)
+    assert survivor is not None and Repeat.model_validate(survivor.repeat).until == extended.until
+
+    await fire_due(demo_app)
+    assert len(demo_app.state.push.calls) == 1
+    kept = await ScheduledJob.get(stale.id)
+    assert kept is not None and kept.next_fire_at > utc_now()
+
+
 async def test_a_batch_that_fails_entirely_does_not_spin(demo_app, monkeypatch):
     monkeypatch.setattr(schedules, "SCHEDULE_BATCH", 2)
     await _install()
