@@ -10,7 +10,7 @@ import { InlineError } from "@/platform/ui/ScreenContent";
 import { resolve } from "@/platform/userMessage";
 import { createHabitsApi } from "./habitsApi";
 import { HabitCardController } from "./HabitCardController";
-import { HABITS_ACCENT, habitCardActionable, habitCardKey, habitCardOf, type HabitCard } from "./habitsLogic";
+import { HABIT_CARD_EVENT_KEYS, HABITS_ACCENT, habitCardActionable, habitCardKey, habitCardOf, type HabitCard } from "./habitsLogic";
 import { HabitBody } from "./HabitWeek";
 
 const ICON = { kind: "glyph", name: "habits_ic_app" } as const;
@@ -40,7 +40,7 @@ function HabitsChatCardView({ card, platform, onOpen }: { card: HabitCard; platf
       icon={ICON}
       accent={HABITS_ACCENT}
       appName={t("habits_title")}
-      event={t(card.event === "checked_in" ? "habits_card_checked_in" : "habits_card_created")}
+      event={t(HABIT_CARD_EVENT_KEYS[card.event])}
       onClick={onOpen}
       // A card whose day is before today - 6 offers no action: the server would refuse it with habits_bad_day.
       // One button whose label flips between Undo and Check in, as Kotlin's: focus stays on it across a toggle.

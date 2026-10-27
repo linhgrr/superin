@@ -81,6 +81,33 @@ class RemindersChatCardTest {
     }
 
     @Test
+    fun `the event param tells a changed reminder from a new one, and an old or unknown one reads as new`() {
+        val params = mapOf("reminderId" to "r1", "nextFireAt" to "1789291800000")
+        fun eventOf(extra: Map<String, String>) =
+            reminderCardOf(ChatCard(appId = "reminders", title = "Đi tắm", params = params + extra))?.event
+
+        assertEquals(ReminderCardEvent.Updated, eventOf(mapOf("event" to "updated")))
+        assertEquals(ReminderCardEvent.Added, eventOf(mapOf("event" to "added")))
+        // A card stored before the param existed.
+        assertEquals(ReminderCardEvent.Added, eventOf(emptyMap()))
+        // An event this build does not know still draws the card.
+        assertEquals(ReminderCardEvent.Added, eventOf(mapOf("event" to "snoozed")))
+    }
+
+    @Test
+    fun `an updated card's headline says the reminder was updated`() {
+        val card = ReminderCard("r1", "Đi tắm", 1_789_291_800_000, null, ReminderCardEvent.Updated)
+        compose.setContent {
+            SuperinTheme {
+                ReminderChatCard(card, ReminderCardUi("r1"), card.nextFireAt, onEdit = {}, onDelete = {}, onUndo = {})
+            }
+        }
+        compose.onNodeWithText(string(R.string.reminders_card_updated), useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.reminders_card_set), useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithText(string(R.string.reminders_card_edit)).assertIsDisplayed()
+    }
+
+    @Test
     fun `the card shows when it fires next and how it repeats`() {
         val now = 1_789_200_000_000L
         val card = ReminderCard(

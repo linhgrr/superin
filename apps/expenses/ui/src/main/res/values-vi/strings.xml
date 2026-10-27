@@ -63,13 +63,18 @@
     <string name="expenses_tool_net_worth">Đã xem tài sản ròng</string>
     <string name="expenses_tool_accounts">Đã xem tài khoản</string>
     <string name="expenses_tool_account_create">Đã thêm tài khoản</string>
+    <string name="expenses_tool_account_update">Đã sửa tài khoản</string>
+    <string name="expenses_tool_account_delete">Đã xoá tài khoản</string>
     <string name="expenses_tool_balance_set">Đã cập nhật số dư</string>
     <string name="expenses_tool_lend">Đã ghi một khoản vay</string>
     <string name="expenses_tool_repay">Đã ghi một lần trả</string>
     <string name="expenses_tool_loans">Đã xem các khoản vay</string>
+    <string name="expenses_tool_loan_update">Đã sửa khoản vay</string>
+    <string name="expenses_tool_loan_delete">Đã xoá khoản vay</string>
     <string name="expenses_tool_goal_create">Đã tạo quỹ</string>
     <string name="expenses_tool_goal_add">Đã cập nhật quỹ</string>
     <string name="expenses_tool_goal_update">Đã sửa quỹ</string>
+    <string name="expenses_tool_goal_delete">Đã xoá quỹ</string>
     <string name="expenses_tool_goals">Đã xem các quỹ</string>
     <string name="expenses_tool_income">Đã ghi thu nhập</string>
     <string name="expenses_tool_incomes">Đã xem các khoản thu</string>
@@ -183,6 +188,7 @@
     <string name="expenses_account_deleted">Đã xoá tài khoản</string>
     <string name="expenses_card_account_created">Đã thêm tài khoản</string>
     <string name="expenses_card_balance_set">Đã cập nhật số dư</string>
+    <string name="expenses_card_account_updated">Đã sửa tài khoản</string>
     <string name="expenses_card_account_line">%1$s: %2$s</string>
     <string name="expenses_card_net_line">Tài sản ròng %1$s</string>
     <string name="expenses_card_change">%1$s so với tháng trước</string>
@@ -226,6 +232,7 @@
     <string name="expenses_loan_deleted">Đã xoá khoản vay</string>
     <string name="expenses_card_loan_added">Đã ghi khoản vay</string>
     <string name="expenses_card_loan_repaid">Đã ghi lần trả</string>
+    <string name="expenses_card_loan_updated">Đã sửa khoản vay</string>
     <string name="expenses_card_loan_due">Hạn trả %1$s</string>
     <string name="expenses_push_loan_due_title">Hạn trả hôm nay</string>
     <string name="expenses_push_loan_overdue_title">Quá hạn trả</string>
@@ -269,6 +276,7 @@
     <string name="expenses_goal_deleted">Đã xoá quỹ</string>
     <string name="expenses_card_goal_created">Đã tạo quỹ</string>
     <string name="expenses_card_goal_added">Đã cập nhật quỹ</string>
+    <string name="expenses_card_goal_updated">Đã sửa quỹ</string>
     <string name="expenses_card_open_funds">Mở</string>
     <!-- Chi từ quỹ (spec §4.5, plan 2). -->
     <string name="expenses_fund_field">Từ quỹ</string>

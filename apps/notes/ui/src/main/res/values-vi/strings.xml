@@ -28,6 +28,7 @@
     <string name="notes_tool_add">Đã lưu ghi chú</string>
     <string name="notes_tool_search">Đã tìm trong ghi chú</string>
     <string name="notes_tool_list">Đã xem ghi chú</string>
+    <string name="notes_tool_get">Đã đọc ghi chú</string>
     <string name="notes_tool_update">Đã cập nhật ghi chú</string>
     <string name="notes_tool_delete">Đã xoá ghi chú</string>
 </resources>

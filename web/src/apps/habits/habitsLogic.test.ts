@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import type { components } from "@/generated/api";
-import { habitCardActionable, habitCardOf, twelveWeeks, weekDays } from "./habitsLogic";
+import { makeTranslator } from "@/platform/strings";
+import { HABIT_CARD_EVENT_KEYS, habitCardActionable, habitCardOf, habitsToolLabel, twelveWeeks, weekDays } from "./habitsLogic";
 
 const wednesday = "2026-10-07";
 
@@ -27,15 +28,16 @@ const params = (o: Record<string, string> = {}) =>
   ({ event: "checked_in", habitId: "h1", day: "2026-10-05", streak: "12", week: "1111111", ...o });
 
 // HabitsChatCardTest.kt
-test("params become the card, both events parse, and anything malformed is not Habits' to draw", () => {
+test("params become the card, every event parses, and anything malformed is not Habits' to draw", () => {
   expect(habitCardOf(card(params()))).toEqual({
     habitId: "h1", name: "Đọc sách", day: "2026-10-05", streak: 12, week: Array(7).fill(true), event: "checked_in", cardId: null,
   });
   expect(habitCardOf(card(params({ event: "created" })))?.event).toBe("created");
+  expect(habitCardOf(card(params({ event: "renamed" })))?.event).toBe("renamed");
   expect(habitCardOf(card(params(), "c1"))?.cardId).toBe("c1");
   const noHabit: Record<string, string> = params();
   delete noHabit.habitId;
-  for (const bad of [noHabit, params({ event: "renamed" }), params({ week: "111111" }), params({ week: "11111x1" }),
+  for (const bad of [noHabit, params({ event: "archived" }), params({ event: "toString" }), params({ week: "111111" }), params({ week: "11111x1" }),
     params({ day: "yesterday" }), params({ streak: "many" })]) {
     expect(habitCardOf(card(bad)), JSON.stringify(bad)).toBeNull();
   }
@@ -58,4 +60,18 @@ test("a day that is not on the calendar and a streak past Int are malformed too"
   expect(habitCardOf(card(params({ day: "2026-02-30" })))).toBeNull();
   expect(habitCardOf(card(params({ streak: "2147483648" })))).toBeNull();
   expect(habitCardOf(card(params({ streak: "+3" })))?.streak).toBe(3);
+});
+
+// The card draws HABIT_CARD_EVENT_KEYS[event] as its headline, in either language.
+test("a renamed card says the habit was renamed and keeps its streak and toggle", () => {
+  const [en, vi] = [makeTranslator("en"), makeTranslator("vi")];
+  const renamed = habitCardOf(card(params({ event: "renamed" })))!;
+  expect([en.t(HABIT_CARD_EVENT_KEYS[renamed.event]), vi.t(HABIT_CARD_EVENT_KEYS[renamed.event])])
+    .toEqual(["Habit renamed", "Đã đổi tên thói quen"]);
+  expect([renamed.streak, habitCardActionable(renamed, "2026-10-05")]).toEqual([12, true]);
+});
+
+test("habits.update has its own label, in both languages", () => {
+  const key = habitsToolLabel("habits.update")!;
+  expect([makeTranslator("en").t(key), makeTranslator("vi").t(key)]).toEqual(["Renamed a habit", "Đã đổi tên một thói quen"]);
 });

@@ -64,13 +64,18 @@
     <string name="expenses_tool_net_worth">Checked your net worth</string>
     <string name="expenses_tool_accounts">Checked your accounts</string>
     <string name="expenses_tool_account_create">Added an account</string>
+    <string name="expenses_tool_account_update">Updated an account</string>
+    <string name="expenses_tool_account_delete">Deleted an account</string>
     <string name="expenses_tool_balance_set">Updated a balance</string>
     <string name="expenses_tool_lend">Recorded a loan</string>
     <string name="expenses_tool_repay">Recorded a repayment</string>
     <string name="expenses_tool_loans">Checked your loans</string>
+    <string name="expenses_tool_loan_update">Updated a loan</string>
+    <string name="expenses_tool_loan_delete">Deleted a loan</string>
     <string name="expenses_tool_goal_create">Created a fund</string>
     <string name="expenses_tool_goal_add">Updated a fund</string>
     <string name="expenses_tool_goal_update">Edited a fund</string>
+    <string name="expenses_tool_goal_delete">Deleted a fund</string>
     <string name="expenses_tool_goals">Checked your funds</string>
     <string name="expenses_tool_income">Logged an income</string>
     <string name="expenses_tool_incomes">Checked your incomes</string>
@@ -185,6 +190,7 @@
     <string name="expenses_account_deleted">Account deleted</string>
     <string name="expenses_card_account_created">Account added</string>
     <string name="expenses_card_balance_set">Balance updated</string>
+    <string name="expenses_card_account_updated">Account updated</string>
     <string name="expenses_card_account_line">%1$s: %2$s</string>
     <string name="expenses_card_net_line">Net worth %1$s</string>
     <string name="expenses_card_change">%1$s since last month</string>
@@ -230,6 +236,7 @@
     <string name="expenses_loan_deleted">Loan deleted</string>
     <string name="expenses_card_loan_added">Loan recorded</string>
     <string name="expenses_card_loan_repaid">Repayment recorded</string>
+    <string name="expenses_card_loan_updated">Loan updated</string>
     <string name="expenses_card_loan_due">Due %1$s</string>
     <string name="expenses_push_loan_due_title">Repayment due today</string>
     <string name="expenses_push_loan_overdue_title">Repayment overdue</string>
@@ -274,6 +281,7 @@
     <string name="expenses_goal_deleted">Fund deleted</string>
     <string name="expenses_card_goal_created">Fund created</string>
     <string name="expenses_card_goal_added">Fund updated</string>
+    <string name="expenses_card_goal_updated">Fund updated</string>
     <string name="expenses_card_open_funds">Open</string>
     <!-- Spending from a fund (spec §4.5, plan 2). -->
     <string name="expenses_fund_field">From a fund</string>

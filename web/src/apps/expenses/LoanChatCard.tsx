@@ -2,7 +2,7 @@
 import { useId } from "react";
 import { useT } from "@/platform/i18n";
 import { ActionCard, CardAction } from "@/platform/ui/ActionCard";
-import { amountLess, EXPENSES_ACCENT, formatMoney, isPositive, LENT, shortDate, type LoanCard } from "./expensesLogic";
+import { amountLess, EXPENSES_ACCENT, formatMoney, isPositive, LENT, LOAN_EVENT_KEYS, shortDate, type LoanCard } from "./expensesLogic";
 
 const ICON = { kind: "glyph", name: "expenses_ic_app" } as const;
 
@@ -26,7 +26,7 @@ export function LoanChatCard({ card, onOpen }: { card: LoanCard; onOpen: (() => 
       icon={ICON}
       accent={EXPENSES_ACCENT}
       appName={t("expenses_title")}
-      event={t(card.event === "repaid" ? "expenses_card_loan_repaid" : "expenses_card_loan_added")}
+      event={t(LOAN_EVENT_KEYS[card.event])}
       onClick={onOpen}
       actions={onOpen && <CardAction label={t("expenses_card_open_assets")} onClick={onOpen} describedBy={titleId} />}
     >

@@ -42,6 +42,7 @@ class HabitsAppEntry : AppEntry {
     override fun toolLabel(tool: String): Int? = when (tool) {
         "habits.list" -> R.string.habits_tool_list
         "habits.create" -> R.string.habits_tool_create
+        "habits.update" -> R.string.habits_tool_update
         "habits.check_in" -> R.string.habits_tool_check_in
         "habits.undo_check_in" -> R.string.habits_tool_undo_check_in
         "habits.delete" -> R.string.habits_tool_delete

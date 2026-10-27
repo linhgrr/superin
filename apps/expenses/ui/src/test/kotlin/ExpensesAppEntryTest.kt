@@ -241,6 +241,10 @@ class ExpensesAppEntryTest {
         )
         assertEquals(AssetsTarget(account = null, currency = "VND"), assetsTargetOf(card))
         assertEquals(AssetsTarget(account = null, currency = "VND"), assetsTargetOf(card + ("event" to "net_worth")))
+        assertEquals(
+            AssetsTarget(account = null, currency = "VND"),
+            assetsTargetOf(card + ("event" to "account_updated")),
+        )
         assertNull(assetsTargetOf(emptyMap()))
         assertNull(assetsTargetOf(mapOf("expenseId" to "e1", "currency" to "USD", "event" to "logged")))
         assertNull(assetsTargetOf(mapOf("openBudget" to "VND", "currency" to "VND", "event" to "budget_set")))
@@ -314,6 +318,7 @@ class ExpensesAppEntryTest {
         )
         assertEquals(onLoan, assetsTargetOf(card))
         assertEquals(onLoan, assetsTargetOf(card + ("event" to "repaid")))
+        assertEquals(onLoan, assetsTargetOf(card + ("event" to "loan_updated")))
         assertNull(assetsTargetOf(card - "event"))
     }
 
@@ -334,6 +339,7 @@ class ExpensesAppEntryTest {
         )
         assertEquals(FundsTarget(goal = "g1"), fundsTargetOf(card))
         assertEquals(FundsTarget(goal = "g1"), fundsTargetOf(card + ("event" to "goal_added")))
+        assertEquals(FundsTarget(goal = "g1"), fundsTargetOf(card + ("event" to "goal_updated")))
         assertNull(fundsTargetOf(card - "event"))
         // A goal card is no Assets card, and an Assets link is no Funds one.
         assertNull(assetsTargetOf(card))

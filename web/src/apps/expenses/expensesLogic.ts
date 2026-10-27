@@ -636,13 +636,18 @@ export function expensesToolLabel(tool: string): string | null {
     case "expenses.net_worth": return "expenses_tool_net_worth";
     case "expenses.accounts": return "expenses_tool_accounts";
     case "expenses.account_create": return "expenses_tool_account_create";
+    case "expenses.account_update": return "expenses_tool_account_update";
+    case "expenses.account_delete": return "expenses_tool_account_delete";
     case "expenses.balance_set": return "expenses_tool_balance_set";
     case "expenses.lend": return "expenses_tool_lend";
     case "expenses.repay": return "expenses_tool_repay";
     case "expenses.loans": return "expenses_tool_loans";
+    case "expenses.loan_update": return "expenses_tool_loan_update";
+    case "expenses.loan_delete": return "expenses_tool_loan_delete";
     case "expenses.goal_create": return "expenses_tool_goal_create";
     case "expenses.goal_add": return "expenses_tool_goal_add";
     case "expenses.goal_update": return "expenses_tool_goal_update";
+    case "expenses.goal_delete": return "expenses_tool_goal_delete";
     case "expenses.goals": return "expenses_tool_goals";
     case "expenses.income": return "expenses_tool_income";
     case "expenses.incomes": return "expenses_tool_incomes";
@@ -861,17 +866,28 @@ export type NetWorthCard = {
   currency: string; net: string; assetsTotal: string; debtsTotal: string;
   // null without last month's point; the account fields null on the plain read.
   change: string | null; accountName: string | null; accountBalance: string | null;
-  event: "net_worth" | "account_created" | "balance_set"; cardId: string | null;
+  event: NetWorthEvent; cardId: string | null;
+};
+
+type NetWorthEvent = "net_worth" | "account_created" | "balance_set" | "account_updated";
+
+/** Each net-worth event's headline (ExpensesChatCard.kt NetWorthChatCard); its keys are the card's own events. */
+export const NET_WORTH_EVENT_KEYS: Readonly<Record<NetWorthEvent, string>> = {
+  net_worth: "expenses_assets_net_worth",
+  account_created: "expenses_card_account_created",
+  balance_set: "expenses_card_balance_set",
+  account_updated: "expenses_card_account_updated",
 };
 
 /** A net-worth card's own events (ExpensesAppEntry.kt NET_WORTH_EVENTS). */
-const NET_WORTH_EVENTS: readonly string[] = ["net_worth", "account_created", "balance_set"];
+const NET_WORTH_EVENTS: readonly string[] = Object.keys(NET_WORTH_EVENT_KEYS);
+const isNetWorthEvent = (e: string | undefined): e is NetWorthEvent => e !== undefined && NET_WORTH_EVENTS.includes(e);
 
 /** A net-worth card with every field readable, else null (and the entry falls back to the default card). */
 export function netWorthCardOf(card: components["schemas"]["ChatCard"]): NetWorthCard | null {
   const p = card.params ?? {};
   const event = p.event;
-  if (event !== "net_worth" && event !== "account_created" && event !== "balance_set") return null;
+  if (!isNetWorthEvent(event)) return null;
   const currency = p.currency || null;
   const net = decimalOrNull(p.net);
   const assetsTotal = decimalOrNull(p.assetsTotal);
@@ -889,8 +905,18 @@ export function netWorthCardOf(card: components["schemas"]["ChatCard"]): NetWort
   return { currency, net, assetsTotal, debtsTotal, change, accountName, accountBalance, event, cardId: card.id ?? null };
 }
 
+type LoanEvent = "loan_added" | "repaid" | "loan_updated";
+
+/** Each loan event's headline (ExpensesChatCard.kt LoanChatCard); its keys are the card's own events. */
+export const LOAN_EVENT_KEYS: Readonly<Record<LoanEvent, string>> = {
+  loan_added: "expenses_card_loan_added",
+  repaid: "expenses_card_loan_repaid",
+  loan_updated: "expenses_card_loan_updated",
+};
+
 /** A loan card's own events (ExpensesAppEntry.kt LOAN_EVENTS, apps/expenses/service/tools.py `_loan_card`). */
-const LOAN_EVENTS: readonly string[] = ["loan_added", "repaid"];
+const LOAN_EVENTS: readonly string[] = Object.keys(LOAN_EVENT_KEYS);
+const isLoanEvent = (e: string | undefined): e is LoanEvent => e !== undefined && LOAN_EVENTS.includes(e);
 
 /**
  * ExpensesAppEntry.kt AssetsTarget (plan 1 deviation 1, plan 2 deviation 4): an account or a loan whose sheet opens
@@ -1070,18 +1096,18 @@ export function initialOf(person: string, locale: Locale): string {
  */
 export const overdueDays = (due: string, today: string): number => daysBetween(due, today);
 
-/** What expenses.lend and expenses.repay put in their card (apps/expenses/service/tools.py `_loan_card`). */
+/** What expenses.lend, expenses.repay and expenses.loan_update put in their card (apps/expenses/service/tools.py `_loan_card`). */
 export type LoanCard = {
   loanId: string; person: string; direction: string; amount: string; remaining: string; currency: string;
   // null without a due date.
-  due: string | null; event: "loan_added" | "repaid"; cardId: string | null;
+  due: string | null; event: LoanEvent; cardId: string | null;
 };
 
 /** A loan card with every field readable, else null (and the entry falls back to the default card). */
 export function loanCardOf(card: components["schemas"]["ChatCard"]): LoanCard | null {
   const p = card.params ?? {};
   const event = p.event;
-  if (event !== "loan_added" && event !== "repaid") return null;
+  if (!isLoanEvent(event)) return null;
   // "" is no due date; anything else must be one, and the key is always there (spec §5.2: exactly 8 params).
   if (p.due === undefined) return null;
   const due = p.due === "" ? null : dayOrNull(p.due);
@@ -1302,23 +1328,33 @@ export function paceShowsYear(due: string, today: string): boolean {
   return due > yearOn;
 }
 
-/** A goal card's own events (ExpensesAppEntry.kt GOAL_EVENTS, apps/expenses/service/tools.py `_goal_card`). */
-export const GOAL_EVENTS: readonly string[] = ["goal_created", "goal_added"];
+type GoalEvent = "goal_created" | "goal_added" | "goal_updated";
 
-/** What expenses.goal_create and expenses.goal_add put in their card. */
+/** Each goal event's headline (ExpensesChatCard.kt GoalChatCard); its keys are the card's own events. */
+export const GOAL_EVENT_KEYS: Readonly<Record<GoalEvent, string>> = {
+  goal_created: "expenses_card_goal_created",
+  goal_added: "expenses_card_goal_added",
+  goal_updated: "expenses_card_goal_updated",
+};
+
+/** A goal card's own events (ExpensesAppEntry.kt GOAL_EVENTS, apps/expenses/service/tools.py `_goal_card`). */
+export const GOAL_EVENTS: readonly string[] = Object.keys(GOAL_EVENT_KEYS);
+const isGoalEvent = (e: string | undefined): e is GoalEvent => e !== undefined && GOAL_EVENTS.includes(e);
+
+/** What expenses.goal_create, expenses.goal_add and expenses.goal_update put in their card. */
 export type GoalCard = {
   goalId: string; name: string;
   // null: the card draws 🎯.
   emoji: string | null; progress: string; target: string; currency: string;
   // null without a due date.
-  due: string | null; event: "goal_created" | "goal_added"; cardId: string | null;
+  due: string | null; event: GoalEvent; cardId: string | null;
 };
 
 /** A goal card with every field readable, else null (and the entry falls back to the default card). */
 export function goalCardOf(card: components["schemas"]["ChatCard"]): GoalCard | null {
   const p = card.params ?? {};
   const event = p.event;
-  if (event !== "goal_created" && event !== "goal_added") return null;
+  if (!isGoalEvent(event)) return null;
   // "" is no emoji or no due date; both keys are always there (spec §5.2: exactly 8 params).
   if (p.emoji === undefined || p.due === undefined) return null;
   const due = p.due === "" ? null : dayOrNull(p.due);

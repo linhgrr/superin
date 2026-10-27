@@ -81,16 +81,18 @@ class HabitsChatCardTest {
     }
 
     @Test
-    fun `params become the card, both events parse, and anything malformed is not Habits' to draw`() {
+    fun `params become the card, every event parses, and anything malformed is not Habits' to draw`() {
         assertEquals(
             HabitCard("h1", NAME, MONDAY, 12, List(7) { true }, HabitCardEvent.CheckedIn),
             habitCardOf(chatCard(cardParams())),
         )
         assertEquals(HabitCardEvent.Created, habitCardOf(chatCard(cardParams(event = "created")))?.event)
+        assertEquals(HabitCardEvent.Renamed, habitCardOf(chatCard(cardParams(event = "renamed")))?.event)
         assertEquals("c1", habitCardOf(chatCard(cardParams()).copy(id = "c1"))?.cardId)
         listOf(
             cardParams() - "habitId",
-            cardParams(event = "renamed"),
+            // An event this build does not know: the default card, never a crash.
+            cardParams(event = "archived"),
             cardParams(week = "111111"),
             cardParams(week = "11111x1"),
             cardParams(day = "yesterday"),
@@ -127,6 +129,17 @@ class HabitsChatCardTest {
 
         compose.onNodeWithText(string(R.string.habits_card_created), useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText(string(R.string.habits_check_in)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a renamed card says the habit was renamed and keeps its streak and toggle`() {
+        show(card(cardParams(event = "renamed", week = "1111101")))
+
+        compose.onNodeWithText(string(R.string.habits_card_renamed), useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText(NAME, useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText(resources.getQuantityString(R.plurals.habits_streak, 12, 12), useUnmergedTree = true)
+            .assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.habits_undo)).assertIsDisplayed()
     }
 
     @Test

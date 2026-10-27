@@ -45,6 +45,7 @@ class RemindersAppEntry : AppEntry {
     override fun toolLabel(tool: String): Int? = when (tool) {
         "reminders.add" -> R.string.reminders_tool_add
         "reminders.list" -> R.string.reminders_tool_list
+        "reminders.update" -> R.string.reminders_tool_update
         "reminders.delete" -> R.string.reminders_tool_delete
         else -> null
     }

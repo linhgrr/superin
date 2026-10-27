@@ -22,6 +22,7 @@ import {
   percentOf, reachedGoals, TET_DAYS, TET_GLYPH, withContribution, withContributionAdded, withoutContribution, type GoalDraft,
   INCOME_GLYPH, incomeAmountText, incomeCardOf, incomeDraftNew, incomeDraftOf, incomeDraftToInput, incomeDraftValid, incomeKey,
   incomeTargetOf, incomeToInput, type IncomeDraft,
+  GOAL_EVENT_KEYS, LOAN_EVENT_KEYS, NET_WORTH_EVENT_KEYS,
 } from "./expensesLogic";
 
 const sp = (s: string) => s.replace(/\s/g, " ");
@@ -349,6 +350,9 @@ test("a loan card parses its params, and another Expenses card is not one", () =
   expect(loanCardOf({ ...card, params: { ...params, remaining: "lots" } })).toBeNull();
   expect(loanCardOf({ ...card, params: { ...params, due: "soon" } })).toBeNull();
   expect(loanCardOf({ ...card, params: { ...params, event: "balance_set" } })).toBeNull();
+  expect(loanCardOf({ ...card, params: { ...params, event: "loan_updated" } })?.event).toBe("loan_updated");
+  // An event this build does not know: the default card, never a crash.
+  expect(loanCardOf({ ...card, params: { ...params, event: "loan_archived" } })).toBeNull();
   expect(loanCardOf({ ...card, params: undefined })).toBeNull();
 });
 
@@ -371,6 +375,10 @@ test("a goal card parses its params, and another Expenses card is not one", () =
   expect(goalCardOf({ ...card, params: { ...params, progress: "lots" } })).toBeNull();
   expect(goalCardOf({ ...card, params: { ...params, due: "soon" } })).toBeNull();
   expect(goalCardOf({ ...card, params: { ...params, event: "repaid" } })).toBeNull();
+  expect(goalCardOf({ ...card, params: { ...params, event: "goal_updated" } })?.event).toBe("goal_updated");
+  expect(goalCardOf({ ...card, params: { ...params, event: "goal_archived" } })).toBeNull();
+  // Inherited names are no event either.
+  expect(goalCardOf({ ...card, params: { ...params, event: "toString" } })).toBeNull();
   expect(goalCardOf({ ...card, params: undefined })).toBeNull();
 });
 
@@ -482,6 +490,10 @@ test("a net-worth card parses its params, and another Expenses card is not one",
   // The plain read names no account.
   const read = netWorthCardOf({ ...card, params: { ...params, event: "net_worth", accountName: "", accountBalance: "" } });
   expect([read?.event, read?.accountName]).toEqual(["net_worth", null]);
+  expect(netWorthCardOf({ ...card, params: { ...params, event: "account_updated" } })?.event).toBe("account_updated");
+  // An edit's card names its account, as every write's does.
+  expect(netWorthCardOf({ ...card, params: { ...params, event: "account_updated", accountName: "" } })).toBeNull();
+  expect(netWorthCardOf({ ...card, params: { ...params, event: "account_archived" } })).toBeNull();
   const budget = {
     currency: "VND", totalLimit: "1", totalSpent: "0", dailyLeft: "", fromMonth: "2026-10", categoryCount: "1", openBudget: "VND",
     event: "budget_set",
@@ -759,6 +771,7 @@ test("view=assets, an account id or a net-worth card opens the Assets view", () 
   };
   expect(assetsTargetOf(card)).toEqual({ account: null, currency: "VND", loan: null });
   expect(assetsTargetOf({ ...card, event: "net_worth" })).toEqual({ account: null, currency: "VND", loan: null });
+  expect(assetsTargetOf({ ...card, event: "account_updated" })).toEqual({ account: null, currency: "VND", loan: null });
   expect(assetsTargetOf({})).toBeNull();
   expect(assetsTargetOf({ expenseId: "e1", currency: "USD", event: "logged" })).toBeNull();
   expect(assetsTargetOf({ openBudget: "VND", currency: "VND", event: "budget_set" })).toBeNull();
@@ -809,6 +822,7 @@ test("a loan link, a loan push or a loan card opens the Assets view on that loan
   };
   expect(assetsTargetOf(card)).toEqual(onLoan);
   expect(assetsTargetOf({ ...card, event: "repaid" })).toEqual(onLoan);
+  expect(assetsTargetOf({ ...card, event: "loan_updated" })).toEqual(onLoan);
   expect(assetsTargetOf(without(card, "event"))).toBeNull();
 });
 
@@ -822,6 +836,7 @@ test("view=funds, a goal link or a goal card opens the Funds view on that goal",
   };
   expect(fundsTargetOf(card)).toEqual({ goal: "g1" });
   expect(fundsTargetOf({ ...card, event: "goal_added" })).toEqual({ goal: "g1" });
+  expect(fundsTargetOf({ ...card, event: "goal_updated" })).toEqual({ goal: "g1" });
   expect(fundsTargetOf(without(card, "event"))).toBeNull();
   // A goal card is no Assets card, and an Assets link is no Funds one.
   expect(assetsTargetOf(card)).toBeNull();
@@ -1398,4 +1413,29 @@ test("an income row's key is income- and its amount carries a plus", () => {
   expect(incomeKey("i1")).toBe("income-i1");
   expect(INCOME_GLYPH).toBe("💵");
   expect(incomeAmountText("20000000", "VND", "en")).toBe(`+${formatMoney("20000000", "VND", "en")}`);
+});
+
+// ExpensesChatCardTest.kt: an edit's card is its sibling's card under a headline that says it was changed.
+test("an edit's card says what was changed, on the same card as its sibling event", () => {
+  const [en, vi] = [makeTranslator("en"), makeTranslator("vi")];
+  const both = (key: string) => [en.t(key), vi.t(key)];
+  expect(both(LOAN_EVENT_KEYS.loan_updated)).toEqual(["Loan updated", "Đã sửa khoản vay"]);
+  expect(both(NET_WORTH_EVENT_KEYS.account_updated)).toEqual(["Account updated", "Đã sửa tài khoản"]);
+  expect(both(GOAL_EVENT_KEYS.goal_updated)).toEqual(["Fund updated", "Đã sửa quỹ"]);
+  // Every event a card parses has a headline in both tables.
+  const keys = [...Object.values(LOAN_EVENT_KEYS), ...Object.values(NET_WORTH_EVENT_KEYS), ...Object.values(GOAL_EVENT_KEYS)];
+  for (const key of keys) {
+    expect(en.t(key), key).not.toBe(key);
+    expect(vi.t(key), key).not.toBe(key);
+  }
+});
+
+test("the wave 2a tools have their own labels", () => {
+  const en = makeTranslator("en");
+  const label = (tool: string) => en.t(expensesToolLabel(tool)!);
+  expect(label("expenses.loan_update")).toBe("Updated a loan");
+  expect(label("expenses.loan_delete")).toBe("Deleted a loan");
+  expect(label("expenses.account_update")).toBe("Updated an account");
+  expect(label("expenses.account_delete")).toBe("Deleted an account");
+  expect(label("expenses.goal_delete")).toBe("Deleted a fund");
 });
