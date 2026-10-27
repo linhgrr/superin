@@ -15,9 +15,11 @@ from .models import CheckIn, Habit, HabitSummary, Pause, to_mongo
 HABITS_CAP = 50
 # The dots a card and a screen row show, and the only days a check-in may land on.
 WEEK = 7
-# Pauses kept per habit (plan 2c ruling 5): an append past it drops the oldest. A pause that ended before the
-# first check-in is not pruned; it costs one entry of the 50.
+# Pauses kept per habit (plan 2c ruling 5): an append past it drops the oldest of those that ended before the live
+# run began, so a run joined across many pauses (every weekend for a year) is never cut. Only past the hard cap,
+# a guard against a runaway caller, does the oldest go regardless.
 PAUSES_CAP = 50
+PAUSES_HARD_CAP = 400
 _DAY = timedelta(days=1)
 
 
@@ -75,6 +77,36 @@ def runs(days: Iterable[date], pauses: Iterable[Pause] = ()) -> Runs:
         length = length + 1 if _covered(merged, prev + _DAY, cur - _DAY) else 1
         best = max(best, length)
     return Runs(length, ordered[-1], best, len(ordered))
+
+
+def _run_start(days: Iterable[date], pauses: Iterable[Pause]) -> date | None:
+    """The first check-in day of the latest run, joined across paused gaps as runs() joins them."""
+    ordered = sorted(set(days), reverse=True)
+    if not ordered:
+        return None
+    merged = _merged(pauses)
+    start = ordered[0]
+    for cur, prev in pairwise(ordered):
+        if not _covered(merged, prev + _DAY, cur - _DAY):
+            break
+        start = prev
+    return start
+
+
+def _capped(pauses: list[Pause], days: list[date]) -> list[Pause]:
+    """At most PAUSES_CAP pauses, sorted by start, dropping the oldest that ended before the live run began."""
+    pauses = sorted(pauses, key=lambda p: p.start)
+    if len(pauses) <= PAUSES_CAP:
+        return pauses
+    run_start = _run_start(days, pauses)
+    spare = len(pauses) - PAUSES_CAP
+    kept = []
+    for p in pauses:
+        if spare and p.end is not None and (run_start is None or p.end <= run_start):
+            spare -= 1
+            continue
+        kept.append(p)
+    return kept[-PAUSES_HARD_CAP:]
 
 
 def streak(habit: Habit, today: date) -> int:
@@ -198,8 +230,10 @@ async def set_pause(
     current = current_pause(pauses, today)
     if paused:
         if current is None:
-            # Sorted by start, so the cap drops the oldest.
-            pauses = sorted([*pauses, Pause(start=today, end=resume_on)], key=lambda p: p.start)[-PAUSES_CAP:]
+            pauses = [*pauses, Pause(start=today, end=resume_on)]
+            if len(pauses) > PAUSES_CAP:
+                days = [c.day for c in await ctx.repo(CheckIn).find(CheckIn.habit_id == str(habit.id)).to_list()]
+                pauses = _capped(pauses, days)
         else:
             # Without resume_on, "pause it until I say" makes a dated pause open again. One that starts later (the
             # client's today ran a day ahead) is pulled back to today, so today is paused as asked.

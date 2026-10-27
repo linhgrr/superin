@@ -234,6 +234,38 @@ async def test_the_fiftieth_pause_drops_the_oldest(habits_client, habits_user):
     assert out.pauses == [*old[1:], pause(0)]
 
 
+async def test_the_cap_never_cuts_a_live_run_joined_across_its_pauses(habits_client, habits_user):
+    # A weekend pauser: a run joined across PAUSES_CAP one-day pauses keeps every one of them, and its streak.
+    c = ctx(habits_user)
+    cap = streaks().PAUSES_CAP
+    habit = await new_habit(c, *(pause(-2 * i - 2, -2 * i - 1) for i in range(cap)))
+    for i in range(cap + 1):
+        habit = await streaks().add_day(c, habit, day(-2 * i - 1))
+    assert habit.run_len == cap + 1
+
+    out = await streaks().set_pause(c, habit, D, True, None)
+
+    assert len(out.pauses) == cap + 1
+    assert out.run_len == cap + 1
+
+
+async def test_past_the_cap_only_pauses_before_the_live_run_are_dropped(habits_client, habits_user):
+    c = ctx(habits_user)
+    cap = streaks().PAUSES_CAP
+    old = [pause(-300, -299), pause(-298, -297)]
+    joins = [pause(-2 * i - 2, -2 * i - 1) for i in range(cap - 2)]
+    habit = await new_habit(c, *old, *joins)
+    for i in range(cap - 1):
+        habit = await streaks().add_day(c, habit, day(-2 * i - 1))
+
+    out = await streaks().set_pause(c, habit, D, True, None)
+
+    # One over the cap: the oldest pause before the run goes; the other one before it stays, as do the run's own.
+    assert len(out.pauses) == cap
+    assert out.pauses[0] == pause(-298, -297)
+    assert out.run_len == cap - 1
+
+
 async def test_a_pause_change_recomputes_the_counters(habits_client, habits_user):
     c = ctx(habits_user)
     habit = await new_habit(c)

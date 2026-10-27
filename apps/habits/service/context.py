@@ -17,14 +17,14 @@ def _row(habit: Habit, today: date | None) -> str:
         return row
     current = current_pause(habit.pauses, today)
     end = current.end if current is not None else None
-    return f"{row} (paused until {end.isoformat()})" if end is not None else f"{row} (paused)"
+    return f"{row} (paused, back {end.isoformat()})" if end is not None else f"{row} (paused)"
 
 
 async def habits_context(ctx: AppContext) -> list[ContextList]:
     """Habits' preloaded list (tool contract v2 §5.2): ids and names in habits.list's order, never a streak or a
     check-in, so checking in leaves the block (and the prefix cache) as it was. A habit paused today is marked
-    "(paused until YYYY-MM-DD)", the first day back, or "(paused)" while open-ended (plan 2c ruling 8, Fable gate
-    item 7); without the user's zone no row is marked."""
+    "(paused, back YYYY-MM-DD)", the first day back (resume_on), or "(paused)" while open-ended (plan 2c ruling 8,
+    Fable gate item 7); without the user's zone no row is marked."""
     habits = await all_habits(ctx)
     today = _today(ctx)
     return [ContextList("habits", "id: name", tuple(_row(h, today) for h in habits), "habits.list")]

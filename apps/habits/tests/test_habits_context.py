@@ -59,7 +59,7 @@ async def test_a_paused_row_is_marked_with_its_day_back(tools, habits_user):
 
     assert entry.columns == "id: name"
     assert entry.rows == (
-        f"{run['id']}: Run (paused until 2026-10-12)",
+        f"{run['id']}: Run (paused, back 2026-10-12)",
         f"{read['id']}: Read (paused)",
         f"{swim['id']}: Swim",
     )
