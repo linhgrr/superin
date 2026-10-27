@@ -139,7 +139,8 @@ export function journalToolLabel(tool: string): string | null {
     case "journal.write": return "journal_tool_write";
     case "journal.list": return "journal_tool_list";
     case "journal.get": return "journal_tool_get";
-    case "journal.update": return "journal_tool_update";
+    case "journal.update":
+    case "journal.replace": return "journal_tool_update";
     case "journal.delete": return "journal_tool_delete";
     default: return null;
   }

@@ -41,7 +41,7 @@ class JournalAppEntry : AppEntry {
         "journal.write" -> R.string.journal_tool_write
         "journal.list" -> R.string.journal_tool_list
         "journal.get" -> R.string.journal_tool_get
-        "journal.update" -> R.string.journal_tool_update
+        "journal.update", "journal.replace" -> R.string.journal_tool_update
         "journal.delete" -> R.string.journal_tool_delete
         else -> null
     }

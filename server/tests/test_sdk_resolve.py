@@ -1,8 +1,10 @@
 """The id contract's SDK half (tool contract v2 spec §1.1, §7 Platform)."""
 
+import unicodedata
+
 import pytest
 
-from server.sdk import HINTS, NEWEST_CANDIDATES, exists, fold, not_found, same_name
+from server.sdk import HINTS, NEWEST_CANDIDATES, exists, fold, locate, not_found, same_name
 
 ENTITIES = {
     "category",
@@ -80,3 +82,33 @@ def test_an_app_miss_has_its_own_hint():
     assert out["entity"] == "app"
     assert out["hint"].startswith("No app has that id.")
     assert out["hint"].isascii()
+
+
+def test_locate_takes_the_exact_text_first():
+    # The exact "met" wins: the marked "mệt" is a different word once an exact match exists.
+    assert locate("met và mệt", "met") == [(0, 3)]
+    assert locate("Hôm nay mệt quá", "mệt") == [(8, 11)]
+    # Non-overlapping, left to right, as str.replace counts them.
+    assert locate("aaaa", "aa") == [(0, 2), (2, 4)]
+
+
+def test_locate_folds_only_an_unmarked_old():
+    assert locate("Hôm nay mệt, mai hết mệt", "met") == [(8, 11), (21, 24)]
+    assert locate("Mệt quá", "met qua") == [(0, 7)]
+    assert locate("Đi Đà Lạt", "da lat") == [(3, 9)]
+    # Marks tell words apart: a marked old never matches another mark, nor another case.
+    assert locate("mua bò", "bơ") == []
+    assert locate("Mệt quá", "mệt") == []
+    assert locate("abc", "x") == []
+
+
+def test_locate_keeps_a_decomposed_letters_marks_inside_the_span():
+    text = unicodedata.normalize("NFD", "hơi mệt")
+    start, end = locate(text, "met")[0]
+    assert unicodedata.normalize("NFC", text[start:end]) == "mệt"
+
+
+def test_locate_never_cuts_a_letter_that_folds_to_two():
+    # "ß" folds to "ss": a match must take the whole letter or none of it.
+    assert locate("Straße", "as") == []
+    assert locate("sßs", "ss") == [(1, 2)]

@@ -1,4 +1,5 @@
 import sys
+import unicodedata
 from datetime import UTC, date, datetime
 from typing import get_args
 
@@ -224,8 +225,8 @@ async def test_five_tools_registered(journal_client):
 
 
 EXCERPT_SENT = (
-    "That is the list's excerpt, not the whole entry. Read it with journal.get and send the whole new text, or use"
-    " append."
+    "That is the list's excerpt, not the whole entry. To change some words use journal.replace; to rewrite it, read"
+    " it with journal.get and send the whole new text; to add to it, use append."
 )
 LONG = " ".join(["Sang nay troi dep, toi di bo quanh ho."] * 30)  # 1,169 characters
 
@@ -323,7 +324,8 @@ async def test_the_descriptions_send_the_model_to_get_before_rewriting_a_truncat
     assert "A row with truncated true is an excerpt; journal.get has the whole text." in listing
     update = t.journal_update.__tool__.description
     for phrase in (
-        "text replaces the whole entry.",
+        "text replaces the whole entry: use it only to rewrite all of it.",
+        'To change a word or a sentence in it ("sua chu met thanh vui", "change tired to happy"), use journal.replace',
         "When the entry's list row is truncated, read it with journal.get first and send the whole new text, never"
         " the excerpt.",
         "To add to an entry, use append (the user's added words; it goes at the end on a new line).",
@@ -336,6 +338,18 @@ async def test_the_descriptions_send_the_model_to_get_before_rewriting_a_truncat
         "Never rewrite, summarize, correct, translate or add to them.",
     ):
         assert phrase in update, phrase
+    replace = t.journal_replace.__tool__.description
+    for phrase in (
+        "by its id (from journal.list)",
+        "it never needs the whole text.",
+        "old must be in the entry once; all=true changes every place it is.",
+        "not_in_entry",
+        "ambiguous",
+        "empty",
+        "too_long",
+        "not_found lists the newest entries as candidates",
+    ):
+        assert phrase in replace, phrase
     for fn in t.TOOLS:
         assert fn.__tool__.description.isascii()
 
@@ -393,3 +407,87 @@ async def test_a_q_that_matches_nothing_lists_the_newest_entries_with_the_search
 
     assert (missed["error"], missed["entity"], missed["hint"]) == ("not_found", "entry", SEARCH_MISS)
     assert [row["name"] for row in missed["candidates"]] == [RUN]
+
+
+async def test_replace_changes_one_passage_of_a_long_entry_and_cards_it(journal_client, journal_user):
+    t, c = tools(), ctx(journal_user)
+    text = LONG + " Chieu ve toi thay mệt."
+    saved = await t.journal_write(c, text, "good", date(2026, 10, 5))
+
+    out = await t.journal_replace(c, saved["id"], old="mệt", new="vui")
+
+    card = out.pop("display")
+    assert out["text"] == LONG + " Chieu ve toi thay vui." and out["replaced"] == 1
+    assert (out["mood"], out["day"], out["created_at"]) == ("good", "2026-10-05", saved["created_at"])
+    assert card["params"]["event"] == "updated"
+    assert (await t.journal_get(c, saved["id"]))["text"] == out["text"]
+
+
+async def test_replace_finds_an_unmarked_old_and_keeps_the_rest_of_the_marks(journal_client, journal_user):
+    t, c = tools(), ctx(journal_user)
+    saved = await t.journal_write(c, "Hôm nay Mệt quá, đi ngủ sớm", "low", date(2026, 10, 5))
+
+    out = await t.journal_replace(c, saved["id"], old="met qua", new="vui lắm")
+
+    assert out["text"] == "Hôm nay vui lắm, đi ngủ sớm"
+    # A marked old is matched as written: "mệt" is not "Mệt".
+    same = await t.journal_write(c, "Mệt quá", "low", date(2026, 10, 5))
+    assert (await t.journal_replace(c, same["id"], old="mệt", new="vui"))["error"] == "not_in_entry"
+
+
+async def test_replace_asks_for_a_longer_old_or_all_when_old_is_there_twice(journal_client, journal_user):
+    t, c = tools(), ctx(journal_user)
+    saved = await t.journal_write(c, "Sáng mệt, chiều cũng mệt", "low", date(2026, 10, 5))
+
+    twice = await t.journal_replace(c, saved["id"], old="mệt", new="vui")
+
+    assert (twice["error"], twice["count"]) == ("ambiguous", 2) and "all=true" in twice["hint"]
+    assert (await t.journal_get(c, saved["id"]))["text"] == "Sáng mệt, chiều cũng mệt"
+    longer = await t.journal_replace(c, saved["id"], old="chiều cũng mệt", new="chiều thì vui")
+    assert longer["text"] == "Sáng mệt, chiều thì vui"
+    every = await t.journal_replace(c, saved["id"], old="vui", new="ổn", all=True)
+    assert (every["text"], every["replaced"]) == ("Sáng mệt, chiều thì ổn", 1)
+
+
+async def test_replace_with_all_changes_every_match(journal_client, journal_user):
+    t, c = tools(), ctx(journal_user)
+    saved = await t.journal_write(c, "Sáng mệt, chiều cũng mệt", "low", date(2026, 10, 5))
+
+    out = await t.journal_replace(c, saved["id"], old="met", new="vui", all=True)
+
+    assert (out["text"], out["replaced"]) == ("Sáng vui, chiều cũng vui", 2)
+
+
+async def test_replace_refuses_what_it_cannot_do_and_writes_nothing(journal_client, journal_user):
+    t, c = tools(), ctx(journal_user)
+    saved = await t.journal_write(c, "Đi chạy bộ", "good", date(2026, 10, 5))
+
+    missing = await t.journal_replace(c, saved["id"], old="bơi", new="đạp xe")
+    assert missing == {"error": "not_in_entry", "hint": NOT_IN_ENTRY}
+    assert (await t.journal_replace(c, saved["id"], old="Đi chạy bộ", new=" "))["error"] == "empty"
+    assert (await t.journal_replace(c, saved["id"], old="bộ", new="y" * 5000)) == {"error": "too_long"}
+    assert (await t.journal_get(c, saved["id"]))["text"] == "Đi chạy bộ"
+    miss = await t.journal_replace(ctx("someone-else"), saved["id"], old="bộ", new="b")
+    assert (miss["error"], miss["entity"]) == ("not_found", "entry")
+
+
+async def test_replace_can_delete_a_passage(journal_client, journal_user):
+    t, c = tools(), ctx(journal_user)
+    saved = await t.journal_write(c, "Đi chạy bộ rất xa", "good", date(2026, 10, 5))
+
+    assert (await t.journal_replace(c, saved["id"], old=" rất", new=""))["text"] == "Đi chạy bộ xa"
+
+
+NOT_IN_ENTRY = (
+    "old is not in the entry. Read it with journal.get and copy the words as they are stored, or ask the user."
+)
+
+
+async def test_replace_matches_a_decomposed_entry_as_it_shows(journal_client, journal_user):
+    # Unikey's "Unicode to hop" types decomposed marks; the model copies them back composed.
+    t, c = tools(), ctx(journal_user)
+    saved = await t.journal_write(c, unicodedata.normalize("NFD", "Hôm nay mệt quá"), "low", date(2026, 10, 5))
+
+    out = await t.journal_replace(c, saved["id"], old="mệt", new="vui")
+
+    assert out["text"] == "Hôm nay vui quá"
