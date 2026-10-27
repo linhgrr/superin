@@ -1,4 +1,5 @@
 import sys
+import unicodedata
 from datetime import UTC, date, datetime
 from typing import get_args
 
@@ -480,3 +481,13 @@ async def test_replace_can_delete_a_passage(journal_client, journal_user):
 NOT_IN_ENTRY = (
     "old is not in the entry. Read it with journal.get and copy the words as they are stored, or ask the user."
 )
+
+
+async def test_replace_matches_a_decomposed_entry_as_it_shows(journal_client, journal_user):
+    # Unikey's "Unicode to hop" types decomposed marks; the model copies them back composed.
+    t, c = tools(), ctx(journal_user)
+    saved = await t.journal_write(c, unicodedata.normalize("NFD", "Hôm nay mệt quá"), "low", date(2026, 10, 5))
+
+    out = await t.journal_replace(c, saved["id"], old="mệt", new="vui")
+
+    assert out["text"] == "Hôm nay vui quá"

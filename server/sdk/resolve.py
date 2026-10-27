@@ -99,7 +99,12 @@ def locate(text: str, old: str) -> list[tuple[int, int]]:
     spans = []
     at = haystack.find(target)
     while at != -1:
-        start, end = origin[at], origin[at + len(target) - 1] + 1
+        last = at + len(target) - 1
+        # A letter that folds to two ("ß" to "ss") is taken whole or not at all.
+        if (at > 0 and origin[at - 1] == origin[at]) or (last + 1 < len(origin) and origin[last + 1] == origin[last]):
+            at = haystack.find(target, at + 1)
+            continue
+        start, end = origin[at], origin[last] + 1
         # A decomposed letter's marks fold to nothing: they belong to the span's last letter.
         while end < len(text) and unicodedata.combining(text[end]):
             end += 1

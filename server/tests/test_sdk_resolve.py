@@ -106,3 +106,9 @@ def test_locate_keeps_a_decomposed_letters_marks_inside_the_span():
     text = unicodedata.normalize("NFD", "hơi mệt")
     start, end = locate(text, "met")[0]
     assert unicodedata.normalize("NFC", text[start:end]) == "mệt"
+
+
+def test_locate_never_cuts_a_letter_that_folds_to_two():
+    # "ß" folds to "ss": a match must take the whole letter or none of it.
+    assert locate("Straße", "as") == []
+    assert locate("sßs", "ss") == [(1, 2)]

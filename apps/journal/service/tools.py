@@ -1,3 +1,4 @@
+import unicodedata
 from datetime import UTC, date, datetime, timedelta
 from typing import Annotated
 from zoneinfo import ZoneInfo
@@ -249,12 +250,14 @@ async def journal_replace(ctx: AppContext, entry_id: str, old: Passage, new: Rep
     entry = await ctx.repo(Entry).get(entry_id)
     if entry is None:
         return await _miss(ctx)
-    spans = locate(entry.text, old)
+    # Composed, all three: a keyboard can store decomposed marks the model copies back composed. The entry is saved
+    # composed, which shows the same.
+    text, old, new = (unicodedata.normalize("NFC", part) for part in (entry.text, old, new))
+    spans = locate(text, old)
     if not spans:
         return {"error": "not_in_entry", "hint": _NOT_IN_ENTRY}
     if len(spans) > 1 and not all:
         return {"error": "ambiguous", "count": len(spans), "hint": _AMBIGUOUS}
-    text = entry.text
     for start, end in reversed(spans):
         text = text[:start] + new + text[end:]
     try:
