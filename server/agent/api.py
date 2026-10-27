@@ -202,6 +202,7 @@ async def chat(
         model=model,
         # Every turn that reaches the model was charged by chat_quota: a replay returns before it.
         refund=partial(refund_ai_quota, ctx.user_id),
+        contexts=[(loaded.manifest.id, loaded.context) for loaded in apps if loaded.context is not None],
     )
 
     # The turn runs in a task of its own, not in the response's. A client that stops listening --

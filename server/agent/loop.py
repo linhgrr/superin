@@ -49,6 +49,8 @@ from pydantic_ai.models import Model
 from pydantic_ai.usage import UsageLimits
 from pymongo.errors import DuplicateKeyError
 
+from server.agent.context_block import gather as gather_context
+from server.agent.context_block import render as render_context
 from server.agent.memory import MemoryProvider
 from server.agent.models import AgentAction, ChatAsk, ChatCard, Conversation, Message, ToolCallRecord
 from server.agent.platform_tools import (
@@ -67,7 +69,7 @@ from server.config import Settings
 from server.errors import AppError
 from server.logging_config import get_logger
 from server.models import PendingConfirm
-from server.sdk import AppContext, ToolDef, utc_now
+from server.sdk import AppContext, ContextHook, ToolDef, utc_now
 from server.sdk.confirm import call_arguments
 
 logger = get_logger(__name__)
@@ -342,6 +344,7 @@ async def run_turn(
     offers: AppOffers | None = None,
     model: Model | str | None = None,
     refund: Callable[[], Awaitable[object]] | None = None,
+    contexts: Sequence[tuple[str, ContextHook]] = (),
 ) -> AsyncIterator[ChatEvent]:
     """`refund` gives back the quota unit the caller spent on this turn.
 
@@ -432,6 +435,9 @@ async def run_turn(
         if offers is not None and (block := offers_prompt(offers)):
             prompt_parts.append(block)
         prompt_parts.append(ASK_RULE)
+        # The live apps' preloaded lists (tool contract v2 §5), last of the parts that stay the same between turns.
+        if block := render_context(await gather_context(ctx, contexts)):
+            prompt_parts.append(block)
         prompt_parts.append(_current_time_prompt(request.timezone, request.clock))
         if recalled:
             prompt_parts.append("What you know about this user: " + "; ".join(recalled))
@@ -732,6 +738,17 @@ async def _stream(
                     # The question first, as text: an older client shows it as the reply and ignores the ask.
                     await queue.put(ChatEvent.text_delta(output.question))
                     await queue.put(ChatEvent.ask_event(output))
+                # What the turn cost, and how much of its prompt the provider's prefix cache served (tool contract v2
+                # §5.3). DeepSeek reports the hit as prompt_cache_hit_tokens, which pydantic-ai keeps in details.
+                used = run.usage
+                logger.info(
+                    "turn_usage",
+                    requests=used.requests,
+                    tool_calls=used.tool_calls,
+                    input_tokens=used.input_tokens,
+                    output_tokens=used.output_tokens,
+                    cache_hit_tokens=used.details.get("prompt_cache_hit_tokens", used.cache_read_tokens),
+                )
         except Exception as exc:
             # Not `BaseException`: a cancellation (ours, cleaning up below, or
             # an external one) must propagate through the task normally

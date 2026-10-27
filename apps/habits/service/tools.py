@@ -55,8 +55,8 @@ async def _miss(ctx: AppContext) -> dict:
 
 @tool(
     "habits.list",
-    "List the user's habits with their ids; call it first whenever the user says they did something that may be"
-    " one of their habits, before asking them anything. Returns each habit's id, name, streak (consecutive days;"
+    "List the user's habits with their state. Each habit's id and name are already in 'Your data'; call this for a"
+    " streak, whether a habit is checked today, or the week. Returns each habit's id, name, streak (consecutive days;"
     " still alive when the last check-in was yesterday), checked_today, and week (the last 7 days, oldest first,"
     " true where checked in).",
     read_only=True,
@@ -71,7 +71,7 @@ async def habits_list(ctx: AppContext) -> list[dict] | dict:
 @tool(
     "habits.create",
     "Start tracking a new daily habit without checking it in, e.g. when the user says they want to"
-    " meditate daily. Call habits.list first; if the habit exists, use its id. Returns the habit with its id and"
+    " meditate daily. If the habit is already in 'Your data', use its id instead. Returns the habit with its id and"
     " created (false when one with that name is already tracked). At most 50 habits.",
 )
 async def habits_create(ctx: AppContext, name: HabitName) -> dict:
@@ -91,7 +91,8 @@ async def habits_create(ctx: AppContext, name: HabitName) -> dict:
 
 @tool(
     "habits.check_in",
-    "Record that the user did a habit today or on a recent day. habit_id is the id from habits.list: match the"
+    "Record that the user did a habit today or on a recent day. habit_id is the id from 'Your data' (or habits.list):"
+    " match the"
     " user's words to a habit yourself, by meaning. When the user says they did something ('hom nay doc sach roi',"
     " 'ran 5k today') and a habit fits, check it in: do not ask whether to record it. When none fits, ask whether"
     " to start tracking it; to start tracking something new, call habits.create first; it returns the id. Returns"
@@ -117,7 +118,8 @@ async def habits_check_in(ctx: AppContext, habit_id: str, day: date | None = Non
 
 @tool(
     "habits.undo_check_in",
-    "Remove a check-in the user made by mistake, by the habit's id (from habits.list). Returns the habit with its"
+    "Remove a check-in the user made by mistake, by the habit's id (from 'Your data' or habits.list). Returns the"
+    " habit with its"
     " recomputed streak. If that day was not checked, nothing changes. The result not_found lists every habit as"
     " candidates: pick the one the user meant, or ask them."
     + _DAY
@@ -140,7 +142,8 @@ async def habits_undo_check_in(ctx: AppContext, habit_id: str, day: date | None 
 
 @tool(
     "habits.delete",
-    "Delete a habit and its whole check-in history, by its id (from habits.list). Only when the user asks to stop"
+    "Delete a habit and its whole check-in history, by its id (from 'Your data' or habits.list). Only when the user"
+    " asks to stop"
     " tracking it: this cannot be undone. Returns the deleted id. " + CONFIRM_RULE + " The result not_found lists"
     " every habit as candidates: pick the one the user meant, or ask them. To take back one day's check-in use"
     " habits.undo_check_in instead.",

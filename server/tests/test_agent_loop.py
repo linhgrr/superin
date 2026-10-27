@@ -20,6 +20,7 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from structlog.testing import capture_logs
 
 from server.agent import loop
+from server.agent.context_block import HEADING
 from server.agent.loop import _AskNeverValid, _history, run_turn
 from server.agent.memory import NoopMemory
 from server.agent.models import AGENT_DOCUMENTS, AgentAction, ChatAnswer, ChatAsk, ChatAskOption, Conversation, Message
@@ -28,7 +29,7 @@ from server.agent.protocol import ChatEvent, ChatRequest
 from server.agent.registry import wire_name
 from server.config import Settings
 from server.models import AccountDeletion, PendingConfirm, UserApp
-from server.sdk import AppContext, tool, utc_now
+from server.sdk import AppContext, ContextList, tool, utc_now
 from server.tests.conftest import TEST_DB, capture_system_prompt
 
 CTX = AppContext(user_id="u1")
@@ -586,6 +587,52 @@ async def test_the_prompt_handed_to_the_model_is_english_end_to_end(agent_db):
     # asserting: the user's Vietnamese is data, the instructions around it are not.
     instructions = prompt.replace("chào bạn", "").replace("Xin chào", "")
     assert instructions.isascii(), f"non-ASCII instruction text in prompt: {instructions!r}"
+
+
+async def test_a_turn_logs_what_it_cost(agent_db):
+    """Tool contract v2 §5.3: requests and tokens per turn, so the preload's effect on the cache can be read."""
+    with capture_logs() as logs:
+        events = await _collect(
+            run_turn(
+                CTX,
+                ChatRequest(message="hi"),
+                [],
+                Settings(),
+                NoopMemory(),
+                model=_replies(ModelResponse([TextPart("ok")])),
+            )
+        )
+
+    assert events[-1].type == "done"
+    [used] = [log for log in logs if log["event"] == "turn_usage"]
+    assert used["requests"] == 1 and used["input_tokens"] > 0 and "cache_hit_tokens" in used
+
+
+async def test_the_preloaded_lists_sit_right_before_the_current_time(agent_db):
+    """Tool contract v2 §5.2: the lists are the last stable part, so the prefix cache reuses all of it."""
+    seen: dict[str, str] = {}
+    contexts_seen: list[str | None] = []
+
+    async def habits_lists(ctx: AppContext) -> list[ContextList]:
+        contexts_seen.append(ctx.app_id)
+        return [ContextList("habits", "id: name", ("h1: Đọc sách",), "habits.list")]
+
+    await _collect(
+        run_turn(
+            CTX,
+            ChatRequest(message="hi"),
+            [],
+            Settings(),
+            NoopMemory(),
+            model=capture_system_prompt(seen),
+            contexts=[("habits", habits_lists)],
+        )
+    )
+
+    prompt = seen["prompt"]
+    block = "\n".join([HEADING, "habits (id: name):", "- h1: Đọc sách"])
+    assert contexts_seen == ["habits"]
+    assert prompt.index(ASK_RULE) < prompt.index(block) < prompt.index("Current time:")
 
 
 async def test_the_model_is_told_what_superin_is(agent_db):

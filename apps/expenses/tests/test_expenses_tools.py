@@ -834,7 +834,7 @@ async def test_the_balance_tools_own_the_balance_sentences_and_never_create_unas
     for text in (balance, create, log, t.expenses_net_worth.__tool__.description):
         assert text.isascii()
     assert set(t.expenses_balance_set.__tool__.params_schema["required"]) == {"account_id", "balance"}
-    assert "account_id is the account's id from expenses.accounts" in balance
+    assert "account_id is the account's id from 'Your data' (or expenses.accounts)" in balance
     schema = t.expenses_account_create.__tool__.params_schema
     assert set(schema["required"]) == {"name", "kind", "balance"}
     assert schema["properties"]["balance"]["type"] == "string"
@@ -1076,7 +1076,7 @@ async def test_the_loan_tools_own_the_lending_sentences(expenses_client):
     assert "not an expense" in lend
     repay = t.expenses_repay.__tool__.description
     assert '"Nam tra 200k roi"' in repay and "not_found" in repay and "never guess" in repay
-    assert "loan_id is the loan's id from expenses.loans" in repay and "ambiguous_loan" not in repay
+    assert "loan_id is the loan's id from 'Your data' (or expenses.loans)" in repay and "ambiguous_loan" not in repay
     log = t.expenses_log.__tool__.description
     assert (
         "Money lent to or borrowed from a person is not an expense; use expenses.lend, and expenses.repay for a"
@@ -1414,7 +1414,7 @@ async def test_the_fund_tools_own_the_saving_sentences(expenses_client):
     # Only a create names the fund in words; every other tool takes its id (tool contract v2 §2.3).
     assert "name is the fund's name without the word fund (quy)" in create
     for text in (add, upd, log):
-        assert "without the word fund" not in text and "the id from expenses.goals" in text and "not_found" in text
+        assert "without the word fund" not in text and "(or expenses.goals)" in text and "not_found" in text
     goals = t.expenses_goals.__tool__.description
     assert '"tiet kiem duoc bao nhieu roi"' in goals
     assert "Money put into a fund or taken back out of it is not an expense; use expenses.goal_add." in log

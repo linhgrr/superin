@@ -23,6 +23,7 @@ from .categories import (
     create_category,
     delete_category,
     find_category,
+    spoken_name,
     update_category,
     user_categories,
 )
@@ -92,10 +93,10 @@ _MONTH = " month is YYYY-MM and defaults to the user's current month."
 
 
 _CATEGORY = (
-    " category is its key from expenses.categories: match the user's words to a category name yourself, then pass"
-    " that row's key. The user may have renamed a category or made their own, so read expenses.categories once in"
-    " the conversation before the first category you pass, and match against its names, not the usual ones. When"
-    " none fits, ask the user whether to create one"
+    " category is its key from the expenses categories line of 'Your data' (or expenses.categories): match the"
+    " user's words to a category name there yourself, then pass that row's key. The user may have renamed a"
+    " category or made their own, so match against those names, not the usual ones. When none fits, ask the user"
+    " whether to create one"
     " -- never create one they did not ask for."
     " An unknown category key answers not_found with entity category; each candidate's id is the category key: pick"
     " one and call again with it as category."
@@ -121,7 +122,8 @@ _PAID_WITH = (
 )
 _FUND = (
     ' fund_id is the fund the user paid it from, only when they said so ("mua do Tet 1tr5 tu quy Tet", "paid for it'
-    ' from the trip fund"): match their words to a fund name yourself and pass the id from expenses.goals. Leave it'
+    ' from the trip fund"): match their words to a fund name yourself and pass its id from "Your data" (or'
+    " expenses.goals). Leave it"
     " out otherwise -- never guess one. Such an expense stays out of the month's budget. The result not_found lists"
     " every fund as candidates and logs nothing: pick the one the user meant and call again, or ask them which one,"
     " or whether to log it without a fund. The result bad_fund means that fund is in another currency than the"
@@ -134,9 +136,7 @@ _KEEPS_FUND = (
 
 
 def _category_row(row: ExpenseCategory) -> dict:
-    # A default the user never renamed speaks its English label; the model talks in the user's language anyway.
-    label = next((v for k, v in DEFAULTS.items() if k == row.key), row.key)
-    return {"key": row.key, "name": row.name or label, "emoji": row.emoji, "is_default": row.key in DEFAULTS}
+    return {"key": row.key, "name": spoken_name(row), "emoji": row.emoji, "is_default": row.key in DEFAULTS}
 
 
 def _category_candidate(row: ExpenseCategory) -> dict:
@@ -457,7 +457,8 @@ async def expenses_category_create(ctx: AppContext, name: CategoryName, emoji: C
 
 @tool(
     "expenses.category_update",
-    "Rename a category or change its emoji. category is its key from expenses.categories; leave out what stays"
+    "Rename a category or change its emoji. category is its key from 'Your data' (or expenses.categories); leave out"
+    " what stays"
     " the same.",
 )
 async def expenses_category_update(
@@ -475,7 +476,8 @@ async def expenses_category_update(
 
 @tool(
     "expenses.category_delete",
-    "Delete a category by its key (from expenses.categories), only when the user asks; its expenses move to Other."
+    "Delete a category by its key (from 'Your data' or expenses.categories), only when the user asks; its expenses"
+    " move to Other."
     " Other itself cannot be deleted: category_locked. Returns deleted (the key) and moved_expenses, how many moved. "
     + CONFIRM_RULE
     + " An unknown key answers not_found with the user's categories as candidates; each candidate's id is a key.",
@@ -824,7 +826,8 @@ async def expenses_account_create(
 @tool(
     "expenses.balance_set",
     "Set an existing account's balance as of a day; use expenses.account_create for a new account. account_id is the"
-    " account's id from expenses.accounts: match the user's words to an account name yourself. balance is a decimal"
+    " account's id from 'Your data' (or expenses.accounts): match the user's words to an account name yourself."
+    " balance is a decimal"
     " string from 0 up to 9999999999999 with at most 2 decimals, in the account's currency."
     + _BALANCE
     + _AS_OF
@@ -870,7 +873,8 @@ _LEND = (
 _REPAY = (
     "Record that a loan was paid back, in part or in full: the person paid the user back, or the user paid the"
     ' person back ("Nam tra 200k roi", "da tra Lan 1tr", "Sam paid me back $50"). loan_id is the loan\'s id from'
-    " expenses.loans: match the person the user named to a loan yourself. When two or more open loans fit, do not"
+    " 'Your data' (or expenses.loans): match the person the user named to a loan yourself. When two or more open loans"
+    " fit, do not"
     " call this tool: ask which one and wait for the answer; never guess. amount is a decimal string greater"
     " than 0, at most 2 decimals, in the loan's"
     " currency; leave it out when everything that remains was paid."
@@ -1016,11 +1020,13 @@ _GOAL_CREATE = (
     " (quy). target is a"
     ' decimal string greater than 0, at most 2 decimals, such as "20000000".'
     " due is the day they want it by, YYYY-MM-DD; leave it out when they named"
-    " none. account_id links the fund to one of the user's asset accounts, by its id from expenses.accounts, so the"
+    " none. account_id links the fund to one of the user's asset accounts, by its id from 'Your data' (or"
+    " expenses.accounts), so the"
     " fund's progress is that account's balance; leave it out unless the user asked for it. With an account, the fund"
     " is in the account's currency; a different currency answers goal_account."
     " The result not_found lists the asset accounts as candidates: pick the one the user"
-    " meant and call again with its id. The result exists means the user already has a fund with that name: offer"
+    " meant and call again with its id. Call it even when 'Your data' already lists a fund with that name, and never"
+    " change that fund instead: the result exists means the user already has a fund with that name: offer"
     " to change it with expenses.goal_update instead of creating another. A second fund with the same name is made on"
     " the Funds screen. The result's pace is how much to save a month; quote it as given, in the fund's currency, and"
     " never convert it to other units."
@@ -1029,7 +1035,8 @@ _GOAL_ADD = (
     "Put money into one of the user's funds or take some out. A positive amount puts money in"
     ' ("de danh 2tr cho quy Tet", "bo 500k vao quy khan cap", "put $100 in my laptop fund"); a negative one takes it'
     ' out ("rut 500k tu quy khan cap", "take $50 out of the trip fund"). It is not an expense, and it moves no'
-    " account's balance. goal_id is the id from expenses.goals: match the user's words to a fund name yourself."
+    " account's balance. goal_id is the id from 'Your data' (or expenses.goals): match the user's words to a fund name"
+    " yourself."
     ' amount is a nonzero decimal string with at most 2 decimals, in the fund\'s currency, such as "2000000" or'
     ' "-500000"; negative takes money out. date is the user\'s local'
     " date, YYYY-MM-DD; never a future date, not before 2000-01-01; leave it out for today. note is anything"
@@ -1049,7 +1056,7 @@ _GOAL_UPDATE = (
     " deletes a fund: the user does that on the Funds screen, which the card's Open button opens. Returns the fund and"
     " a card. Its pace is how much to save a month; quote it as given, in the fund's currency, and never convert it"
     " to other units."
-    " goal_id is the id from expenses.goals: match the user's words to a fund name yourself."
+    " goal_id is the id from 'Your data' (or expenses.goals): match the user's words to a fund name yourself."
     ' target is a decimal string greater than 0, at most 2 decimals, such as "15000000", in the fund\'s currency;'
     " leave it out to keep"
     " it. due may be any day, past or future; leave it out to keep it, and never pass it with clear_due. The result"

@@ -230,7 +230,7 @@ async def test_dispatch_rejects_what_rest_rejects(tools, habits_user, name, args
 
 async def test_the_check_in_description_takes_an_id_and_sends_new_habits_to_create(tools):
     description = tools.habits_check_in.__tool__.description
-    assert "habit_id is the id from habits.list" in description and "call habits.create" in description
+    assert "habit_id is the id from 'Your data' (or habits.list)" in description and "call habits.create" in description
     assert "not_found" in description and "pass name" not in description
     for t in tools.TOOLS:
         assert t.__tool__.description.isascii()

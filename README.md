@@ -319,7 +319,7 @@ qua Ktor `MockEngine`.
 `resourcePrefix`, vừa là prefix collection Mongo, nên `package com.superin.apps.object`
 là compile error ở rất xa chỗ gây ra nó. Script cũng từ chối ghi đè một `apps/<id>/` đã có.
 
-Bốn thứ `service/__init__.py` export là toàn bộ bề mặt phía backend, và cả bốn đều tuỳ chọn
+Năm thứ `service/__init__.py` export là toàn bộ bề mặt phía backend, và cả năm đều tuỳ chọn
 (loader lấy bằng `getattr`): `router` — một `fastapi.APIRouter` được mount tự động tại
 `/v1/apps/<id>`, và platform gate **mọi** route của nó theo install + entitlement ngay ở
 tầng mount (`server/main.py`), nên route chỉ cần `Depends(get_app_context)` để lấy
@@ -328,7 +328,11 @@ tầng mount (`server/main.py`), nên route chỉ cần `Depends(get_app_context
 `DOCUMENTS` — list Beanie `Document`, đăng ký cùng Beanie ở lifespan; `TRIGGERS` — list hàm
 quét điều kiện đáng chú ý cho proactive push (mục 9 spec nền tảng), và bắt app khai
 `notifications = true` trong `app.toml` — loader fail boot nếu thiếu (xem "Hẹn giờ push từ
-plugin" bên dưới, cờ này cũng mở toggle push riêng của app trong settings). `app.toml` chỉ
+plugin" bên dưới, cờ này cũng mở toggle push riêng của app trong settings); `CONTEXT` — một
+hàm async trả `list[ContextList]` (`server.sdk`): những danh sách nhỏ `id: tên` (không số dư,
+không trạng thái) mà platform nạp sẵn vào prompt chat mỗi lượt, ngay trước dòng giờ hiện tại,
+để model khỏi gọi tool list chỉ để lấy id; platform tự render và cắt (30 dòng mỗi list, 2.500
+ký tự cả khối), hook lỗi thì app đó bị bỏ qua (spec tool contract v2 §5). `app.toml` chỉ
 có `id`, `name`, `icon`, `premium`, `notifications`, `collections` (tên các collection Mongo
 của app, phải khớp `DOCUMENTS` — loader fail boot nếu lệch) — **không có `description`**: mô
 tả là một câu, câu có ngôn ngữ, và backend không biết locale của người gọi, nên nó là string
