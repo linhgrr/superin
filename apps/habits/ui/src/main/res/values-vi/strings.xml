@@ -12,7 +12,7 @@
     <!-- Mỗi tool trong service/tools.py một nhãn; AppEntryConformanceTest kiểm tra. -->
     <string name="habits_tool_list">Đã xem các thói quen</string>
     <string name="habits_tool_create">Đã bắt đầu theo dõi một thói quen</string>
-    <string name="habits_tool_update">Đã đổi tên một thói quen</string>
+    <string name="habits_tool_update">Đã cập nhật thói quen</string>
     <string name="habits_tool_check_in">Đã điểm danh</string>
     <string name="habits_tool_undo_check_in">Đã bỏ một lần điểm danh</string>
     <string name="habits_tool_delete">Đã xoá một thói quen</string>
@@ -20,6 +20,9 @@
     <string name="habits_not_found">Thói quen này không còn nữa.</string>
     <string name="habits_limit_reached">Bạn theo dõi được tối đa 50 thói quen. Xoá bớt một cái để thêm mới.</string>
     <string name="habits_bad_day">Chỉ điểm danh được cho hôm nay hoặc 6 ngày trước đó. Ngày trên điện thoại có đúng không?</string>
+    <string name="habits_not_paused">Thói quen này không tạm dừng.</string>
+    <string name="habits_invalid_resume_on">Hãy chọn một ngày sau hôm nay.</string>
+    <string name="habits_nothing_to_change">Không có gì để thay đổi.</string>
     <!-- Màn hình -->
     <string name="habits_add">Thêm thói quen</string>
     <string name="habits_empty_title">Chưa có thói quen nào</string>
@@ -30,6 +33,11 @@
     <plurals name="habits_streak">
         <item quantity="other">Chuỗi %d ngày</item>
     </plurals>
+    <!-- Tạm dừng (plan 2c): hàng và bảng chi tiết đều ghi; ngày là ngày đầu tiên tiếp tục. -->
+    <string name="habits_paused">Đang tạm dừng</string>
+    <string name="habits_paused_until">Đang tạm dừng · tiếp tục %1$s</string>
+    <string name="habits_resume">Tiếp tục</string>
+    <string name="habits_dot_paused">%1$s, tạm dừng</string>
     <!-- Trình đặt tên -->
     <string name="habits_editor_new">Thói quen mới</string>
     <string name="habits_editor_rename">Đổi tên thói quen</string>
@@ -49,10 +57,19 @@
     <string name="habits_delete_body">Toàn bộ lịch sử điểm danh của nó cũng bị xoá. Không thể hoàn tác.</string>
     <string name="habits_delete_confirm">Xoá thói quen</string>
     <string name="habits_cancel">Huỷ</string>
+    <string name="habits_pause">Tạm dừng</string>
+    <!-- Bảng tạm dừng -->
+    <string name="habits_pause_title">Tạm dừng thói quen này</string>
+    <string name="habits_pause_body">Chuỗi ngày được giữ nguyên, và điểm danh trong lúc tạm dừng vẫn được tính.</string>
+    <string name="habits_pause_open">Đến khi tôi tiếp tục</string>
+    <string name="habits_pause_until_date">Đến ngày…</string>
+    <string name="habits_pause_back_on">Tiếp tục từ ngày</string>
     <!-- Thẻ trong chat -->
     <string name="habits_card_checked_in">Đã điểm danh</string>
     <string name="habits_card_created">Đã tạo thói quen</string>
     <string name="habits_card_renamed">Đã đổi tên thói quen</string>
+    <string name="habits_card_paused">Đã tạm dừng</string>
+    <string name="habits_card_resumed">Đã tiếp tục</string>
     <string name="habits_undo">Hoàn tác</string>
     <string name="habits_check_in">Điểm danh</string>
 </resources>

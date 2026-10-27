@@ -101,6 +101,35 @@ class HabitsChatCardTest {
     }
 
     @Test
+    fun `paused and resumed events parse, and a missing week_paused reads as all false`() {
+        val paused = habitCardOf(chatCard(cardParams(event = "paused") + ("week_paused" to "0000011")))
+        assertEquals(HabitCardEvent.Paused, paused?.event)
+        assertEquals(List(5) { false } + listOf(true, true), paused?.weekPaused)
+        assertEquals(HabitCardEvent.Resumed, habitCardOf(chatCard(cardParams(event = "resumed")))?.event)
+        assertEquals(List(7) { false }, habitCardOf(chatCard(cardParams()))?.weekPaused)
+        // Present but malformed is as malformed as a bad week: not Habits' to draw.
+        assertNull(habitCardOf(chatCard(cardParams() + ("week_paused" to "00011"))))
+    }
+
+    @Test
+    fun `a paused card says so and draws its paused days as dashes, a checked one as checked`() {
+        show(card(cardParams(event = "paused", week = "1111101") + ("week_paused" to "0000011")))
+
+        compose.onNodeWithText(string(R.string.habits_card_paused), useUnmergedTree = true).assertIsDisplayed()
+        dot(MONDAY).assertIsOn()
+        compose.onNodeWithContentDescription(
+            resources.getString(R.string.habits_dot_paused, dateFormat.format(MONDAY.minusDays(1))),
+        ).assertIsOff()
+    }
+
+    @Test
+    fun `a resumed card says so`() {
+        show(card(cardParams(event = "resumed")))
+
+        compose.onNodeWithText(string(R.string.habits_card_resumed), useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
     fun `a check-in card says so, shows the streak and the dots ending on its day, and offers Undo`() {
         show(card(cardParams(week = "1111101")))
 

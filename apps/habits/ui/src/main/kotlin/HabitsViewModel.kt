@@ -2,6 +2,7 @@ package com.superin.apps.habits
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.superin.apps.habits.generated.HabitPatch
 import com.superin.apps.habits.generated.HabitStats
 import com.superin.apps.habits.generated.HabitSummary
 import com.superin.platform.sdk.UserMessage
@@ -37,7 +38,10 @@ data class HabitsContent(
     val today: LocalDate,
     val detail: HabitDetail? = null,
 ) {
-    val doneToday: Int get() = habits.count { it.checkedToday }
+    /** The habits not paused: the done-today line counts these only (plan 2c ruling 9). */
+    val activeCount: Int get() = habits.count { !it.paused }
+
+    val doneToday: Int get() = habits.count { !it.paused && it.checkedToday }
 }
 
 class HabitsViewModel(private val api: HabitsApi, private val today: () -> LocalDate = LocalDate::now) :
@@ -84,6 +88,14 @@ class HabitsViewModel(private val api: HabitsApi, private val today: () -> Local
 
     fun rename(id: String, name: String, onSuccess: () -> Unit = {}) =
         mutate(id, onSuccess) { put(api.rename(id, name, it)) }
+
+    /** Pauses from today; [resumeOn] is the first day back (after today), null until [resume]. */
+    fun pause(id: String, resumeOn: LocalDate?, onSuccess: () -> Unit = {}) = mutate(id, onSuccess) {
+        put(api.patch(id, HabitPatch(paused = true, resumeOn = resumeOn?.toString()), it))
+    }
+
+    /** Ends the pause: today counts as active again. */
+    fun resume(id: String) = mutate(id, onSuccess = {}) { put(api.patch(id, HabitPatch(paused = false), it)) }
 
     /** Checks [day] in when [checked], out otherwise. */
     fun toggle(id: String, day: LocalDate, checked: Boolean) = mutate(id, onSuccess = {}) {

@@ -24,6 +24,9 @@ internal val HABITS_MESSAGES = mapOf(
     "habits_not_found" to UserMessage(R.string.habits_not_found),
     "habits_limit_reached" to UserMessage(R.string.habits_limit_reached),
     "habits_bad_day" to UserMessage(R.string.habits_bad_day),
+    "habits_not_paused" to UserMessage(R.string.habits_not_paused),
+    "habits_invalid_resume_on" to UserMessage(R.string.habits_invalid_resume_on),
+    "habits_nothing_to_change" to UserMessage(R.string.habits_nothing_to_change),
 )
 
 /**
@@ -45,9 +48,16 @@ class HabitsApi(http: PlatformHttp) {
         setBody(HabitIn(name = name))
     }.body()
 
-    suspend fun rename(id: String, name: String, today: LocalDate): HabitSummary = client.patch("$HABITS_PATH/$id") {
+    suspend fun rename(id: String, name: String, today: LocalDate): HabitSummary =
+        patch(id, HabitPatch(name = name), today)
+
+    /**
+     * Any of a rename, a pause (paused=true, resume_on the first day back or null for open-ended) and
+     * a resume (paused=false). Fields left null are not sent.
+     */
+    suspend fun patch(id: String, body: HabitPatch, today: LocalDate): HabitSummary = client.patch("$HABITS_PATH/$id") {
         parameter("today", today)
-        setBody(HabitPatch(name = name))
+        setBody(body)
     }.body()
 
     /** The habit and its whole history; there is no undo (spec §3.5). */

@@ -3,6 +3,7 @@ package com.superin.apps.habits
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.fadeIn
@@ -63,11 +64,13 @@ internal fun twelveWeeks(today: LocalDate, firstDay: DayOfWeek): List<List<Local
 }
 
 /**
- * A habit's detail (spec §3.5): its streak, best streak and total, the last twelve weeks, Rename
- * and Delete. Delete asks first: a habit's history cannot be brought back.
+ * A habit's detail (spec §3.5): its streak, best streak and total, the last twelve weeks, Pause or
+ * Resume, Rename and Delete. Delete asks first: a habit's history cannot be brought back. Pause sits
+ * above it, full width (Fable gate 2c item 4): the gentler choice a user reaching for Delete sees first.
  *
- * @param error a failed Delete standing over the list, drawn here because the scrim hides the
- *   screen's snackbar. [HabitsScreen] passes it only once Delete was tried.
+ * @param error a failed Delete or Resume standing over the list, drawn here because the scrim hides
+ *   the screen's snackbar. [HabitsScreen] passes it only once one was tried.
+ * @param onPause hands over to the pause sheet; [onResume] resumes at once.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -76,6 +79,8 @@ internal fun HabitSheet(
     detail: HabitDetail,
     today: LocalDate,
     error: UserMessage?,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit,
     onDismiss: () -> Unit,
@@ -99,6 +104,17 @@ internal fun HabitSheet(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.semantics { heading() },
             )
+            val subtitle = pausedSubtitle(habit)
+            AnimatedRow(subtitle, topGap = Spacing.xs) { label ->
+                Crossfade(label, animationSpec = Motion.fast(), label = "sheetPaused") {
+                    Text(
+                        it,
+                        Modifier.semanticsOnlyWhen(it == label),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = SuperinTheme.colors.label2,
+                    )
+                }
+            }
             // Stats that failed to load leave only the error: the block shrinks away, its gap with it.
             // The gaps sit inside each animated block (not spacedBy) so none hops when a block leaves.
             val statsShown = detail.stats != null || detail.error == null
@@ -138,7 +154,25 @@ internal fun HabitSheet(
                 }
             }
             AnimatedRow(detail.error ?: error, topGap = Spacing.md) { SuperinInlineError(it) }
-            Row(Modifier.fillMaxWidth().padding(top = Spacing.md), verticalAlignment = Alignment.CenterVertically) {
+            // Tonal while active, filled while paused: Resume is then the one thing to do here.
+            AnimatedContent(
+                habit.paused,
+                Modifier.fillMaxWidth().padding(top = Spacing.base),
+                transitionSpec = { fadeIn(Motion.fast()) togetherWith fadeOut(Motion.fast()) },
+                label = "pauseAction",
+            ) { paused ->
+                val current = Modifier.fillMaxWidth().semanticsOnlyWhen(paused == habit.paused)
+                if (paused) {
+                    Button(onClick = onResume, current, shape = PillShape) {
+                        Text(stringResource(R.string.habits_resume))
+                    }
+                } else {
+                    FilledTonalButton(onClick = onPause, current, shape = PillShape) {
+                        Text(stringResource(R.string.habits_pause))
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(top = Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(
                     onClick = { confirmDelete = true },
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
