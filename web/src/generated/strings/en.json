@@ -646,6 +646,7 @@
   "reminders_add": "Add reminder",
   "reminders_edit": "Edit reminder",
   "reminders_cd_delete": "Delete %1$s",
+  "reminders_cd_clear_end": "Remove end day",
   "reminders_save": "Save",
   "reminders_cancel": "Cancel",
   "reminders_field_text": "Remind me to…",

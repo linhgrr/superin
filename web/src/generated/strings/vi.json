@@ -640,6 +640,7 @@
   "reminders_add": "Thêm lời nhắc",
   "reminders_edit": "Sửa lời nhắc",
   "reminders_cd_delete": "Xoá %1$s",
+  "reminders_cd_clear_end": "Bỏ ngày kết thúc",
   "reminders_save": "Lưu",
   "reminders_cancel": "Huỷ",
   "reminders_field_text": "Nhắc tôi…",

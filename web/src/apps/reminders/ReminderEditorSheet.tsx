@@ -46,14 +46,16 @@ const toggled = (days: readonly number[], day: number) => (days.includes(day) ? 
  * error lines, the text, the repeat rule, then the date (and a repeat's end) and time. The draft lives in RemindersRoute, which decides
  * what Save calls.
  *
+ * @param today the user's day ("YYYY-MM-DD"): no end before it can be picked, nor before the start.
  * @param problem the first rule the draft breaks against the clock as of its last change; Save waits for none.
  * @param error the failure standing over the list, drawn here because the scrim hides the snackbar; passed only
  *   once Save was tried.
  */
-export function ReminderEditorSheet({ open, isNew, draft, dirty, problem, error, onDraft, onSave, onDismiss }: {
+export function ReminderEditorSheet({ open, isNew, draft, today, dirty, problem, error, onDraft, onSave, onDismiss }: {
   open: boolean;
   isNew: boolean;
   draft: ReminderDraft;
+  today: string;
   dirty: boolean;
   problem: DraftProblem | null;
   error: UserMessage | null;
@@ -166,16 +168,18 @@ export function ReminderEditorSheet({ open, isNew, draft, dirty, problem, error,
           />
           {/* Directly under Start, so the two read as one date range (iOS Calendar's End Repeat). A repeat's row only:
               it eases in and out with the kind, its separator inside, so a one-time draft shows exactly Date and Time.
-              No day before the start can be picked; the picker's own Clear goes back to "Never". A start since moved
-              past the end shows the problem line instead. */}
+              No day before the start, or before today, can be picked (an end already past would leave nothing to send);
+              the remove button, or the picker's own Clear, goes back to "Never". A start since moved past the end shows
+              the problem line instead. */}
           <AnimatedRow shown={draft.kind !== "once"}>
             <DateRow
               label={t("reminders_field_ends")}
               value={draft.until}
-              min={draft.date}
+              min={draft.date > today ? draft.date : today}
               placeholder={t("reminders_ends_never")}
               onChange={(until) => onDraft({ ...draft, until })}
               onClear={() => onDraft({ ...draft, until: null })}
+              clearLabel={t("reminders_cd_clear_end")}
               separator
             />
           </AnimatedRow>

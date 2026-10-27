@@ -174,6 +174,7 @@ export function RemindersScreen({
           open={editor.open}
           isNew={editor.target === NEW_REMINDER}
           draft={editor.draft}
+          today={today}
           dirty={!sameDraft(editor.draft, editor.seed)}
           problem={draftProblem(editor.draft, editor.now, timeZone)}
           // Only once Save was tried in this editor: before that, a standing error is a refresh's.

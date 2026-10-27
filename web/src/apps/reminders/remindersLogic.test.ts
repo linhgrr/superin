@@ -43,13 +43,13 @@ test("a repeat that ends this year names its last day without the year", () => {
   const base = repeatSummary(en, "day", 1, [], null, "07:00", null, TODAY);
   expect(repeatSummary(en, "day", 1, [], null, "07:00", "2026-10-31", TODAY)).toBe(`${base} until Oct 31`);
   const viBase = repeatSummary(vi, "day", 1, [], null, "07:00", null, TODAY);
-  expect(repeatSummary(vi, "day", 1, [], null, "07:00", "2026-10-31", TODAY)).toBe(`${viBase} đến 31 thg 10`);
+  expect(repeatSummary(vi, "day", 1, [], null, "07:00", "2026-10-31", TODAY)).toBe(`${viBase}, đến hết 31 thg 10`);
 });
 test("a repeat that ends in another year names the year too", () => {
   const base = repeatSummary(en, "day", 1, [], null, "07:00", null, TODAY);
   expect(repeatSummary(en, "day", 1, [], null, "07:00", "2027-10-31", TODAY)).toBe(`${base} until Oct 31, 2027`);
   const viBase = repeatSummary(vi, "day", 1, [], null, "07:00", null, TODAY);
-  expect(repeatSummary(vi, "day", 1, [], null, "07:00", "2027-10-31", TODAY)).toBe(`${viBase} đến 31 thg 10, 2027`);
+  expect(repeatSummary(vi, "day", 1, [], null, "07:00", "2027-10-31", TODAY)).toBe(`${viBase}, đến hết 31 thg 10, 2027`);
 });
 test("the list row names a repeat's end", () => {
   const r = reminder({ every: "day", interval: 1, time: "07:00", start: "2026-09-24", tz: zone, until: "2026-10-31" });
