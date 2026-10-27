@@ -20,23 +20,61 @@ from server.sdk import (
     utc_now,
 )
 
-from .models import REMINDER_TYPE, ReminderText, to_out
+from .api import save
+from .models import REMINDER_TYPE, ReminderIn, ReminderText, to_out
+
+# The format sentences reminders.add and reminders.update share, so the two never describe a field differently.
+_TIME = "time is HH:MM (24h) in the user's timezone."
+_REPEAT_FIELDS = (
+    "interval means every N of those; weekdays (0=Mon..6=Sun) only with week; month_day "
+    "(1-31, a shorter month uses its last day) only with month;"
+)
+# Capture smarts spec §2 and §3: the model judges; these sentences only say what the choices mean.
+_BARE_HOUR = (
+    " A bare hour that could be morning or evening ('5h', 'at 7'): judge it from what the"
+    " reminder is and the conversation; ask with chat.ask only when you cannot tell."
+)
+_TO_CHANGE = (
+    " To change a reminder the user already has (its text, time, day or repeat), use reminders.update with its id;"
+    " never delete it and add it again."
+)
 
 _ADD = (
     "Create a reminder that notifies the user at a local time, once or on a repeat. "
-    "time is HH:MM (24h) in the user's timezone. For a one-time reminder give date "
+    + _TIME
+    + " For a one-time reminder give date "
     "(YYYY-MM-DD) and leave every unset. For a repeat set every to day, week or month; "
-    "interval means every N of those; weekdays (0=Mon..6=Sun) only with week; month_day "
-    "(1-31, a shorter month uses its last day) only with month; date is then the first "
+    + _REPEAT_FIELDS
+    + " date is then the first "
     "day it may fire (default today). Returns next_fire_local so you can confirm it."
-    # Capture smarts spec §2 and §3: the model judges; these sentences only say what the choices mean.
     " When the user gave a day but no time, use 09:00 and say in the reply that it is set for 09:00 and they can"
-    " ask for another time. A bare hour that could be morning or evening ('5h', 'at 7'): judge it from what the"
-    " reminder is and the conversation; ask with chat.ask only when you cannot tell. A reminder is a ping at a"
+    " ask for another time." + _BARE_HOUR + " A reminder is a ping at a"
     " moment with nothing to tick off (take medicine, call mom, pick up the kids), and anything that repeats."
     " Something to get done and tick off (submit the report, pay Nam back) is a task: use todo.add when it is"
     " installed. The word 'remind' ('nhac') alone does not decide it; judge by what the thing is, and say in the"
-    " reply where you put it."
+    " reply where you put it." + _TO_CHANGE
+)
+
+_UPDATE = (
+    "Change a reminder the user already has, in place: its text, time, day or repeat. reminder_id is the id from"
+    " reminders.list. Give only the fields that change; every field left out keeps its stored value, and the"
+    " reminder keeps its id. "
+    + _TIME
+    + " date is YYYY-MM-DD. A one-time reminder stays one-time unless you give every: a new time or date moves its"
+    " moment, and a time alone keeps its day. Setting every to day, week or month makes it a repeat or changes the"
+    " repeat; "
+    + _REPEAT_FIELDS
+    + " when you give every, interval (default 1), weekdays and month_day come only from this call, never from the"
+    " stored repeat, so give every one the user wants. On a repeat without every, date moves the first day it may"
+    " fire, and time, interval, weekdays or month_day change just that part. A repeat stays a repeat. A day given"
+    " with no time keeps its stored time; the 09:00 default is only for a new reminder."
+    + _BARE_HOUR
+    + " Returns the reminder as reminders.list shows it, with next_fire_local: name that time in the reply."
+    " nothing_to_change means no field was sent: send the field the user asked to change. time_in_past means the"
+    " new moment of a one-time reminder has already gone: ask for a later one. invalid_schedule lists the fields"
+    " that do not fit together (fields every: interval, weekdays and month_day on a one-time reminder need every)."
+    " timezone_unknown means the user's timezone is not known. The result not_found lists the reminders as"
+    " candidates: pick the one the user meant and call again with its id, or ask them."
 )
 
 
@@ -49,12 +87,14 @@ def _result(ctx: AppContext, schedule: Schedule) -> dict:
     return out
 
 
-def _card(text: str, schedule: Schedule) -> dict:
+def _card(text: str, schedule: Schedule, event: Literal["added", "updated"]) -> dict:
     # Reminders' own keys for its ChatCard (apps/reminders/ui): which reminder, when it next
-    # fires, and the repeat as data so the client can word it in the user's language.
+    # fires, and the repeat as data so the client can word it in the user's language. event
+    # tells an added reminder from a changed one (Fable gate 2a item 1); older clients ignore it.
     params = {
         "reminderId": schedule.key,
         "nextFireAt": str(int(as_utc(schedule.next_fire_at).timestamp() * 1000)),
+        "event": event,
     }
     repeat = schedule.repeat
     if repeat is not None:
@@ -113,13 +153,14 @@ async def reminders_add(
         raise
     out = _result(ctx, schedule)
     # A card, not a sentence: the backend emits no prose (AGENTS.md).
-    out["display"] = _card(text, schedule)
+    out["display"] = _card(text, schedule, "added")
     return out
 
 
 @tool(
     "reminders.list",
-    "List the user's reminders with their next fire time. Each row has its id, which reminders.delete needs.",
+    "List the user's reminders with their next fire time. Each row has its id, which reminders.update (to change"
+    " its text, time, day or repeat) and reminders.delete need.",
     read_only=True,
 )
 async def reminders_list(ctx: AppContext) -> list[dict]:
@@ -144,15 +185,84 @@ async def _miss(ctx: AppContext) -> dict:
     return not_found("reminder", [_candidate(ctx, s) for s in schedules[:MISS_ROWS]], total=len(schedules))
 
 
+async def _stored(ctx: AppContext, reminder_id: str) -> Schedule | None:
+    return next((s for s in await ctx.schedules() if s.key == reminder_id), None)
+
+
+@tool("reminders.update", _UPDATE)
+async def reminders_update(
+    ctx: AppContext,
+    reminder_id: str,
+    text: ReminderText | None = None,
+    time: str | None = None,
+    date: Date | None = None,
+    every: Literal["day", "week", "month"] | None = None,
+    interval: int | None = None,
+    weekdays: list[int] | None = None,
+    month_day: int | None = None,
+) -> dict:
+    if all(v is None for v in (text, time, date, every, interval, weekdays, month_day)):
+        return {"error": "nothing_to_change"}
+    if ctx.timezone is None:
+        return {"error": "timezone_unknown"}
+    schedule = await _stored(ctx, reminder_id)
+    if schedule is None:
+        return await _miss(ctx)
+    zone = ZoneInfo(ctx.timezone)
+    stored = schedule.repeat
+    # A one-time reminder's moment on the user's clock: the date and time reminders.add took.
+    local = schedule.at.astimezone(zone) if schedule.at is not None else None
+    at: datetime | None = None
+    repeat: Repeat | None = None
+    try:
+        if every is not None:
+            # Fable gate 2a item 5: a new repeat takes interval, weekdays and month_day from this call only; the
+            # stored ones may belong to another kind of repeat.
+            repeat = Repeat(
+                every=every,
+                interval=1 if interval is None else interval,
+                weekdays=weekdays,
+                month_day=month_day,
+                time=time or (stored.time if stored is not None else local.strftime("%H:%M")),
+                start=date or (stored.start if stored is not None else local.date()),
+                tz=ctx.timezone,
+            )
+        elif stored is not None:
+            given = {"time": time, "start": date, "interval": interval, "weekdays": weekdays, "month_day": month_day}
+            changes = {field: value for field, value in given.items() if value is not None}
+            repeat = Repeat.model_validate({**stored.model_dump(), **changes, "tz": ctx.timezone})
+        elif interval is not None or weekdays is not None or month_day is not None:
+            return {"error": "invalid_schedule", "fields": ["every"]}
+        elif time is None and date is None:
+            at = schedule.at
+        else:
+            clock = Time.fromisoformat(time) if time is not None else local.time()
+            at = datetime.combine(date or local.date(), clock, tzinfo=zone)
+            if at <= utc_now():
+                return {"error": "time_in_past"}
+        body = ReminderIn(text=text or schedule.params.get("text", ""), at=at, repeat=repeat)
+        # PUT /reminders/{id}'s write, under the stored key: the reminder keeps its id.
+        schedule = await save(ctx, schedule.key, body)
+    except ValidationError as exc:  # before ValueError: pydantic's ValidationError subclasses it
+        return {"error": "invalid_schedule", "fields": [".".join(map(str, e["loc"])) or "repeat" for e in exc.errors()]}
+    except ValueError:
+        return {"error": "invalid_schedule", "fields": ["time"]}
+    except AppError as exc:
+        return {"error": exc.code}
+    out = _result(ctx, schedule)
+    out["display"] = _card(body.text, schedule, "updated")
+    return out
+
+
 @tool(
     "reminders.delete",
     "Delete one reminder by its id (from reminders.list), only when the user asks. Returns the deleted id. "
     + CONFIRM_RULE
     + " The result not_found lists the reminders as candidates: pick the one the user meant and call again with its"
-    " id, or ask them.",
+    " id, or ask them. To change a reminder instead, use reminders.update; never delete it and add it again.",
 )
 async def reminders_delete(ctx: AppContext, reminder_id: str, confirm: str | None = None) -> dict:
-    schedule = next((s for s in await ctx.schedules() if s.key == reminder_id), None)
+    schedule = await _stored(ctx, reminder_id)
     if schedule is None:
         return await _miss(ctx)
     target = _candidate(ctx, schedule)
@@ -166,4 +276,4 @@ async def reminders_delete(ctx: AppContext, reminder_id: str, confirm: str | Non
     return {"deleted": schedule.key}
 
 
-TOOLS = [reminders_add, reminders_list, reminders_delete]
+TOOLS = [reminders_add, reminders_list, reminders_update, reminders_delete]
