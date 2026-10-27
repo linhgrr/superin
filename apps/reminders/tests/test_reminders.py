@@ -447,3 +447,156 @@ async def test_the_reminder_tools_point_to_update_for_a_change(reminders_app):
     for t in tools.TOOLS:
         assert t.__tool__.description.isascii(), t.__tool__.name
     assert tools.reminders_update in tools.TOOLS
+
+
+# Plan 2b: repeats that end (until, clear_until, schedule_ended).
+
+
+def _today() -> date:
+    return datetime.now(ZoneInfo(TZ)).date()
+
+
+async def test_the_tool_adds_a_repeat_with_an_end(reminders_app):
+    tools = _tools()
+    until = _today() + timedelta(days=4)
+
+    result = await tools.reminders_add(_ctx(), text="Uống thuốc", time="20:00", every="day", until=until)
+
+    assert result["repeat"]["until"] == until.isoformat()
+    assert result["display"]["params"]["until"] == until.isoformat()
+    [row] = await tools.reminders_list(_ctx())
+    assert row["repeat"]["until"] == until.isoformat()
+
+
+async def test_add_refuses_until_without_a_repeat_or_before_the_first_day(reminders_app):
+    tools = _tools()
+    tomorrow = _tomorrow()
+
+    no_repeat = await tools.reminders_add(_ctx(), text="x", time="09:00", date=tomorrow, until=tomorrow)
+    assert no_repeat == {"error": "invalid_schedule", "fields": ["until"]}
+    early = await tools.reminders_add(
+        _ctx(), text="x", time="09:00", every="day", date=tomorrow + timedelta(days=3), until=tomorrow
+    )
+    assert early == {"error": "invalid_schedule", "fields": ["until"]}
+    assert await ScheduledJob.find_all().count() == 0
+
+
+async def test_add_with_an_until_that_leaves_no_fire_is_schedule_ended(reminders_app):
+    today = _today()
+    out = await _tools().reminders_add(_ctx(), text="x", time="00:00", every="day", date=today, until=today)
+
+    assert out == {"error": "schedule_ended"}
+    assert await ScheduledJob.find_all().count() == 0
+
+
+async def test_update_sets_and_clears_the_end_of_a_daily_repeat(reminders_app):
+    tools = _tools()
+    daily = await tools.reminders_add(_ctx(), text="Đi tắm", time="07:00", every="day")
+    until = _today() + timedelta(days=10)
+
+    ended = await tools.reminders_update(_ctx(), reminder_id=daily["id"], until=until)
+    assert ended["repeat"] == {**daily["repeat"], "until": until.isoformat()}
+    assert ended["display"]["params"]["until"] == until.isoformat()
+
+    cleared = await tools.reminders_update(_ctx(), reminder_id=daily["id"], clear_until=True)
+    assert cleared["repeat"] == daily["repeat"] and cleared["repeat"]["until"] is None
+    assert "until" not in cleared["display"]["params"]
+
+
+async def test_a_text_only_update_keeps_the_stored_end(reminders_app):
+    """Fable gate 2b item 4: only clear_until drops the end, never a merge that leaves until out."""
+    tools = _tools()
+    until = _today() + timedelta(days=4)
+    daily = await tools.reminders_add(_ctx(), text="Uống thuốc", time="20:00", every="day", until=until)
+
+    out = await tools.reminders_update(_ctx(), reminder_id=daily["id"], text="Uống thuốc bổ")
+
+    assert out["repeat"]["until"] == until.isoformat()
+
+
+async def test_update_with_a_new_every_keeps_the_stored_end(reminders_app):
+    """Plan 2b ruling 1: an end day belongs to no kind of repeat, so it survives a change of every."""
+    tools = _tools()
+    until = _today() + timedelta(days=20)
+    daily = await tools.reminders_add(_ctx(), text="Đi bơi", time="06:00", every="day", until=until)
+
+    weekly = await tools.reminders_update(_ctx(), reminder_id=daily["id"], every="week", weekdays=[0, 3])
+
+    assert (weekly["repeat"]["every"], weekly["repeat"]["until"]) == ("week", until.isoformat())
+    cleared = await tools.reminders_update(_ctx(), reminder_id=daily["id"], every="day", clear_until=True)
+    assert cleared["repeat"]["until"] is None
+
+
+async def test_a_new_every_whose_kept_end_leaves_no_fire_is_schedule_ended(reminders_app):
+    tools = _tools()
+    today = _today()
+    # Fires today-3 .. today+1; a weekly repeat on today+2's weekday has no day in that span.
+    daily = await tools.reminders_add(
+        _ctx(), text="x", time="07:00", every="day", date=today - timedelta(days=3), until=today + timedelta(days=1)
+    )
+    weekday = (today + timedelta(days=2)).weekday()
+
+    out = await tools.reminders_update(_ctx(), reminder_id=daily["id"], every="week", weekdays=[weekday])
+
+    assert out == {"error": "schedule_ended"}
+    [kept] = await tools.reminders_list(_ctx())
+    assert kept["repeat"] == daily["repeat"]
+
+
+async def test_update_refuses_until_where_it_does_not_fit(reminders_app):
+    tools = _tools()
+    daily = await tools.reminders_add(_ctx(), text="x", time="07:00", every="day")
+    one_shot = await tools.reminders_add(_ctx(), text="y", time="09:00", date=_tomorrow())
+    until = _today() + timedelta(days=5)
+
+    both = await tools.reminders_update(_ctx(), reminder_id=daily["id"], until=until, clear_until=True)
+    assert both == {"error": "invalid_schedule", "fields": ["clear_until"]}
+    once = await tools.reminders_update(_ctx(), reminder_id=daily["id"], every="once", until=until)
+    assert once == {"error": "invalid_schedule", "fields": ["until"]}
+    once_clear = await tools.reminders_update(_ctx(), reminder_id=daily["id"], every="once", clear_until=True)
+    assert once_clear == {"error": "invalid_schedule", "fields": ["clear_until"]}
+    one_time = await tools.reminders_update(_ctx(), reminder_id=one_shot["id"], until=until)
+    assert one_time == {"error": "invalid_schedule", "fields": ["every"]}
+    unchanged = {r["id"]: (r["repeat"], r["next_fire_at"]) for r in await tools.reminders_list(_ctx())}
+    assert unchanged == {r["id"]: (r["repeat"], r["next_fire_at"]) for r in (daily, one_shot)}
+
+
+async def test_update_to_an_until_that_has_passed_is_schedule_ended(reminders_app):
+    tools = _tools()
+    today = _today()
+    daily = await tools.reminders_add(_ctx(), text="x", time="07:00", every="day", date=today - timedelta(days=3))
+
+    out = await tools.reminders_update(_ctx(), reminder_id=daily["id"], until=today - timedelta(days=1))
+
+    assert out == {"error": "schedule_ended"}
+    [kept] = await tools.reminders_list(_ctx())
+    assert kept["repeat"]["until"] is None
+
+
+async def test_the_rest_api_round_trips_until_and_refuses_an_ended_repeat(reminders_client):
+    until = (_today() + timedelta(days=30)).isoformat()
+    body = {"text": "x", "repeat": {**_daily_body()["repeat"], "until": until}}
+    created = await reminders_client.post(BASE, json=body)
+    assert created.status_code == 201
+    assert created.json()["repeat"]["until"] == until
+    [listed] = (await reminders_client.get(BASE)).json()["items"]
+    assert listed == created.json()
+
+    ended = {"text": "x", "repeat": {**_daily_body()["repeat"], "until": "2026-01-05"}}
+    response = await reminders_client.put(f"{BASE}/{listed['id']}", json=ended)
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "schedule_ended"
+    assert (await reminders_client.get(BASE)).json()["items"] == [listed]
+
+
+async def test_the_descriptions_say_how_until_works(reminders_app):
+    tools = _tools()
+    add = tools.reminders_add.__tool__.description
+    update = tools.reminders_update.__tool__.description
+    for d in (add, update):
+        assert "until (YYYY-MM-DD) is the last day it may fire, inclusive, only with a repeat" in d
+        assert "the last day is 4 days after the first fire" in d
+        assert "schedule_ended" in d
+        assert d.isascii()
+    assert "clear_until=true" in update
+    assert "schedule_ended after a changed every" in update
