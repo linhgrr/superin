@@ -245,6 +245,11 @@ async def test_every_expenses_tool_is_registered(expenses_client):
         "expenses.incomes",
         "expenses.income_update",
         "expenses.income_delete",
+        "expenses.loan_update",
+        "expenses.loan_delete",
+        "expenses.account_update",
+        "expenses.account_delete",
+        "expenses.goal_delete",
     } <= names
 
 
@@ -1238,7 +1243,7 @@ async def test_goal_update_keeps_the_funds_emoji(expenses_client, expenses_user,
     c = ctx(expenses_user)
     fund = await _fund(c, "Tết")
     goals = sys.modules["superin_apps.expenses.service.goals"]
-    # No tool sets an emoji: the Funds screen does.
+    # Set as the Funds screen sets it; a goal_update without emoji keeps it.
     await (await goals.find_goal(c, fund["id"])).set({"emoji": "🧧"})
     await t.expenses_goal_update(c, fund["id"], due=date(2027, 2, 6))
     assert (await goals.find_goal(c, fund["id"])).emoji == "🧧"
@@ -1254,7 +1259,7 @@ async def test_goal_update_sets_the_due_date_and_answers_the_pace_on_the_goal_ca
     out = await t.expenses_goal_update(c, house, due=date(2027, 2, 6))
     card = out.pop("display")
     assert out["due"] == "2027-02-06" and out["pace"] == {"per_month": "4000000", "months_left": 5}
-    assert card["params"]["event"] == "goal_added" and card["params"]["due"] == "2027-02-06"
+    assert card["params"]["event"] == "goal_updated" and card["params"]["due"] == "2027-02-06"
     assert len(card["params"]) == 8
     # A past date is allowed (spec 1.1): the fund is then overdue.
     out = await t.expenses_goal_update(c, house, due=date(2026, 1, 6))
@@ -1290,7 +1295,7 @@ async def test_goal_update_answers_dicts_for_a_bad_call(expenses_client, expense
     fixed_today(monkeypatch)
     c = ctx(expenses_user)
     first = await _fund(c, "Tết")
-    assert await t.expenses_goal_update(c, first["id"]) == {"error": "nothing_to_update"}
+    assert await t.expenses_goal_update(c, first["id"]) == {"error": "nothing_to_change"}
     both = await t.expenses_goal_update(c, first["id"], due=date(2027, 2, 6), clear_due=True)
     assert both == {"error": "due_conflict"}
     unknown = await t.expenses_goal_update(c, "Laptop", target=Decimal("1"))
@@ -1375,20 +1380,24 @@ async def test_the_fund_tools_own_the_saving_sentences(expenses_client):
         assert phrase in add
     assert "not an expense" in add and "goal_overdrawn" in add
     upd = t.expenses_goal_update.__tool__.description
-    assert '"dat han quy Mua nha 23/10/2030"' in upd and "never renames or deletes a fund" in upd and upd.isascii()
+    assert '"dat han quy Mua nha 23/10/2030"' in upd and '"doi ten quy xe may thanh quy SH"' in upd and upd.isascii()
+    assert "Funds screen" not in upd and "To delete a fund use expenses.goal_delete." in upd
     assert "The result exists means the user already has a fund" in create
     # Every tool that returns a pace says how to quote it.
     unconverted = "quote it as given, in the fund's currency, and never convert it to other units"
     for text in (create, upd, t.expenses_goals.__tool__.description):
         assert unconverted in text
-    assert "goal_account means the fund's linked account is gone or changed" in upd
+    assert "goal_account means" in upd and "unlink" in upd
     for text in (add, t.expenses_goals.__tool__.description):
-        assert "Renaming or deleting a fund happens on the Funds screen; no tool does it." in text
+        assert "no tool does it" not in text
+        assert "To rename or change a fund use expenses.goal_update; to delete one, expenses.goal_delete." in text
     log = t.expenses_log.__tool__.description
     # Only a create names the fund in words; every other tool takes its id (tool contract v2 §2.3).
     assert "name is the fund's name without the word fund (quy)" in create
     for text in (add, upd, log):
-        assert "without the word fund" not in text and "(or expenses.goals)" in text and "not_found" in text
+        assert "(or expenses.goals)" in text and "not_found" in text
+    for text in (add, log):
+        assert "without the word fund" not in text
     goals = t.expenses_goals.__tool__.description
     assert '"tiet kiem duoc bao nhieu roi"' in goals
     assert "Money put into a fund or taken back out of it is not an expense; use expenses.goal_add." in log
@@ -1405,6 +1414,366 @@ async def test_the_fund_tools_own_the_saving_sentences(expenses_client):
     assert set(t.expenses_goal_update.__tool__.params_schema["required"]) == {"goal_id"}
     assert schema["properties"]["amount"]["type"] == "string"
     assert t.expenses_goals.__tool__.read_only and not t.expenses_goal_add.__tool__.read_only
+
+
+# Wave 2 part 2a: the edits and deletes the REST API already had, as tools.
+
+
+def accounts_module():
+    return sys.modules["superin_apps.expenses.service.accounts"]
+
+
+async def test_loan_update_changes_only_what_is_sent_and_cards_loan_updated(
+    expenses_client, expenses_user, monkeypatch
+):
+    t = tools()
+    fixed_today(monkeypatch)
+    c = ctx(expenses_user)
+    lan = await _lend(c, "Lan", "borrowed", "2000000", due=date(2026, 10, 30), note="tiền nhà")
+    lan.pop("display")
+    out = await t.expenses_loan_update(c, lan["id"], amount=Decimal("200000"))
+    card = out.pop("display")
+    assert out == lan | {"amount": "200000", "remaining": "200000"}
+    assert card == {
+        "app_id": "expenses",
+        "title": "Lan",
+        "params": {
+            "loanId": lan["id"],
+            "person": "Lan",
+            "direction": "borrowed",
+            "amount": "200000",
+            "remaining": "200000",
+            "currency": "VND",
+            "due": "2026-10-30",
+            "event": "loan_updated",
+        },
+    }
+    out = await t.expenses_loan_update(c, lan["id"], person="Lan Anh", clear_due=True, note="")
+    assert (out["person"], out["due"], out["note"], out["amount"]) == ("Lan Anh", None, None, "200000")
+    out = await t.expenses_loan_update(c, lan["id"], direction="lent", currency="USD", date=date(2026, 10, 1))
+    assert (out["direction"], out["currency"], out["date"], out["amount"]) == ("lent", "USD", "2026-10-01", "200000")
+    # One loan, edited in place: no second one was recorded.
+    [row] = (await t.expenses_loans(c))["loans"]
+    assert (row["id"], row["person"], row["amount"]) == (lan["id"], "Lan Anh", "200000")
+
+
+async def test_loan_update_keeps_the_repayments_and_answers_the_services_codes(
+    expenses_client, expenses_user, monkeypatch
+):
+    t = tools()
+    fixed_today(monkeypatch)
+    c = ctx(expenses_user)
+    nam = (await _lend(c, "Nam", date=date(2026, 10, 10)))["id"]
+    await t.expenses_repay(c, nam, Decimal("300000"), date(2026, 10, 15))
+    assert await t.expenses_loan_update(c, nam) == {"error": "nothing_to_change"}
+    both = await t.expenses_loan_update(c, nam, due=date(2026, 11, 1), clear_due=True)
+    assert both == {"error": "due_conflict"}
+    # Below what was already repaid, and a loan dated after its own repayment, are the service's refusals.
+    assert await t.expenses_loan_update(c, nam, amount=Decimal("200000")) == {"error": "repay_over"}
+    assert await t.expenses_loan_update(c, nam, date=date(2026, 10, 16)) == {"error": "repay_before_loan"}
+    assert await t.expenses_loan_update(c, nam, date=date(2026, 10, 22)) == {"error": "future_date"}
+    assert await t.expenses_loan_update(c, nam, date=date(1999, 12, 31)) == {"error": "date_too_old"}
+    out = await t.expenses_loan_update(c, nam, amount=Decimal("400000"))
+    assert (out["remaining"], out["repayments"]) == ("100000", [{"amount": "300000", "date": "2026-10-15"}])
+    expected = not_found(
+        "loan", [{"id": nam, "name": "Nam", "direction": "lent", "currency": "VND", "remaining": "100000"}]
+    )
+    for wrong in ("Nam", "0" * 24):
+        assert await t.expenses_loan_update(c, wrong, amount=Decimal("1")) == expected
+    assert await t.expenses_loan_update(ctx("someone-else"), nam, amount=Decimal("1")) == not_found("loan", [])
+    [row] = (await t.expenses_loans(c))["loans"]
+    assert (row["amount"], row["date"], row["remaining"]) == ("400000", "2026-10-10", "100000")
+
+
+async def test_loan_delete_asks_first_naming_the_amount_and_repayments_then_deletes(
+    expenses_client, expenses_user, monkeypatch
+):
+    t = tools()
+    fixed_today(monkeypatch)
+    c = ctx(expenses_user)
+    nam = (await _lend(c, "Nam"))["id"]
+    await t.expenses_repay(c, nam, Decimal("100000"))
+    asked = await t.expenses_loan_delete(in_chat(c, "t1"), nam)
+    assert asked["error"] == "confirm_needed"
+    assert asked["target"] == {
+        "id": nam,
+        "name": "Nam",
+        "direction": "lent",
+        "currency": "VND",
+        "remaining": "400000",
+        "amount": "500000",
+        "repayment_count": 1,
+    }
+    assert [r["error"] for r in await refusals(t.expenses_loan_delete, c, nam)] == ["confirm_needed"] * 2
+    assert len((await t.expenses_loans(c))["loans"]) == 1
+    assert await confirmed(t.expenses_loan_delete, c, nam) == {"deleted": nam}
+    assert await t.expenses_loans(c, include_settled=True) == {"loans": []}
+    assert await t.expenses_loan_delete(c, nam) == not_found("loan", [])
+
+
+async def test_account_update_renames_in_place_and_keeps_the_balance_and_history(
+    expenses_client, expenses_user, monkeypatch
+):
+    t = tools()
+    fixed_today(monkeypatch)
+    c = ctx(expenses_user)
+    momo = await t.expenses_account_create(c, "Momo", "asset", Decimal("750000"), "VND", "ewallet", date(2026, 10, 1))
+    await t.expenses_balance_set(c, momo["id"], Decimal("800000"))
+    home = await t.expenses_goal_create(c, "Nhà", Decimal("5000000"), "VND", account_id=momo["id"])
+    out = await t.expenses_account_update(c, momo["id"], name="Ví Momo", emoji="👛")
+    card = out.pop("display")
+    assert out == {
+        "id": momo["id"],
+        "name": "Ví Momo",
+        "emoji": "👛",
+        "kind": "asset",
+        "type": "ewallet",
+        "currency": "VND",
+        "balance": "800000",
+        "balance_date": "2026-10-21",
+        "funds_following": ["Nhà"],
+    }
+    assert card["params"] == {
+        "currency": "VND",
+        "net": "800000",
+        "assetsTotal": "800000",
+        "debtsTotal": "0",
+        "change": "",
+        "accountName": "Ví Momo",
+        "accountBalance": "800000",
+        "event": "account_updated",
+    }
+    assert [d for d, _ in (await accounts_module().account_history(c))[momo["id"]]] == [
+        date(2026, 10, 1),
+        date(2026, 10, 21),
+    ]
+    assert [a["name"] for a in (await t.expenses_accounts(c))["accounts"]] == ["Ví Momo"]
+    assert (await t.expenses_goals(c))["goals"][0]["account"] == "Ví Momo"
+    assert home["account"] == "Momo"
+
+
+async def test_account_update_kind_change_defaults_the_type_and_unlinks_its_funds(
+    expenses_client, expenses_user, monkeypatch
+):
+    t = tools()
+    fixed_today(monkeypatch)
+    c = ctx(expenses_user)
+    vcb = await t.expenses_account_create(c, "VCB", "asset", Decimal("3000000"), "VND", "bank", None)
+    await t.expenses_goal_create(c, "Nhà", Decimal("5000000"), "VND", account_id=vcb["id"])
+    assert await t.expenses_account_update(c, vcb["id"]) == {"error": "nothing_to_change"}
+    assert await t.expenses_account_update(c, vcb["id"], type="credit_card") == {
+        "error": "bad_account_type",
+        "types": ["cash", "bank", "ewallet", "savings", "investment", "property", "other"],
+    }
+    out = await t.expenses_account_update(c, vcb["id"], kind="debt")
+    assert (out["kind"], out["type"], out["funds_following"]) == ("debt", "other", ["Nhà"])
+    [fund] = (await t.expenses_goals(c))["goals"]
+    assert (fund["account"], fund["progress"]) == (None, "0")
+    out = await t.expenses_account_update(c, vcb["id"], type="credit_card")
+    assert (out["kind"], out["type"], out["funds_following"]) == ("debt", "credit_card", [])
+    expected = not_found(
+        "account",
+        [{"id": vcb["id"], "name": "VCB", "kind": "debt", "currency": "VND", "balance": "3000000"}],
+    )
+    for wrong in ("VCB", "0" * 24):
+        assert await t.expenses_account_update(c, wrong, name="x") == expected
+    assert await t.expenses_account_update(ctx("someone-else"), vcb["id"], name="x") == not_found("account", [])
+
+
+async def test_account_delete_asks_first_naming_its_funds_then_deletes_it_with_its_history(
+    expenses_client, expenses_user, monkeypatch
+):
+    t = tools()
+    fixed_today(monkeypatch)
+    c = ctx(expenses_user)
+    vcb = await t.expenses_account_create(c, "VCB", "asset", Decimal("3000000"), "VND", "bank", None)
+    await t.expenses_goal_create(c, "Nhà", Decimal("5000000"), "VND", account_id=vcb["id"])
+    await t.expenses_goal_create(c, "Tết", Decimal("5000000"), "VND")
+    asked = await t.expenses_account_delete(in_chat(c, "t1"), vcb["id"])
+    assert asked["error"] == "confirm_needed"
+    assert asked["target"] == {
+        "id": vcb["id"],
+        "name": "VCB",
+        "kind": "asset",
+        "currency": "VND",
+        "balance": "3000000",
+        "funds_following": ["Nhà"],
+    }
+    assert [r["error"] for r in await refusals(t.expenses_account_delete, c, vcb["id"])] == ["confirm_needed"] * 2
+    assert len((await t.expenses_accounts(c))["accounts"]) == 1
+    out = await confirmed(t.expenses_account_delete, c, vcb["id"])
+    assert out == {"deleted": vcb["id"], "funds_following": ["Nhà"]}
+    assert await t.expenses_accounts(c) == {"accounts": []}
+    assert await accounts_module().account_history(c) == {}
+    # The fund stays, unlinked: its progress is what was put into it.
+    assert [(g["name"], g["account"], g["progress"]) for g in (await t.expenses_goals(c))["goals"]] == [
+        ("Nhà", None, "0"),
+        ("Tết", None, "0"),
+    ]
+    assert await t.expenses_account_delete(c, vcb["id"]) == not_found("account", [])
+
+
+async def test_goal_delete_asks_first_naming_its_expenses_and_keeps_them_out_of_the_budget(
+    expenses_client, expenses_user, monkeypatch
+):
+    t = tools()
+    fixed_today(monkeypatch)
+    c = ctx(expenses_user)
+    tet = (await _fund(c, "Tết"))["id"]
+    await t.expenses_goal_add(c, tet, Decimal("2000000"))
+    paid = await t.expenses_log(c, Decimal("500000"), "Bánh chưng", "food", "VND", date(2026, 10, 5), fund_id=tet)
+    asked = await t.expenses_goal_delete(in_chat(c, "t1"), tet)
+    assert asked["error"] == "confirm_needed"
+    assert asked["target"].items() >= {"id": tet, "name": "Tết", "progress": "1500000", "expenses_from_it": 1}.items()
+    assert [r["error"] for r in await refusals(t.expenses_goal_delete, c, tet)] == ["confirm_needed"] * 2
+    assert len((await t.expenses_goals(c))["goals"]) == 1
+    assert await confirmed(t.expenses_goal_delete, c, tet) == {"deleted": tet}
+    assert await t.expenses_goals(c) == {"goals": []}
+    # The expense stays, paid from a fund that has no name now, and the budget still leaves it out.
+    [row] = await t.expenses_list(c, month="2026-10")
+    assert (row["id"], row["fund"], row["fund_name"]) == (paid["id"], tet, None)
+    [vnd] = (await t.expenses_summary(c, month="2026-10"))["figures"]
+    assert (vnd["spent"], vnd["fund_spent"]) == ("0", "500000")
+    assert await t.expenses_goal_delete(c, tet) == not_found("fund", [])
+
+
+async def test_goal_update_renames_and_answers_exists_for_another_funds_name_only(
+    expenses_client, expenses_user, monkeypatch
+):
+    t = tools()
+    fixed_today(monkeypatch)
+    c = ctx(expenses_user)
+    tet = (await _fund(c, "Tết"))["id"]
+    xe = (await _fund(c, "Xe máy"))["id"]
+    out = await t.expenses_goal_update(c, xe, name="SH", emoji="🛵")
+    card = out.pop("display")
+    assert (out["id"], out["name"], out["target"]) == (xe, "SH", "10000000")
+    assert card["params"]["event"] == "goal_updated"
+    assert (card["params"]["name"], card["params"]["emoji"]) == ("SH", "🛵")
+    twin = await t.expenses_goal_update(c, xe, name="tet")
+    assert (twin["error"], twin["entity"], twin["id"], twin["name"]) == ("exists", "fund", tet, "Tết")
+    assert twin["hint"].isascii()
+    # Its own name in another spelling is no twin: the guard looks at the other funds only.
+    assert (await t.expenses_goal_update(c, tet, name="TẾT"))["name"] == "TẾT"
+    assert [g["name"] for g in (await t.expenses_goals(c))["goals"]] == ["TẾT", "SH"]
+
+
+async def test_goal_update_links_an_asset_account_and_unlinks_it(expenses_client, expenses_user, monkeypatch):
+    t = tools()
+    fixed_today(monkeypatch)
+    c = ctx(expenses_user)
+    vcb = await t.expenses_account_create(c, "VCB", "asset", Decimal("3000000"), "VND", "bank", None)
+    visa = await t.expenses_account_create(c, "Visa", "debt", Decimal("100"), "VND", "credit_card", None)
+    chase = await t.expenses_account_create(c, "Chase", "asset", Decimal("100"), "USD", "bank", None)
+    tet = (await _fund(c, "Tết"))["id"]
+    await t.expenses_goal_add(c, tet, Decimal("1000000"))
+    out = await t.expenses_goal_update(c, tet, account_id=vcb["id"])
+    assert (out["account"], out["progress"]) == ("VCB", "3000000")
+    out = await t.expenses_goal_update(c, tet, unlink=True)
+    assert (out["account"], out["progress"]) == (None, "1000000")
+    assert await t.expenses_goal_update(c, tet, account_id=vcb["id"], unlink=True) == {"error": "link_conflict"}
+    assets = [
+        {"id": vcb["id"], "name": "VCB", "kind": "asset", "currency": "VND", "balance": "3000000"},
+        {"id": chase["id"], "name": "Chase", "kind": "asset", "currency": "USD", "balance": "100"},
+    ]
+    for wrong in (visa["id"], "VCB"):
+        out = await t.expenses_goal_update(c, tet, account_id=wrong)
+        assert out == not_found("account", assets, hint=t.ASSETS_ONLY_HINT)
+    assert await t.expenses_goal_update(c, tet, account_id=chase["id"]) == {"error": "goal_account"}
+    # A link whose account is gone answers goal_account on any change until it is relinked or dropped.
+    await t.expenses_goal_update(c, tet, account_id=vcb["id"])
+    await confirmed(t.expenses_account_delete, c, vcb["id"])
+    assert await t.expenses_goal_update(c, tet, target=Decimal("2")) == {"error": "goal_account"}
+    out = await t.expenses_goal_update(c, tet, target=Decimal("2"), unlink=True)
+    assert (out["target"], out["account"], out["progress"]) == ("2", None, "1000000")
+
+
+async def test_the_edit_tools_own_their_sentences_and_the_lists_point_to_them(expenses_client):
+    t = tools()
+    loan_update = t.expenses_loan_update.__tool__
+    for phrase in (
+        "(or expenses.loans)",
+        "never record a second loan",
+        "repay_over",
+        "repay_before_loan",
+        "due_conflict",
+        "nothing_to_change",
+        "future_date",
+        "never converts",
+        "not_found lists the open loans",
+    ):
+        assert phrase in loan_update.description, phrase
+    assert set(loan_update.params_schema["required"]) == {"loan_id"}
+    assert loan_update.params_schema["properties"]["amount"]["anyOf"][0]["type"] == "string"
+    loan_delete = t.expenses_loan_delete.__tool__.description
+    for phrase in (t.CONFIRM_RULE, "repayment_count", "expenses.repay", "not_found lists the open loans"):
+        assert phrase in loan_delete, phrase
+    account_update = t.expenses_account_update.__tool__.description
+    for phrase in (
+        "(or expenses.accounts)",
+        "keeps its balance and its history",
+        "The currency is fixed",
+        "only through expenses.balance_set",
+        "funds_following",
+        "read unlinked",
+        "bad_account_type",
+        "nothing_to_change",
+        "not_found lists the user's accounts",
+    ):
+        assert phrase in account_update, phrase
+    account_delete = t.expenses_account_delete.__tool__.description
+    for phrase in (
+        t.CONFIRM_RULE,
+        "Its balance history is deleted with it",
+        "funds_following",
+        "reads unlinked",
+        "not_found lists the user's accounts",
+    ):
+        assert phrase in account_delete, phrase
+    goal_delete = t.expenses_goal_delete.__tool__.description
+    for phrase in (
+        t.CONFIRM_RULE,
+        "every amount put into it or taken out of it",
+        "no account's balance changes",
+        "stay out of the month's budget",
+        "expenses_from_it",
+        "not_found lists every fund",
+    ):
+        assert phrase in goal_delete, phrase
+    goal_update = t.expenses_goal_update.__tool__
+    for phrase in ("nothing_to_change", "due_conflict", "link_conflict", "exists", "unlink", "goal_account"):
+        assert phrase in goal_update.description, phrase
+    assert "nothing_to_update" not in goal_update.description
+    assert set(goal_update.params_schema["properties"]) == {
+        "goal_id",
+        "target",
+        "due",
+        "clear_due",
+        "name",
+        "emoji",
+        "account_id",
+        "unlink",
+    }
+    loans = t.expenses_loans.__tool__.description
+    assert "expenses.loan_update" in loans and "expenses.loan_delete" in loans
+    accounts = t.expenses_accounts.__tool__.description
+    assert "expenses.account_update" in accounts and "expenses.account_delete" in accounts
+    assert "expenses.goal_delete" in t.expenses_goals.__tool__.description
+    lend = t.expenses_lend.__tool__.description
+    assert "To fix a loan already recorded use expenses.loan_update, never a second expenses.lend" in lend
+    create = t.expenses_account_create.__tool__.description
+    assert "expenses.account_update" in create and "expenses.account_delete" in create
+    for fn in (
+        t.expenses_loan_update,
+        t.expenses_loan_delete,
+        t.expenses_account_update,
+        t.expenses_account_delete,
+        t.expenses_goal_delete,
+    ):
+        tool = fn.__tool__
+        assert tool.description.isascii() and not tool.read_only and fn in t.TOOLS, tool.name
+    for fn in (t.expenses_loan_delete, t.expenses_account_delete, t.expenses_goal_delete):
+        assert "confirm" in fn.__tool__.params_schema["properties"]
 
 
 async def test_log_pays_from_a_fund_by_id_and_its_card_reads_the_category_without_a_limit(
