@@ -86,10 +86,11 @@ export function DateRow({ label, value, min, max, placeholder, onChange, onClear
           <ClearDay
             key="clear"
             label={clearLabel}
-            onClear={() => {
+            onClear={(byKeyboard) => {
               onClear();
-              // The button leaves with the day: focus goes back to the row rather than to the page.
-              input.current?.focus({ preventScroll: true });
+              // The button leaves with the day: a keyboard user's focus goes back to the row rather than to the page.
+              // Not after a tap: focusing a date input inside a tap opens iOS's wheel.
+              if (byKeyboard) input.current?.focus({ preventScroll: true });
             }}
           />
         )}
@@ -102,13 +103,14 @@ export function DateRow({ label, value, min, max, placeholder, onChange, onClear
  * The remove control at a set day's end (LoanSheet's ClearDue): a 44px target over the row's transparent input,
  * growing in and out so the value beside it slides instead of jumping. On its way out it is neither read nor tappable.
  */
-function ClearDay({ label, onClear }: { label?: string; onClear(): void }) {
+function ClearDay({ label, onClear }: { label?: string; onClear(byKeyboard: boolean): void }) {
   const present = useIsPresent();
   return (
     <motion.button
       type="button"
       aria-label={label}
-      onClick={onClear}
+      // detail is 0 for a click the keyboard made (Enter, Space), 1+ for a pointer's.
+      onClick={(event) => onClear(event.detail === 0)}
       aria-hidden={present ? undefined : true}
       tabIndex={present ? undefined : -1}
       style={present ? undefined : { pointerEvents: "none" }}
