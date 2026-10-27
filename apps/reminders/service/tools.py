@@ -66,13 +66,16 @@ _UPDATE = (
     + _REPEAT_FIELDS
     + " when you give every, interval (default 1), weekdays and month_day come only from this call, never from the"
     " stored repeat, so give every one the user wants. On a repeat without every, date moves the first day it may"
-    " fire, and time, interval, weekdays or month_day change just that part. A repeat stays a repeat. A day given"
-    " with no time keeps its stored time; the 09:00 default is only for a new reminder."
+    " fire, and time, interval, weekdays or month_day change just that part. To make a repeat one-time (the user"
+    " wants it just once, e.g. only tomorrow), set every once: it then fires once at date (default: the day it"
+    " would next fire) and time (default: its stored time); never give interval, weekdays or month_day with every"
+    " once. A day given with no time keeps its stored time; the 09:00 default is only for a new reminder."
     + _BARE_HOUR
     + " Returns the reminder as reminders.list shows it, with next_fire_local: name that time in the reply."
     " nothing_to_change means no field was sent: send the field the user asked to change. time_in_past means the"
     " new moment of a one-time reminder has already gone: ask for a later one. invalid_schedule lists the fields"
-    " that do not fit together (fields every: interval, weekdays and month_day on a one-time reminder need every)."
+    " that do not fit together (fields every: interval, weekdays and month_day on a one-time reminder need every;"
+    " with every once, they are named as fields)."
     " timezone_unknown means the user's timezone is not known. The result not_found lists the reminders as"
     " candidates: pick the one the user meant and call again with its id, or ask them."
 )
@@ -196,7 +199,7 @@ async def reminders_update(
     text: ReminderText | None = None,
     time: str | None = None,
     date: Date | None = None,
-    every: Literal["day", "week", "month"] | None = None,
+    every: Literal["once", "day", "week", "month"] | None = None,
     interval: int | None = None,
     weekdays: list[int] | None = None,
     month_day: int | None = None,
@@ -212,10 +215,15 @@ async def reminders_update(
     stored = schedule.repeat
     # A one-time reminder's moment on the user's clock: the date and time reminders.add took.
     local = schedule.at.astimezone(zone) if schedule.at is not None else None
+    repeat_fields = {"interval": interval, "weekdays": weekdays, "month_day": month_day}
     at: datetime | None = None
     repeat: Repeat | None = None
     try:
-        if every is not None:
+        if every == "once":
+            misplaced = [field for field, value in repeat_fields.items() if value is not None]
+            if misplaced:
+                return {"error": "invalid_schedule", "fields": misplaced}
+        if every is not None and every != "once":
             # Fable gate 2a item 5: a new repeat takes interval, weekdays and month_day from this call only; the
             # stored ones may belong to another kind of repeat.
             repeat = Repeat(
@@ -227,17 +235,20 @@ async def reminders_update(
                 start=date or (stored.start if stored is not None else local.date()),
                 tz=ctx.timezone,
             )
-        elif stored is not None:
-            given = {"time": time, "start": date, "interval": interval, "weekdays": weekdays, "month_day": month_day}
+        elif stored is not None and every is None:
+            given = {"time": time, "start": date, **repeat_fields}
             changes = {field: value for field, value in given.items() if value is not None}
             repeat = Repeat.model_validate({**stored.model_dump(), **changes, "tz": ctx.timezone})
-        elif interval is not None or weekdays is not None or month_day is not None:
+        elif stored is None and any(value is not None for value in repeat_fields.values()):
             return {"error": "invalid_schedule", "fields": ["every"]}
-        elif time is None and date is None:
+        elif stored is None and time is None and date is None:
             at = schedule.at
         else:
-            clock = Time.fromisoformat(time) if time is not None else local.time()
-            at = datetime.combine(date or local.date(), clock, tzinfo=zone)
+            # One-time: from its own moment, or, for a repeat made one-time (every once), from its next occurrence,
+            # whose time on the user's clock is the repeat's time.
+            base = local or schedule.next_fire_at.astimezone(zone)
+            clock = Time.fromisoformat(time) if time is not None else base.time()
+            at = datetime.combine(date or base.date(), clock, tzinfo=zone)
             if at <= utc_now():
                 return {"error": "time_in_past"}
         body = ReminderIn(text=text or schedule.params.get("text", ""), at=at, repeat=repeat)

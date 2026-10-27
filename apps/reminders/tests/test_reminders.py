@@ -338,6 +338,52 @@ async def test_update_of_a_repeat_date_moves_its_start(reminders_app):
     assert out["next_fire_local"] == f"{start.isoformat()}T05:30+07:00"
 
 
+async def test_update_once_makes_a_repeat_one_time_at_its_next_occurrence(reminders_app):
+    tools = _tools()
+    weekly = await tools.reminders_add(_ctx(), text="Đi bơi", time="06:00", every="week", weekdays=[0, 2])
+
+    out = await tools.reminders_update(_ctx(), reminder_id=weekly["id"], every="once")
+
+    # By default the next occurrence's day at the stored time: the moment it would have fired anyway.
+    assert (out["id"], out["repeat"], out["next_fire_at"]) == (weekly["id"], None, weekly["next_fire_at"])
+    assert out["at"] == out["next_fire_at"]
+    assert out["next_fire_local"] == weekly["next_fire_local"]
+    assert out["display"]["params"]["event"] == "updated"
+    assert set(out["display"]["params"]) == {"reminderId", "nextFireAt", "event"}
+    assert [r.key for r in await ScheduledJob.find_all().to_list()] == [weekly["id"]]
+
+
+async def test_update_once_takes_a_date_and_time_and_refuses_a_gone_moment(reminders_app):
+    tools = _tools()
+    tomorrow = _tomorrow()
+    daily = await tools.reminders_add(_ctx(), text="Uống thuốc", time="07:00", every="day")
+
+    out = await tools.reminders_update(_ctx(), reminder_id=daily["id"], every="once", date=tomorrow, time="21:30")
+    assert (out["id"], out["repeat"]) == (daily["id"], None)
+    assert out["next_fire_local"] == f"{tomorrow.isoformat()}T21:30+07:00"
+
+    again = await tools.reminders_add(_ctx(), text="Đi tắm", time="07:00", every="day")
+    yesterday = tomorrow - timedelta(days=2)
+    gone = await tools.reminders_update(_ctx(), reminder_id=again["id"], every="once", date=yesterday)
+    assert gone == {"error": "time_in_past"}
+    assert (await ScheduledJob.find_one(ScheduledJob.key == again["id"])).repeat is not None
+
+
+async def test_update_once_refuses_repeat_fields(reminders_app):
+    tools = _tools()
+    daily = await tools.reminders_add(_ctx(), text="Đi tắm", time="07:00", every="day")
+
+    for field, value in (("interval", 2), ("weekdays", [1]), ("month_day", 5)):
+        out = await tools.reminders_update(_ctx(), reminder_id=daily["id"], every="once", **{field: value})
+        assert out == {"error": "invalid_schedule", "fields": [field]}, field
+    [kept] = await tools.reminders_list(_ctx())
+    assert kept["repeat"] == daily["repeat"]
+    # reminders.add keeps its three repeats: a one-time add leaves every unset.
+    assert "once" not in str(tools.reminders_add.__tool__.params_schema)
+    d = tools.reminders_update.__tool__.description
+    assert "every once" in d and d.isascii()
+
+
 async def test_update_answers_errors_as_data(reminders_app):
     tools = _tools()
     one_shot = await tools.reminders_add(_ctx(), text="x", time="09:00", date=_tomorrow())
