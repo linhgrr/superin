@@ -19,7 +19,8 @@ from .schedule import drop_due_schedule, sync_due_schedule
 _DUE = (
     " due_at is the user's local date-time as ISO 8601 with no offset and no Z, such as 2026-10-26T09:00, as on"
     " their clock; a trailing Z or +hh:mm is read as that exact instant and shifts the deadline. Results echo it as"
-    " due_local."
+    " due_local. When the user gave a day but no time, use 09:00 that day and say in the reply that it is set for"
+    " 09:00 and they can ask for another time."
 )
 _MISS = (
     " The result not_found lists the newest tasks as candidates: pick the one the user meant and call again with its"
@@ -64,7 +65,14 @@ async def _miss(ctx: AppContext, hint: str | None = None) -> dict:
     return not_found("task", [_candidate(ctx, t) for t in rows], total=await repo.count(), hint=hint)
 
 
-@tool("todo.add", "Add a new task to the user's to-do list." + _DUE)
+@tool(
+    "todo.add",
+    "Add a new task to the user's to-do list. A task is something to get done and tick off (submit the report, pay"
+    " Nam back, renew the passport); its due_at also sends a notification. A ping at a moment with nothing to tick"
+    " off (take medicine, call mom, pick up the kids), or anything that repeats, is a reminder: use reminders.add"
+    " when it is installed. The word 'remind' ('nhac') alone does not decide it; judge by what the thing is, and"
+    " say in the reply where you put it." + _DUE,
+)
 async def todo_add(ctx: AppContext, title: TaskTitle, due_at: UtcMillis | None = None) -> dict:
     task = await ctx.repo(TodoTask).insert(title=title, due_at=due_at)
     await sync_due_schedule(ctx, task)

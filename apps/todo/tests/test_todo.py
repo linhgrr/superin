@@ -511,3 +511,18 @@ async def test_a_q_that_matches_nothing_lists_the_newest_tasks_with_the_search_h
 
     assert (missed["error"], missed["hint"]) == ("not_found", SEARCH_MISS)
     assert [row["name"] for row in missed["candidates"]] == ["Mua sữa"]
+
+
+async def test_todo_add_says_when_a_reminder_fits_better_and_the_default_time(todo_client):
+    """Capture smarts spec §2 and §3: descriptions only, the model judges."""
+    tools_mod = sys.modules["superin_apps.todo.service.tools"]
+    add = tools_mod.todo_add.__tool__.description
+    for phrase in (
+        "its due_at also sends a notification",
+        "use reminders.add when it is installed",
+        "judge by what the thing is",
+        "use 09:00 that day and say in the reply",
+    ):
+        assert phrase in add, phrase
+    assert "use 09:00 that day and say in the reply" in tools_mod.todo_update.__tool__.description
+    assert add.isascii()
