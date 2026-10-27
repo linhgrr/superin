@@ -41,7 +41,7 @@ export function toUserMessage(e: unknown, pluginMessages: Record<string, UserMes
       case "rate_limited": return { key: "superin_error_rate_limited" };
       case "quota_exceeded": return { key: "superin_error_quota_exceeded" };
       case "invalid_cursor": return { key: "superin_error_invalid_cursor" };
-      case "validation_error": case "bad_request": return { key: "superin_error_invalid_input" };
+      case "validation_error": case "bad_request": case "invalid_answer": return { key: "superin_error_invalid_input" };
       case "conflict": return { key: "superin_error_conflict" };
       case "schedule_limit_reached": return { key: "superin_error_schedule_limit" };
       case "billing_disabled": return { key: "superin_error_billing_unavailable" };

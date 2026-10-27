@@ -5,6 +5,7 @@ import pytest
 
 from server.agent.dispatch import dispatch
 from server.sdk import HINTS, AppContext, exists, not_found
+from server.tests.confirming import confirmed, in_chat, refusals
 
 OTHER = "dev-shopping-other"
 ZERO = "0" * 24
@@ -230,18 +231,26 @@ async def test_a_check_whose_every_id_misses_writes_nothing_and_lists_the_newest
     assert len((await tools.shopping_list(c))["aisles"]["other"]) == 25
 
 
-async def test_remove_deletes_items_and_reports_unknown_ids(tools, shopping_user):
+async def test_remove_asks_first_then_deletes_the_items_the_user_agreed_to(tools, shopping_user):
+    c = ctx(shopping_user)
+    rows = (await add(tools, c, thing("Milk", "dairy_eggs"), thing("Eggs", "dairy_eggs"))).payload["added"]
+    milk, eggs = rows[0]["id"], rows[1]["id"]
+    asked = await tools.shopping_remove(in_chat(c, "t1"), item_ids=[eggs, milk])
+    expected = [{"id": eggs, "name": "Eggs", "quantity": None}, {"id": milk, "name": "Milk", "quantity": None}]
+    assert (asked["error"], asked["target"]) == ("confirm_needed", {"items": expected})
+    assert [r["error"] for r in await refusals(tools.shopping_remove, c, item_ids=[eggs])] == ["confirm_needed"] * 2
+    assert await stored(shopping_user) == {"Milk": None, "Eggs": None}
+    assert await confirmed(tools.shopping_remove, c, item_ids=[eggs, milk]) == {"removed": expected}
+    assert await stored(shopping_user) == {}
+
+
+async def test_remove_with_an_unknown_id_removes_nothing_and_lists_the_misses(tools, shopping_user):
+    # Plan ruling 13: a half-matched request is no request to confirm.
     c = ctx(shopping_user)
     milk = (await add(tools, c, thing("Milk", "dairy_eggs"))).payload["added"][0]["id"]
-
-    assert await tools.shopping_remove(c, item_ids=[milk, ZERO]) == {
-        "removed": [{"id": milk, "name": "Milk", "quantity": None}],
-        "not_found": [ZERO],
-        "candidates": [],
-        "hint": HINTS["item"],
-    }
-    assert await tools.shopping_remove(c, item_ids=[milk]) == not_found("item", []) | {"ids": [milk]}
-    assert await stored(shopping_user) == {}
+    candidate = {"id": milk, "name": "Milk", "quantity": None, "checked": False}
+    assert await tools.shopping_remove(c, item_ids=[milk, ZERO]) == not_found("item", [candidate]) | {"ids": [ZERO]}
+    assert await stored(shopping_user) == {"Milk": None}
 
 
 async def test_clear_checked_removes_only_the_callers_bought_items(tools, shopping_user):
@@ -251,7 +260,7 @@ async def test_clear_checked_removes_only_the_callers_bought_items(tools, shoppi
     await tools.shopping_check(me, item_ids=[mine[0]["id"]])
     await tools.shopping_check(other, item_ids=[theirs[0]["id"]])
 
-    assert await tools.shopping_clear_checked(me) == {"removed": 1}
+    assert await confirmed(tools.shopping_clear_checked, me) == {"removed": 1}
 
     assert await stored(shopping_user) == {"Eggs": None}
     assert await stored(OTHER) == {"Milk": None}
@@ -281,8 +290,9 @@ async def test_the_add_description_steers_the_model(tools):
     assert "exactly as the user typed it" in description and "never make one up" in description
     assert (
         "An already_listed item keeps a quantity it already had; one listed without a quantity takes this add's."
-        " When its row has requested, the user asked for a different amount: tell them what is listed and ask whether"
-        " to change it (shopping.update). Never add the amounts together yourself. list_full means the list holds 300"
+        " When its row has requested, the user asked for a different amount: ask with chat.ask, naming what is listed,"
+        " whether they mean that many in all or that many more, then change it with shopping.update. Never add the"
+        " amounts together yourself. list_full means the list holds 300"
         " items and nothing was added: ask the user to clear bought items."
     ) in description
     update = tools.shopping_update.__tool__.description
@@ -399,3 +409,35 @@ async def test_an_update_miss_lists_the_newest_items_still_to_buy(tools, shoppin
         assert [r["name"] for r in out["candidates"]] == [f"thing {n}" for n in range(24, 4, -1)]
     mine = (await add(tools, c, thing("Milk", "dairy_eggs"))).payload["added"][0]["id"]
     assert await tools.shopping_update(ctx(OTHER), mine, quantity="2") == not_found("item", [])
+
+
+async def test_clear_checked_asks_first_and_a_list_that_changed_asks_again(tools, shopping_user):
+    c = ctx(shopping_user)
+    rows = (await add(tools, c, thing("Milk", "dairy_eggs"), thing("Eggs", "dairy_eggs"))).payload["added"]
+    # Nothing bought: nothing to ask about (plan ruling 14).
+    assert await tools.shopping_clear_checked(c) == {"removed": 0}
+    await tools.shopping_check(c, item_ids=[rows[0]["id"]])
+    asked = await tools.shopping_clear_checked(in_chat(c, "t1"))
+    milk = {"id": rows[0]["id"], "name": "Milk", "quantity": None}
+    assert (asked["error"], asked["target"]) == ("confirm_needed", {"count": 1, "items": [milk]})
+    # Eggs bought after the ask: the yes was for Milk alone, so it asks again.
+    await tools.shopping_check(c, item_ids=[rows[1]["id"]])
+    again = await tools.shopping_clear_checked(in_chat(c, "t2", previous="t1"), confirm=asked["confirm"])
+    assert (again["error"], again["target"]["count"]) == ("confirm_needed", 2)
+    assert await stored(shopping_user) == {"Milk": None, "Eggs": None}
+
+
+async def test_a_yes_whose_items_all_went_before_the_delete_is_the_miss(tools, shopping_user, monkeypatch):
+    # Final fix round: nothing removed is not a success; the items went between the gate and the delete.
+    c = ctx(shopping_user)
+    milk = (await add(tools, c, thing("Milk", "dairy_eggs"))).payload["added"][0]["id"]
+    gate = tools.confirm_gate
+
+    async def gate_then_gone(*args, **kwargs):
+        verdict = await gate(*args, **kwargs)
+        if verdict is None:
+            await models().ShoppingItem.find(models().ShoppingItem.user_id == shopping_user).delete()
+        return verdict
+
+    monkeypatch.setattr(tools, "confirm_gate", gate_then_gone)
+    assert await confirmed(tools.shopping_remove, c, item_ids=[milk]) == not_found("item", []) | {"ids": [milk]}

@@ -1,6 +1,7 @@
 package com.superin.app.chat
 
 import androidx.annotation.StringRes
+import androidx.compose.runtime.Immutable
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.AppPrompt
 import com.superin.platform.sdk.generated.StoreAppOut
@@ -32,8 +33,47 @@ sealed interface ChatStatus {
 
 fun chatStatus(state: ChatUiState): ChatStatus {
     if (!state.streaming) return ChatStatus.Ready
-    val running = state.messages.lastOrNull { !it.fromUser }?.steps?.lastOrNull { it.ok == null }
+    // A waiting step is the user's to answer, not a call still running (chat-ask spec §2).
+    val running = state.messages.lastOrNull { !it.fromUser }?.steps?.lastOrNull { it.ok == null && !it.waiting }
     return if (running != null) ChatStatus.Using(running.tool) else ChatStatus.Thinking
+}
+
+/**
+ * Where an ask stands (chat-ask spec §4.1). Immutable, so an answered ask's chips skip recomposition while a later
+ * turn streams: a List property alone would make the type unstable.
+ */
+@Immutable
+sealed interface AskState {
+    /** The conversation's latest message: its chips take taps. */
+    data object Open : AskState
+
+    /** The next user message answered it: [values] show selected, and nothing takes taps. */
+    @Immutable
+    data class Answered(val values: List<String>) : AskState
+
+    /** Anything else came next: nothing is selected, and nothing takes taps. */
+    data object Closed : AskState
+}
+
+/**
+ * Each asking reply's state, by [ChatMessage.displayKey], read from the transcript so it survives a reload
+ * (presentation.ts askStates). Only an ask with a stored id is drawn: an answer must name it, and a live one gets
+ * its id from `done` (plan ruling 16). The message after it decides: none, open; a user message answering this ask,
+ * answered; anything else, closed.
+ */
+fun askStates(messages: List<ChatMessage>): Map<String, AskState> = buildMap {
+    messages.forEachIndexed { i, m ->
+        val id = m.id
+        if (m.fromUser || m.ask == null || id == null) return@forEachIndexed
+        val next = messages.getOrNull(i + 1)
+        val answer = next?.takeIf { it.fromUser }?.answer
+        val state = when {
+            next == null -> AskState.Open
+            answer != null && answer.to == id -> AskState.Answered(answer.propertyValues)
+            else -> AskState.Closed
+        }
+        put(m.displayKey, state)
+    }
 }
 
 /**

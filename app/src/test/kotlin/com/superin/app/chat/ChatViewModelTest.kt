@@ -5,6 +5,9 @@ import com.superin.app.serverTimeMillis
 import com.superin.platform.sdk.ApiError
 import com.superin.platform.sdk.ApiException
 import com.superin.platform.sdk.UserMessage
+import com.superin.platform.sdk.generated.ChatAnswer
+import com.superin.platform.sdk.generated.ChatAsk
+import com.superin.platform.sdk.generated.ChatAskOption
 import com.superin.platform.sdk.generated.ChatCard
 import com.superin.platform.sdk.generated.ChatEvent
 import com.superin.platform.sdk.generated.ConversationOut
@@ -78,9 +81,18 @@ private class FakeChatApi(
     val messageCursors = mutableListOf<String?>()
     val deleted = mutableListOf<String>()
 
+    /** Each send's message and answer, in order: what the server was told the user said and tapped. */
+    val sent = mutableListOf<Pair<String, ChatAnswer?>>()
+
     private var page = 0
 
-    override fun send(message: String, conversationId: String?, clientMessageId: String?): Flow<ChatEvent> = flow {
+    override fun send(
+        message: String,
+        conversationId: String?,
+        clientMessageId: String?,
+        answer: ChatAnswer?,
+    ): Flow<ChatEvent> = flow {
+        sent += message to answer
         calls++
         lastConversationId = conversationId
         fail?.let { throw it }
@@ -128,6 +140,33 @@ private fun text(t: String) = ChatEvent(type = ChatEvent.Type.text, text = t)
 private fun done(id: String, conv: String) =
     ChatEvent(type = ChatEvent.Type.done, messageId = id, conversationId = conv)
 
+/** Refuses every send with [refusal]; the first read of a transcript is [before], every later one [after]. */
+private class StaleAskChatApi(
+    private val refusal: Throwable,
+    private val before: List<MessageOut>,
+    private val after: List<MessageOut>,
+) : ChatApi {
+    val reads = mutableListOf<String>()
+
+    override fun send(
+        message: String,
+        conversationId: String?,
+        clientMessageId: String?,
+        answer: ChatAnswer?,
+    ): Flow<ChatEvent> = flow { throw refusal }
+
+    override suspend fun conversations(cursor: String?, limit: Int?): ConversationPage = ConversationPage(emptyList())
+
+    override suspend fun messages(conversationId: String, cursor: String?, limit: Int?): MessagePage {
+        reads += conversationId
+        return MessagePage(if (reads.size == 1) before else after)
+    }
+
+    override suspend fun deleteConversation(conversationId: String) = Unit
+
+    override suspend fun report(messageId: String, reason: ReportRequest.Reason, note: String?) = Unit
+}
+
 /** One attempt at a turn: these events, then [fail] if given. */
 private class Attempt(val events: List<ChatEvent>, val fail: Throwable? = null)
 
@@ -136,11 +175,18 @@ private class AttemptsChatApi(vararg attempts: Attempt) : ChatApi {
     private val attempts = attempts.toList()
     val keys = mutableListOf<String?>()
     val conversationIds = mutableListOf<String?>()
+    val answers = mutableListOf<ChatAnswer?>()
 
-    override fun send(message: String, conversationId: String?, clientMessageId: String?): Flow<ChatEvent> = flow {
+    override fun send(
+        message: String,
+        conversationId: String?,
+        clientMessageId: String?,
+        answer: ChatAnswer?,
+    ): Flow<ChatEvent> = flow {
         val attempt = attempts[keys.size]
         keys += clientMessageId
         conversationIds += conversationId
+        answers += answer
         attempt.events.forEach { emit(it) }
         attempt.fail?.let { throw it }
     }
@@ -159,6 +205,12 @@ private class AttemptsChatApi(vararg attempts: Attempt) : ChatApi {
 private fun toolStarted(tool: String) = ChatEvent(type = ChatEvent.Type.tool_started, tool = tool)
 private fun toolFinished(tool: String) = ChatEvent(type = ChatEvent.Type.tool_finished, tool = tool, ok = true)
 private fun toolMissed(tool: String) = ChatEvent(type = ChatEvent.Type.tool_finished, tool = tool, ok = false)
+private fun askEvent(ask: ChatAsk) = ChatEvent(type = ChatEvent.Type.ask, ask = ask)
+
+private val deleteAsk = ChatAsk(
+    question = "Xoa Luong?",
+    options = listOf(ChatAskOption("Xoa", "tok", destructive = true), ChatAskOption("Thoi", "keep")),
+)
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ChatViewModelTest {
@@ -619,12 +671,16 @@ class ChatViewModelTest {
     fun `quotaExhausted resets once a later turn succeeds`() = runTest(dispatcher) {
         var calls = 0
         val api = object : ChatApi {
-            override fun send(message: String, conversationId: String?, clientMessageId: String?): Flow<ChatEvent> =
-                flow {
-                    calls++
-                    if (calls == 1) throw ApiException(ApiError("quota_exceeded"), 429)
-                    emit(done("m", "c"))
-                }
+            override fun send(
+                message: String,
+                conversationId: String?,
+                clientMessageId: String?,
+                answer: ChatAnswer?,
+            ): Flow<ChatEvent> = flow {
+                calls++
+                if (calls == 1) throw ApiException(ApiError("quota_exceeded"), 429)
+                emit(done("m", "c"))
+            }
 
             override suspend fun conversations(cursor: String?, limit: Int?) =
                 throw NotImplementedError("not exercised by ChatViewModel")
@@ -1542,6 +1598,192 @@ class ChatViewModelTest {
         assertEquals(2, api.keys.size)
         assertFalse(vm.state.value.retryable)
         assertFalse(vm.state.value.streaming)
+    }
+
+    @Test
+    fun `an ask event lands on the reply and its unresolved steps end waiting, not failed`() = runTest(dispatcher) {
+        val vm = ChatViewModel(
+            FakeChatApi(
+                listOf(
+                    toolStarted("expenses.income_delete"),
+                    toolMissed("expenses.income_delete"),
+                    text("Xoa Luong?"),
+                    askEvent(deleteAsk),
+                    done("m2", "c1"),
+                ),
+            ),
+        )
+
+        vm.send("xoa luong")
+        advanceUntilIdle()
+
+        val reply = vm.state.value.messages.last()
+        assertEquals(deleteAsk, reply.ask)
+        assertEquals(listOf(ToolStep("expenses.income_delete", waiting = true)), reply.steps)
+    }
+
+    @Test
+    fun `answering sends the labels as the message and the values as the answer to the ask`() = runTest(dispatcher) {
+        val api = FakeChatApi(listOf(done("m3", "c1")))
+        val vm = ChatViewModel(api)
+
+        vm.answer("m2", listOf("Xoa"), listOf("tok"))
+        advanceUntilIdle()
+
+        val answer = ChatAnswer(to = "m2", propertyValues = listOf("tok"))
+        assertEquals(listOf("Xoa" to answer), api.sent)
+        val mine = vm.state.value.messages.first()
+        assertTrue(mine.fromUser)
+        assertEquals("Xoa" to answer, mine.text to mine.answer)
+    }
+
+    @Test
+    fun `a multi answer joins the labels with a comma`() = runTest(dispatcher) {
+        val api = FakeChatApi(listOf(done("m3", "c1")))
+        val vm = ChatViewModel(api)
+
+        vm.answer("m2", listOf("Sua", "Trung"), listOf("i1", "i2"))
+        advanceUntilIdle()
+
+        assertEquals(listOf("Sua, Trung" to ChatAnswer(to = "m2", propertyValues = listOf("i1", "i2"))), api.sent)
+    }
+
+    @Test
+    fun `a retry of an answer sends the same answer again`() = runTest(dispatcher) {
+        val api = AttemptsChatApi(
+            Attempt(emptyList(), fail = ChatStreamTruncatedException()),
+            Attempt(emptyList(), fail = ChatStreamTruncatedException()),
+            Attempt(listOf(done("m3", "c1"))),
+        )
+        val vm = ChatViewModel(api)
+
+        vm.answer("m2", listOf("Xoa"), listOf("tok"))
+        advanceUntilIdle()
+        assertTrue(vm.state.value.retryable)
+        vm.retry()
+        advanceUntilIdle()
+
+        assertEquals(List(3) { ChatAnswer(to = "m2", propertyValues = listOf("tok")) }, api.answers)
+        assertEquals(1, vm.state.value.messages.count { it.fromUser })
+    }
+
+    @Test
+    fun `a refused answer leaves its ask open`() = runTest(dispatcher) {
+        val refusals = listOf(
+            ApiException(ApiError("invalid_answer"), 422),
+            ApiException(ApiError("quota_exceeded"), 429),
+        )
+        refusals.forEach { refusal ->
+            val vm = ChatViewModel(
+                FakeChatApi(
+                    fail = refusal,
+                    transcripts = mapOf(
+                        "c1" to listOf(
+                            message("m1", "user", "xoa luong", "2026-10-26T10:00:00Z"),
+                            message("m2", "assistant", "Xoa Luong?", "2026-10-26T10:00:01Z").copy(ask = deleteAsk),
+                        ),
+                    ),
+                ),
+            )
+            vm.loadConversation("c1")
+            advanceUntilIdle()
+
+            vm.answer("m2", listOf("Xoa"), listOf("tok"))
+            advanceUntilIdle()
+
+            val state = vm.state.value
+            // The tap is gone, not shown as sent: the ask is open again, and the error or quota row says why.
+            assertEquals(listOf("xoa luong", "Xoa Luong?"), state.messages.map { it.text })
+            assertEquals(mapOf("m2" to AskState.Open), askStates(state.messages))
+            assertTrue(state.error != null || state.quotaExhausted)
+            assertFalse(state.retryable)
+        }
+    }
+
+    @Test
+    fun `an answer to a stale ask reloads the conversation`() = runTest(dispatcher) {
+        // Another device answered the ask, so the server refuses this tap; the transcript it now has closes the ask.
+        val asking = listOf(
+            message("m1", "user", "xoa luong", "2026-10-26T10:00:00Z"),
+            message("m2", "assistant", "Xoa Luong?", "2026-10-26T10:00:01Z").copy(ask = deleteAsk),
+        )
+        val answered = asking + listOf(
+            message("m3", "user", "Thoi", "2026-10-26T10:00:05Z").copy(
+                answer = ChatAnswer(to = "m2", propertyValues = listOf("keep")),
+            ),
+            message("m4", "assistant", "Da giu Luong.", "2026-10-26T10:00:06Z"),
+        )
+        val api = StaleAskChatApi(ApiException(ApiError("invalid_answer"), 422), asking, answered)
+        val vm = ChatViewModel(api)
+        vm.loadConversation("c1")
+        advanceUntilIdle()
+
+        vm.answer("m2", listOf("Xoa"), listOf("tok"))
+        advanceUntilIdle()
+
+        val state = vm.state.value
+        assertEquals(listOf("c1", "c1"), api.reads)
+        assertEquals(listOf("xoa luong", "Xoa Luong?", "Thoi", "Da giu Luong."), state.messages.map { it.text })
+        assertEquals(mapOf("m2" to AskState.Answered(listOf("keep"))), askStates(state.messages))
+        // The refusal's error row stays up.
+        assertNotNull(state.error)
+    }
+
+    @Test
+    fun `a refusal other than a stale ask does not reload the conversation`() = runTest(dispatcher) {
+        val asking = listOf(message("m2", "assistant", "Xoa Luong?", "2026-10-26T10:00:01Z").copy(ask = deleteAsk))
+        // A refusal that takes the same branch as invalid_answer (withdrawn, error row): only the code tells them apart.
+        val api = StaleAskChatApi(ApiException(ApiError("validation_error"), 422), asking, asking)
+        val vm = ChatViewModel(api)
+        vm.loadConversation("c1")
+        advanceUntilIdle()
+
+        vm.answer("m2", listOf("Xoa"), listOf("tok"))
+        advanceUntilIdle()
+
+        assertEquals(listOf("c1"), api.reads)
+        assertNotNull(vm.state.value.error)
+    }
+
+    @Test
+    fun `a reopened conversation brings back an ask, its answer and its waiting steps`() = runTest(dispatcher) {
+        val api = FakeChatApi(
+            transcripts = mapOf(
+                "c1" to listOf(
+                    message("m1", "user", "xoa luong", "2026-10-26T10:00:00Z"),
+                    message("m2", "assistant", "Xoa Luong?", "2026-10-26T10:00:01Z").copy(
+                        toolCalls = listOf(ToolCallOut(tool = "expenses.income_delete", ok = false)),
+                        ask = deleteAsk,
+                    ),
+                    message("m3", "user", "Xoa", "2026-10-26T10:00:05Z").copy(
+                        answer = ChatAnswer(to = "m2", propertyValues = listOf("tok")),
+                    ),
+                ),
+            ),
+        )
+        val vm = ChatViewModel(api)
+
+        vm.loadConversation("c1")
+        advanceUntilIdle()
+
+        val (_, asking, answering) = vm.state.value.messages
+        assertEquals(deleteAsk, asking.ask)
+        assertEquals(listOf(ToolStep("expenses.income_delete", waiting = true)), asking.steps)
+        assertEquals(ChatAnswer(to = "m2", propertyValues = listOf("tok")), answering.answer)
+    }
+
+    @Test
+    fun `a turn that ended on a question leaves its unresolved steps waiting, its finished ones as they were`() {
+        val steps = listOf(ToolStep("a"), ToolStep("b", ok = true), ToolStep("c", missed = true))
+
+        val asked = failUnresolvedSteps(steps, asked = true)
+
+        assertEquals(
+            listOf(ToolStep("a", waiting = true), ToolStep("b", ok = true), ToolStep("c", waiting = true)),
+            asked,
+        )
+        // Waiting is settled: ending the turn again does not turn it red.
+        assertEquals(asked, failUnresolvedSteps(asked))
     }
 }
 

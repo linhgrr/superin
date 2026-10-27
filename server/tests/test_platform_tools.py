@@ -1,8 +1,21 @@
+from types import SimpleNamespace
+
 import pytest
 from beanie import init_beanie
 from motor.motor_asyncio import AsyncIOMotorClient
+from pydantic_ai import ModelRetry
+from pydantic_ai.messages import ModelResponse, ToolCallPart
 
-from server.agent.platform_tools import AppOffers, Offer, install_tool, offers_prompt, suggest_tool
+from server.agent.models import ChatAskOption
+from server.agent.platform_tools import (
+    ASK_RULE,
+    AppOffers,
+    Offer,
+    ask_output,
+    install_tool,
+    offers_prompt,
+    suggest_tool,
+)
 from server.config import Settings
 from server.models import UserApp
 from server.sdk import AppContext
@@ -158,3 +171,50 @@ def test_both_descriptions_follow_the_contract():
         assert "not_found" in tool_def.description
     assert "already_installed" in suggest_tool(_offers()).description
     assert "already true" in install_tool(_offers()).description
+
+
+def test_the_ask_tool_follows_the_contract():
+    output = ask_output()
+    assert (output.name, output.max_retries) == ("chat__ask", 2)
+    for phrase in (
+        "ask_currency",
+        "not_found",
+        "confirm_needed",
+        "ends your turn",
+        "1-300",
+        "2-6",
+        "1-40",
+        "1-128",
+        "unique",
+        "destructive",
+        "multi",
+        "plain text",
+    ):
+        assert phrase in output.description, phrase
+    assert output.description.isascii() and ASK_RULE.isascii()
+
+
+def _run(*parts: ToolCallPart) -> SimpleNamespace:
+    """The two RunContext fields chat.ask reads: the run's messages so far and its own call's id."""
+    return SimpleNamespace(messages=[ModelResponse(parts=list(parts))] if parts else [], tool_call_id="ask-1")
+
+
+def test_a_repeated_label_or_value_is_sent_back_to_the_model():
+    fn = ask_output().output
+    a, b = ChatAskOption(label="A", value="a"), ChatAskOption(label="B", value="b")
+    with pytest.raises(ModelRetry, match="same label"):
+        fn(_run(), "Q?", [a, ChatAskOption(label="A", value="z")])
+    with pytest.raises(ModelRetry, match="same value"):
+        fn(_run(), "Q?", [a, ChatAskOption(label="Z", value="a")])
+    assert [o.value for o in fn(_run(), "Q?", [a, b], multi=True).options] == ["a", "b"]
+
+
+def test_an_ask_in_the_same_response_as_another_tool_is_sent_back():
+    # Final review: a delete beside an ask puts a made-up token in the ask, so the model asks after the result.
+    fn = ask_output().output
+    a, b = ChatAskOption(label="A", value="a"), ChatAskOption(label="B", value="b")
+    ask = ToolCallPart("chat__ask", {}, tool_call_id="ask-1")
+    with pytest.raises(ModelRetry, match="same response as another tool"):
+        fn(_run(ToolCallPart("todo__delete", {"task_id": "t1"}, tool_call_id="del-1"), ask), "Q?", [a, b])
+    # Alone, or beside another chat.ask (pydantic-ai keeps the first good one), it stands.
+    assert fn(_run(ask, ToolCallPart("chat__ask", {}, tool_call_id="ask-2")), "Q?", [a, b]).question == "Q?"

@@ -99,3 +99,16 @@ async def consume(user_id: str, bucket: str, limit: int, window_seconds: int) ->
             resets_at=resets_at.isoformat(),
         )
     return used
+
+
+async def refund(user_id: str, bucket: str, window_seconds: int) -> None:
+    """Decrement the *current* window's counter by one, never taking it below zero.
+
+    It does not know which window the unit was spent in: a turn that straddles a window boundary gives a unit back
+    in the new window (and nothing when the new window's counter is still at zero).
+    """
+    window_key, _ = _window(window_seconds)
+    await RateCounter.get_motor_collection().update_one(
+        {"user_id": user_id, "bucket": bucket, "window_key": window_key, "used": {"$gt": 0}},
+        {"$inc": {"used": -1}},
+    )

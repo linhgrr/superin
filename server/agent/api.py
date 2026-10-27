@@ -14,6 +14,7 @@ turn as complete. Clients must ignore event `type`s they do not know.
 
 import asyncio
 from dataclasses import replace
+from functools import partial
 
 from fastapi import APIRouter, Depends, Query, Request, Response
 from pymongo.errors import DuplicateKeyError
@@ -35,6 +36,7 @@ from server.agent.protocol import (
     to_message_out,
 )
 from server.agent.quota import chat_quota
+from server.auth.quota import refund_ai_quota
 from server.entitlements import app_access, entitled_apps
 from server.errors import AppError
 from server.logging_config import get_logger
@@ -92,6 +94,41 @@ async def require_model(request: Request) -> None:
         raise AppError("service_unavailable", status_code=503)
 
 
+async def check_answer(body: ChatRequest, ctx: AppContext = Depends(get_app_context)) -> None:
+    """Refuse an answer that does not fit the conversation's latest ask, before the stream opens (spec §1.4).
+
+    Every check is on structured data: `to` is the latest assistant message and has an ask, every value is one of its
+    option values, none repeats, and a single-choice ask gets exactly one. A retry of a stored message is not checked
+    again: it replays (loop._replay), and by then its own reply is the latest. Declared before `chat_quota`, so a
+    refused answer costs no quota unit.
+    """
+    answer = body.answer
+    if answer is None:
+        return
+    key = body.client_message_id
+    if key and await ctx.repo(Message).find_one(Message.client_message_id == key) is not None:
+        return
+    ask = None
+    if body.conversation_id is not None:
+        latest = (
+            await ctx.repo(Message)
+            .find(Message.conversation_id == body.conversation_id, Message.role == "assistant")
+            .sort("-created_at", "-_id")
+            .limit(1)
+            .to_list()
+        )
+        if latest and str(latest[0].id) == answer.to:
+            ask = latest[0].ask
+    values = answer.values
+    if (
+        ask is None
+        or not set(values) <= {option.value for option in ask.options}
+        or len(set(values)) != len(values)
+        or (not ask.multi and len(values) != 1)
+    ):
+        raise AppError("invalid_answer", status_code=422)
+
+
 @router.post(
     "/chat",
     responses={
@@ -112,6 +149,7 @@ async def chat(
     body: ChatRequest,
     request: Request,
     _model_ok: None = Depends(require_model),
+    _answer_ok: None = Depends(check_answer),
     ctx: AppContext = Depends(chat_quota),
 ) -> EventSourceResponse:
     settings = request.app.state.settings
@@ -162,6 +200,8 @@ async def chat(
         installed_apps=[loaded.manifest.name for loaded in apps],
         offers=offers,
         model=model,
+        # Every turn that reaches the model was charged by chat_quota: a replay returns before it.
+        refund=partial(refund_ai_quota, ctx.user_id),
     )
 
     # The turn runs in a task of its own, not in the response's. A client that stops listening --

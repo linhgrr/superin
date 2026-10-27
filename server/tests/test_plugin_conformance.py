@@ -26,7 +26,7 @@ from httpx import ASGITransport, AsyncClient
 from server.loader import discover_apps
 from server.main import REPO_APPS_DIR, create_app
 from server.models import Entitlement
-from server.sdk import utc_now
+from server.sdk import CONFIRM_RULE, utc_now
 from server.tests.conftest import auth_headers, make_settings
 from server.tests.lifespan import LifespanManager
 
@@ -139,3 +139,38 @@ def test_every_tool_describes_itself_to_the_model_in_english(app_id, tool_def):
         f"tool {tool_def.name!r} has a non-ASCII description: {tool_def.description!r}"
     )
     assert tool_def.description.strip(), f"tool {tool_def.name!r} has no description"
+
+
+# chat-ask spec §3.1: the chat tools that delete or switch something off, and nothing else, take a confirm token.
+_CONFIRMED = {
+    "expenses.delete",
+    "expenses.income_delete",
+    "expenses.category_delete",
+    "expenses.budget_off",
+    "habits.delete",
+    "journal.delete",
+    "notes.delete",
+    "reminders.delete",
+    "shopping.remove",
+    "shopping.clear_checked",
+    "todo.delete",
+}
+
+
+def _takes_confirm(tool_def) -> bool:
+    return "confirm" in tool_def.params_schema.get("properties", {})
+
+
+def test_exactly_the_chat_deletes_take_a_confirm_token():
+    assert {p.values[1].name for p in TOOLS if _takes_confirm(p.values[1])} == _CONFIRMED
+
+
+@pytest.mark.skipif(not TOOLS, reason="no plugin tools in apps/")
+@pytest.mark.parametrize("app_id,tool_def", TOOLS)
+def test_a_tool_that_takes_confirm_states_the_rule_and_never_requires_it(app_id, tool_def):
+    if not _takes_confirm(tool_def):
+        return
+    # Spec §3.4: the same sentence, word for word, in every one of them.
+    assert CONFIRM_RULE in tool_def.description
+    assert "confirm" not in tool_def.params_schema.get("required", [])
+    assert not tool_def.read_only

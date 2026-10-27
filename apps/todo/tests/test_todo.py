@@ -5,7 +5,8 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from server.models import ScheduledJob
-from server.sdk import HINTS, AppContext, not_found, utc_now
+from server.sdk import CONFIRM_HINT, HINTS, AppContext, not_found, utc_now
+from server.tests.confirming import confirmed, in_chat, refusals
 from server.tests.conftest import auth_headers
 
 
@@ -413,7 +414,7 @@ async def test_todo_delete_tool_removes_the_task_and_its_push(todo_client):
     tools_mod = sys.modules["superin_apps.todo.service.tools"]
     task = await _task_due_in(todo_client, "Bỏ", 2)
 
-    assert await tools_mod.todo_delete(AppContext(user_id="dev-todo", app_id="todo"), task["id"]) == {
+    assert await confirmed(tools_mod.todo_delete, AppContext(user_id="dev-todo", app_id="todo"), task["id"]) == {
         "deleted": task["id"]
     }
 
@@ -441,3 +442,37 @@ async def test_todo_list_due_before_returns_only_earlier_deadlines_soonest_first
     listed = await tools_mod.todo_list(AppContext(user_id="dev-todo"), due_before=utc_now() + timedelta(hours=24))
 
     assert [t["title"] for t in listed] == ["overdue", "soon", "tomorrow"]
+
+
+async def test_todo_delete_asks_first_with_the_task_and_refuses_a_bad_token(todo_client):
+    tools_mod = sys.modules["superin_apps.todo.service.tools"]
+    c = AppContext(user_id="dev-todo", app_id="todo")
+    task = await _task_due_in(todo_client, "Bỏ", 2)
+    asked = await tools_mod.todo_delete(in_chat(c, "t1"), task["id"])
+    assert (asked["error"], asked["target"]["id"], asked["target"]["name"]) == ("confirm_needed", task["id"], "Bỏ")
+    assert asked["hint"] == CONFIRM_HINT
+    assert [r["error"] for r in await refusals(tools_mod.todo_delete, c, task["id"])] == ["confirm_needed"] * 2
+    assert len((await todo_client.get("/v1/apps/todo/tasks")).json()["items"]) == 1
+    assert await _due_job(task["id"]) is not None
+
+
+async def test_a_yes_to_a_task_deleted_since_the_ask_is_the_miss(todo_client):
+    # Final fix round: the target went between the ask and the yes, so the yes has nothing to delete.
+    tools_mod = sys.modules["superin_apps.todo.service.tools"]
+    c = AppContext(user_id="dev-todo", app_id="todo")
+    task = await _task_due_in(todo_client, "Bỏ", 2)
+    token = (await tools_mod.todo_delete(in_chat(c, "t1"), task["id"]))["confirm"]
+    await todo_client.delete(f"/v1/apps/todo/tasks/{task['id']}")
+    out = await tools_mod.todo_delete(in_chat(c, "t2", previous="t1"), task["id"], confirm=token)
+    assert out["error"] == "not_found" and "candidates" in out
+
+
+async def test_a_token_issued_for_one_task_never_deletes_another(todo_client):
+    tools_mod = sys.modules["superin_apps.todo.service.tools"]
+    c = AppContext(user_id="dev-todo", app_id="todo")
+    first = await _task_due_in(todo_client, "Một", 2)
+    second = await _task_due_in(todo_client, "Hai", 2)
+    token = (await tools_mod.todo_delete(in_chat(c, "t1"), first["id"]))["confirm"]
+    out = await tools_mod.todo_delete(in_chat(c, "t2", previous="t1"), second["id"], confirm=token)
+    assert out["error"] == "confirm_needed" and out["confirm"] != token and out["target"]["id"] == second["id"]
+    assert len((await todo_client.get("/v1/apps/todo/tasks")).json()["items"]) == 2

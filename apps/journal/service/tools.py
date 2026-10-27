@@ -3,7 +3,7 @@ from zoneinfo import ZoneInfo
 
 from pydantic import TypeAdapter, ValidationError
 
-from server.sdk import AppContext, not_found, tool
+from server.sdk import CONFIRM_RULE, AppContext, confirm_gate, not_found, tool
 
 from .entries import insert_entry, month_entries, month_of, update_entry
 from .models import Entry, EntryText, Month, Mood, to_out
@@ -191,14 +191,25 @@ async def journal_update(
 @tool(
     "journal.delete",
     "Delete a journal entry for good, by its id (from journal.list), only when the user asks. Returns the deleted"
-    " id. not_found lists the newest entries as candidates: pick the one the user meant, or ask them.",
+    " id. "
+    + CONFIRM_RULE
+    + " not_found lists the newest entries as candidates: pick the one the user meant and call again with its id, or"
+    " ask them.",
 )
-async def journal_delete(ctx: AppContext, entry_id: str) -> dict:
-    deleted = await ctx.repo(Entry).delete(entry_id)
-    if deleted is None:
+async def journal_delete(ctx: AppContext, entry_id: str, confirm: str | None = None) -> dict:
+    entry = await ctx.repo(Entry).get(entry_id)
+    if entry is None:
+        return await _miss(ctx)
+    target = _candidate(entry)
+    asked = await confirm_gate(
+        ctx, tool="journal.delete", key={"entry_id": target["id"]}, target=target, confirm=confirm
+    )
+    if asked is not None:
+        return asked
+    if await ctx.repo(Entry).delete(target["id"]) is None:
         return await _miss(ctx)
     # The stored id, whatever spelling of it the model passed.
-    return {"deleted": str(deleted.id)}
+    return {"deleted": target["id"]}
 
 
 TOOLS = [journal_write, journal_list, journal_get, journal_update, journal_delete]

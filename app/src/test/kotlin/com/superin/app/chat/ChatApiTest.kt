@@ -4,6 +4,7 @@ import com.superin.app.JSON_HEADERS
 import com.superin.platform.sdk.ApiException
 import com.superin.platform.sdk.InMemoryTokenStore
 import com.superin.platform.sdk.PlatformHttp
+import com.superin.platform.sdk.generated.ChatAnswer
 import com.superin.platform.sdk.generated.ChatEvent
 import com.superin.platform.sdk.generated.TokenPair
 import io.ktor.client.engine.mock.MockEngine
@@ -25,10 +26,12 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -307,5 +310,34 @@ class ChatApiTest {
         assertEquals("m1", messages.items.single().id)
         assertEquals("older", messages.nextCursor)
         assertTrue(messages.items.single().toolCalls.isNullOrEmpty())
+    }
+
+    @Test
+    fun `an ask event decodes its question and options`() = runTest {
+        val events = chatApi(
+            """data: {"type":"ask","ask":{"question":"Xoa Luong?","options":[""" +
+                """{"label":"Xoa","value":"tok","destructive":true},{"label":"Thoi","value":"keep"}]}}""" + "\n\n" +
+                """data: {"type":"done","message_id":"m","conversation_id":"c"}""" + "\n\n",
+        ).send("x", null).toList()
+
+        val ask = events.first { it.type == ChatEvent.Type.ask }.ask!!
+        assertEquals("Xoa Luong?", ask.question)
+        assertEquals(listOf("tok" to true, "keep" to false), ask.options.map { it.value to (it.destructive == true) })
+    }
+
+    @Test
+    fun `a chat request carries an answer only when there is one`() = runTest {
+        val bodies = mutableListOf<JsonObject>()
+        val api = chatApi(
+            body = """data: {"type":"done","message_id":"m","conversation_id":"c"}""" + "\n\n",
+            onRequest = { request -> bodies += Json.parseToJsonElement((request.body as TextContent).text).jsonObject },
+        )
+
+        api.send("hi", "c", "k-1").toList()
+        api.send("Xoa", "c", "k-2", ChatAnswer(to = "m2", propertyValues = listOf("tok"))).toList()
+
+        // A typed message sends no answer at all: the generated default is null and PlatformJson leaves defaults out.
+        assertFalse("answer" in bodies[0])
+        assertEquals(Json.parseToJsonElement("""{"to":"m2","values":["tok"]}"""), bodies[1].getValue("answer"))
     }
 }

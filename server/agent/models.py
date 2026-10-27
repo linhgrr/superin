@@ -79,6 +79,39 @@ class ToolCallRecord(BaseModel):
     result_summary: str
 
 
+AskQuestion = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
+AskLabel = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
+AskValue = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=128)]
+
+
+# No docstring: chat.ask's parameter schema is built from this model (platform_tools), and a docstring would land in
+# it as a description the model reads.
+class ChatAskOption(BaseModel):
+    label: AskLabel
+    value: AskValue
+    # Marks the option that deletes or overwrites: the client outlines it in red and never fills it.
+    destructive: bool = False
+
+
+AskOptions = Annotated[list[ChatAskOption], Field(min_length=2, max_length=6)]
+
+
+class ChatAsk(BaseModel):
+    """A question with option chips (chat-ask spec §1): what a run that ends on chat.ask leaves behind."""
+
+    question: AskQuestion
+    options: AskOptions
+    multi: bool = False
+
+
+class ChatAnswer(BaseModel):
+    """A tap on an ask's options (spec §1.4): the asking message's id and the values picked."""
+
+    to: str = Field(min_length=1, max_length=64)
+    # Not stripped: compared exactly with the stored option values.
+    values: list[Annotated[str, StringConstraints(min_length=1, max_length=128)]] = Field(min_length=1, max_length=6)
+
+
 class Conversation(Document):
     user_id: str
     title: str | None = None
@@ -106,6 +139,10 @@ class Message(Document):
     suggested_apps: list[str] = Field(default_factory=list)
     # Apps the agent added in this turn (install-upsell spec §2.5): the client draws an "Added" card with Undo.
     installed_apps: list[str] = Field(default_factory=list)
+    # The question an assistant message ended on (chat-ask spec §1.3); its text is `content` too.
+    ask: ChatAsk | None = None
+    # A user message that tapped an ask's options (spec §1.4): `content` is the labels it shows.
+    answer: ChatAnswer | None = None
     # A user message's id as the client minted it, the same on every retry of that message: what
     # makes a retry replay the turn instead of running its tools again. Null from older clients.
     client_message_id: str | None = None

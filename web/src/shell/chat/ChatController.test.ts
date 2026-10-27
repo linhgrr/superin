@@ -1,20 +1,27 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
 import type { components } from "@/generated/api";
 import { ApiError, ChatStreamTruncatedError } from "@/platform/errors";
 import { memSnapshots, setOnline } from "@/platform/fakeHttp";
 import { OFFLINE_WRITE } from "@/platform/online";
+import { writeSnapshot } from "@/platform/snapshots";
 import type { ChatApi } from "./chatApi";
+import { ChatBubble } from "./ChatBubble";
 import { ChatController } from "./ChatController";
-import { INITIAL_CHAT_STATE, stepsOf } from "./chatLogic";
+import { INITIAL_CHAT_STATE, failUnresolvedSteps, stepsOf } from "./chatLogic";
+import { askStates } from "./presentation";
 import type { ChatEvent } from "./sse";
 
 type Script = (message: string, conversationId: string | null, key: string) => AsyncIterable<ChatEvent>;
 
-function fakeApi(script: Script, extra: Partial<ChatApi> = {}): ChatApi & { sends: [string, string | null, string][] } {
-  const sends: [string, string | null, string][] = [];
+type Answer = components["schemas"]["ChatAnswer"] | null;
+
+function fakeApi(script: Script, extra: Partial<ChatApi> = {}): ChatApi & { sends: [string, string | null, string, Answer][] } {
+  const sends: [string, string | null, string, Answer][] = [];
   return {
     sends,
-    send: (m, c, k) => (sends.push([m, c, k]), script(m, c, k)),
+    send: (m, c, k, a) => (sends.push([m, c, k, a]), script(m, c, k)),
     conversations: async () => ({ items: [], next_cursor: null }) as never,
     messages: async () => ({ items: [], next_cursor: null }) as never,
     deleteConversation: async () => {},
@@ -461,6 +468,165 @@ test("a reopened conversation brings back each turn's cards and steps", async ()
   expect(reply.steps).toEqual([{ tool: "todo.add", ok: true }]);
   expect(reply.cards.map((card) => card.title)).toEqual(["Mua sữa"]);
   expect(reply.suggestedApps).toEqual(["notes"]);
+});
+
+const deleteAsk = (): components["schemas"]["ChatAsk"] => ({
+  question: "Xoa Luong?",
+  // Every field as the wire carries it: the server always sends the defaults.
+  options: [{ label: "Xoa", value: "tok", destructive: true }, { label: "Thoi", value: "keep", destructive: false }],
+  multi: false,
+});
+
+test("an ask event lands on the reply and its unresolved steps end waiting, not failed", async () => {
+  const c = make(fakeApi(() => events(
+    { type: "tool_started", tool: "expenses.income_delete" } as ChatEvent,
+    { type: "tool_finished", tool: "expenses.income_delete", ok: false } as ChatEvent,
+    { type: "text", text: "Xoa Luong?" } as ChatEvent,
+    { type: "ask", ask: deleteAsk() } as ChatEvent,
+    { type: "done", conversation_id: "c1", message_id: "m2" } as ChatEvent,
+  )));
+  c.send("xoa luong");
+  await flush();
+  const reply = c.getState().messages.at(-1)!;
+  expect(reply.ask).toEqual(deleteAsk());
+  expect(reply.steps).toEqual([{ tool: "expenses.income_delete", ok: null, waiting: true }]);
+});
+
+test("answering sends the labels as the message and the values as the answer to the ask", async () => {
+  const api = fakeApi(() => events({ type: "done", conversation_id: "c1", message_id: "m3" } as ChatEvent));
+  const c = make(api);
+  c.answer("m2", ["Xoa"], ["tok"]);
+  await flush();
+  expect(api.sends).toEqual([["Xoa", null, "k1", { to: "m2", values: ["tok"] }]]);
+  expect(c.getState().messages[0]).toMatchObject({ text: "Xoa", fromUser: true, answer: { to: "m2", values: ["tok"] } });
+});
+
+test("a multi answer joins the labels with a comma", async () => {
+  const api = fakeApi(() => events({ type: "done" } as ChatEvent));
+  const c = make(api);
+  c.answer("m2", ["Sua", "Trung"], ["i1", "i2"]);
+  await flush();
+  expect(api.sends[0][0]).toBe("Sua, Trung");
+  expect(api.sends[0][3]).toEqual({ to: "m2", values: ["i1", "i2"] });
+});
+
+test("a retry of an answer sends the same answer again", async () => {
+  let attempt = 0;
+  const api = fakeApi(async function* () {
+    attempt++;
+    if (attempt <= 2) throw new ChatStreamTruncatedError();
+    yield { type: "done" } as ChatEvent;
+  });
+  const c = make(api);
+  c.answer("m2", ["Xoa"], ["tok"]);
+  await flush();
+  await flush();
+  c.retry();
+  await flush();
+  expect(api.sends.map((s) => s[3])).toEqual(Array(3).fill({ to: "m2", values: ["tok"] }));
+  expect(c.getState().messages.filter((m) => m.fromUser)).toHaveLength(1);
+});
+
+test("a refused answer leaves its ask open", async () => {
+  for (const refusal of [new ApiError("invalid_answer", 422), new ApiError("quota_exceeded", 429)]) {
+    const c = make(fakeApi(() => { throw refusal; }, {
+      messages: transcripts({
+        c1: {
+          items: [
+            message("m1", "user", "xoa luong", "2026-10-26T10:00:00Z"),
+            { ...message("m2", "assistant", "Xoa Luong?", "2026-10-26T10:00:01Z"), ask: deleteAsk() },
+          ],
+        },
+      }).messages,
+    }));
+    c.loadConversation("c1");
+    await flush();
+    c.answer("m2", ["Xoa"], ["tok"]);
+    await flush();
+    const state = c.getState();
+    // The tap is gone, not shown as sent: the ask is open again, and the error or quota row says why.
+    expect(state.messages.map((m) => m.text)).toEqual(["xoa luong", "Xoa Luong?"]);
+    expect(askStates(state.messages)).toEqual({ m2: { kind: "open" } });
+    expect(state.error !== null || state.quotaExhausted).toBe(true);
+    expect(state.retryable).toBe(false);
+  }
+});
+
+test("an answer to a stale ask reloads the conversation", async () => {
+  // Another device answered the ask, so the server refuses this tap; the transcript it now has closes the ask.
+  const asking = (): S["MessagePage"] => ({
+    items: [
+      message("m1", "user", "xoa luong", "2026-10-26T10:00:00Z"),
+      { ...message("m2", "assistant", "Xoa Luong?", "2026-10-26T10:00:01Z"), ask: deleteAsk() },
+    ],
+    next_cursor: null,
+  });
+  const answered: S["MessagePage"] = {
+    items: [
+      ...asking().items,
+      { ...message("m3", "user", "Thoi", "2026-10-26T10:00:05Z"), answer: { to: "m2", values: ["keep"] } },
+      message("m4", "assistant", "Da giu Luong.", "2026-10-26T10:00:06Z"),
+    ],
+    next_cursor: null,
+  };
+  const reads: string[] = [];
+  const pagesInOrder = [asking(), answered];
+  const c = make(fakeApi(() => { throw new ApiError("invalid_answer", 422); }, {
+    messages: async (id) => (reads.push(id), pagesInOrder[Math.min(reads.length - 1, 1)]),
+  }));
+  c.loadConversation("c1");
+  await flush();
+  c.answer("m2", ["Xoa"], ["tok"]);
+  await flush();
+  await flush();
+  const state = c.getState();
+  expect(reads).toEqual(["c1", "c1"]);
+  expect(state.messages.map((m) => m.text)).toEqual(["xoa luong", "Xoa Luong?", "Thoi", "Da giu Luong."]);
+  expect(askStates(state.messages)).toEqual({ m2: { kind: "answered", values: ["keep"] } });
+  // The refusal's error row stays up.
+  expect(state.error).not.toBeNull();
+});
+
+test("a refusal other than a stale ask does not reload the conversation", async () => {
+  const reads: string[] = [];
+  // A refusal that takes the same branch as invalid_answer (withdrawn, error row), so only the code tells them apart.
+  const c = make(fakeApi(() => { throw new ApiError("validation_error", 422); }, {
+    messages: async (id) => (reads.push(id), {
+      items: [{ ...message("m2", "assistant", "Xoa Luong?", "2026-10-26T10:00:01Z"), ask: deleteAsk() }],
+      next_cursor: null,
+    }),
+  }));
+  c.loadConversation("c1");
+  await flush();
+  c.answer("m2", ["Xoa"], ["tok"]);
+  await flush();
+  await flush();
+  expect(reads).toEqual(["c1"]);
+  expect(c.getState().error).not.toBeNull();
+});
+
+test("a reopened conversation brings back an ask, its answer and its waiting steps", async () => {
+  const c = make(fakeApi(() => events(), {
+    messages: transcripts({
+      c1: {
+        items: [
+          message("m1", "user", "xoa luong", "2026-10-26T10:00:00Z"),
+          {
+            ...message("m2", "assistant", "Xoa Luong?", "2026-10-26T10:00:01Z"),
+            tool_calls: [{ tool: "expenses.income_delete", ok: false }],
+            ask: deleteAsk(),
+          },
+          { ...message("m3", "user", "Xoa", "2026-10-26T10:00:05Z"), answer: { to: "m2", values: ["tok"] } },
+        ],
+      },
+    }).messages,
+  }));
+  c.loadConversation("c1");
+  await flush();
+  const [, asking, answering] = c.getState().messages;
+  expect(asking.ask).toEqual(deleteAsk());
+  expect(asking.steps).toEqual([{ tool: "expenses.income_delete", ok: null, waiting: true }]);
+  expect(answering.answer).toEqual({ to: "m2", values: ["tok"] });
 });
 
 test("older transcript pages prepend without replacing the latest page", async () => {
@@ -1085,4 +1251,43 @@ test("back online, a transcript shown from the saved copy reads the server again
   c.refreshIfFromCopy();
   await flush();
   expect(reads).toBe(3);
+});
+
+test("a turn that ended on a question leaves its unresolved steps waiting, its finished ones as they were", () => {
+  const steps = [{ tool: "a", ok: null }, { tool: "b", ok: true }, { tool: "c", ok: null, missed: true as const }];
+  expect(failUnresolvedSteps(steps, true)).toEqual([
+    { tool: "a", ok: null, waiting: true },
+    { tool: "b", ok: true },
+    { tool: "c", ok: null, waiting: true },
+  ]);
+  // Waiting is settled: ending the turn again does not turn it red.
+  expect(failUnresolvedSteps(failUnresolvedSteps(steps, true))).toEqual(failUnresolvedSteps(steps, true));
+});
+
+test("a conversation saved before asks existed loads offline and draws without an ask", async () => {
+  memSnapshots();
+  // The shape an offline copy had before this deploy: no `ask`, no `answer` (SNAPSHOT_VERSION drops such copies; this
+  // proves a stray one still cannot crash the screen).
+  const old = (id: string, fromUser: boolean, text: string) =>
+    ({ text, fromUser, id, displayKey: id, cards: [], steps: fromUser ? [] : [{ tool: "todo.add", ok: true }], suggestedApps: [], installedApps: [], at: 0 });
+  await writeSnapshot("shell:chat:c1", { messages: [old("m1", true, "hi"), old("m2", false, "hello")], cursor: null });
+  setOnline(false);
+  const c = make(fakeApi(() => events(), { messages: () => Promise.reject(new TypeError("Failed to fetch")) }));
+  c.loadConversation("c1");
+  await flush();
+  const messages = c.getState().messages;
+  expect(messages.map((m) => m.text)).toEqual(["hi", "hello"]);
+  const asks = askStates(messages);
+  expect(asks).toEqual({});
+  for (const m of messages) {
+    const html = renderToStaticMarkup(createElement(ChatBubble, {
+      message: m, platform: {} as never, apps: [], entitledAppIds: null, dismissed: new Set<string>(), pendingInstalls: new Set<string>(),
+      retry: null, thinking: false, timeOf: () => "10:00", onCopy: async () => true, onReport: () => {}, onOpenCard: () => {},
+      onInstall: () => {}, onDismissSuggestion: () => {}, premiumActive: null, turnRunning: false, onUpgrade: () => {},
+      onUninstall: () => {}, onOpenApp: () => {}, askState: asks[m.displayKey] ?? null, askEnabled: true, onAnswer: () => {},
+      onOther: () => {},
+    }));
+    expect(html).toContain(m.text);
+    expect(html).not.toContain('role="group"');
+  }
 });

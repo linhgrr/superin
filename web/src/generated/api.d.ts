@@ -1358,6 +1358,43 @@ export interface components {
             total: string;
         };
         /**
+         * ChatAnswer
+         * @description A tap on an ask's options (spec §1.4): the asking message's id and the values picked.
+         */
+        ChatAnswer: {
+            /** To */
+            to: string;
+            /** Values */
+            values: string[];
+        };
+        /**
+         * ChatAsk
+         * @description A question with option chips (chat-ask spec §1): what a run that ends on chat.ask leaves behind.
+         */
+        ChatAsk: {
+            /** Question */
+            question: string;
+            /** Options */
+            options: components["schemas"]["ChatAskOption"][];
+            /**
+             * Multi
+             * @default false
+             */
+            multi: boolean;
+        };
+        /** ChatAskOption */
+        ChatAskOption: {
+            /** Label */
+            label: string;
+            /** Value */
+            value: string;
+            /**
+             * Destructive
+             * @default false
+             */
+            destructive: boolean;
+        };
+        /**
          * ChatCard
          * @description A tappable result in the chat stream.
          *
@@ -1410,7 +1447,7 @@ export interface components {
              * Type
              * @enum {string}
              */
-            type: "text" | "tool_started" | "tool_finished" | "card" | "app_suggestion" | "app_installed" | "done" | "error";
+            type: "text" | "tool_started" | "tool_finished" | "card" | "app_suggestion" | "app_installed" | "ask" | "done" | "error";
             /** Text */
             text?: string | null;
             /** Tool */
@@ -1426,6 +1463,7 @@ export interface components {
             error_code?: string | null;
             /** App Id */
             app_id?: string | null;
+            ask?: components["schemas"]["ChatAsk"] | null;
         };
         /** ChatRequest */
         ChatRequest: {
@@ -1439,6 +1477,7 @@ export interface components {
             clock?: ("12h" | "24h") | null;
             /** Client Message Id */
             client_message_id?: string | null;
+            answer?: components["schemas"]["ChatAnswer"] | null;
         };
         /**
          * Contribution
@@ -2007,6 +2046,8 @@ export interface components {
             suggested_apps?: string[];
             /** Installed Apps */
             installed_apps?: string[];
+            ask?: components["schemas"]["ChatAsk"] | null;
+            answer?: components["schemas"]["ChatAnswer"] | null;
             /**
              * Created At
              * Format: date-time

@@ -3,12 +3,23 @@ from decimal import Decimal
 from typing import Literal
 from zoneinfo import ZoneInfo
 
-from server.sdk import NEWEST_CANDIDATES, AppContext, AppError, exists, not_found, same_name, tool
+from server.sdk import (
+    CONFIRM_RULE,
+    NEWEST_CANDIDATES,
+    AppContext,
+    AppError,
+    confirm_gate,
+    exists,
+    not_found,
+    same_name,
+    tool,
+)
 
 from .accounts import ACCOUNT_TYPES, create_account, set_balance, to_account_out, user_accounts
 from .budgets import active_limits, versions, write_limits
 from .categories import (
     DEFAULTS,
+    OTHER,
     create_category,
     delete_category,
     find_category,
@@ -72,8 +83,9 @@ _CURRENCY = (
     ' "50k dong"). Also pass it when the conversation or the amount leaves no doubt, such as a currency agreed on'
     " earlier in this chat, or the user's own words about where they live or get paid. Otherwise leave it out: the"
     " result ask_currency lists the user's recent currencies in used. When used holds one currency and nothing in the"
-    " message points elsewhere, that is no doubt: call again with it. Ask only when used holds several or none: an"
-    ' open question naming them (such as "VND hay JPY?"), never a yes/no question, then call again with currency.'
+    " message points elsewhere, that is no doubt: call again with it. Ask only when used holds several or none,"
+    " never as a yes/no question: with several, call chat.ask with one option per currency in used (label and value"
+    " the ISO code, such as VND or JPY); with none, ask in plain text which currency. Then call again with currency."
 )
 _DAY = " spent_on is the user's local date, YYYY-MM-DD; never a future date; leave it out for today."
 _MONTH = " month is YYYY-MM and defaults to the user's current month."
@@ -178,16 +190,18 @@ _EXPENSE_MISS = (
 )
 
 
+def _expense_candidate(expense: Expense, names: dict[str, str]) -> dict:
+    """An expense as a miss lists it and a delete names it: expenses.list's row, the title under name."""
+    row = _row(expense, names)
+    return {"id": row.pop("id"), "name": row.pop("title"), **row}
+
+
 async def _expense_miss(ctx: AppContext) -> dict:
     """An expense id that is no expense of the user's: the newest, in expenses.list's order, the title under name."""
     repo = ctx.repo(Expense)
     rows = await repo.find().sort("-spent_on", "-_id").limit(MISS_ROWS).to_list()
     names = await fund_names(ctx)
-    candidates = []
-    for expense in rows:
-        row = _row(expense, names)
-        candidates.append({"id": row.pop("id"), "name": row.pop("title"), **row})
-    return not_found("expense", candidates, total=await repo.count())
+    return not_found("expense", [_expense_candidate(e, names) for e in rows], total=await repo.count())
 
 
 async def _card(ctx: AppContext, expense: Expense, event: str, category: ExpenseCategory | None) -> dict:
@@ -400,14 +414,24 @@ async def expenses_update(
 
 @tool(
     "expenses.delete",
-    "Remove one logged expense by its id (from expenses.list). Returns the deleted id."
+    "Remove one logged expense by its id (from expenses.list), only when the user asks. Returns the deleted id. "
+    + CONFIRM_RULE
     + _EXPENSE_MISS
     + _NOT_AN_INCOME_EDIT,
 )
-async def expenses_delete(ctx: AppContext, expense_id: str) -> dict:
-    if await ctx.repo(Expense).delete(expense_id) is None:
+async def expenses_delete(ctx: AppContext, expense_id: str, confirm: str | None = None) -> dict:
+    expense = await ctx.repo(Expense).get(expense_id)
+    if expense is None:
         return await _expense_miss(ctx)
-    return {"deleted": expense_id}
+    target = _expense_candidate(expense, await fund_names(ctx))
+    asked = await confirm_gate(
+        ctx, tool="expenses.delete", key={"expense_id": target["id"]}, target=target, confirm=confirm
+    )
+    if asked is not None:
+        return asked
+    if await ctx.repo(Expense).delete(target["id"]) is None:  # gone since the read
+        return await _expense_miss(ctx)
+    return {"deleted": target["id"]}
 
 
 @tool(
@@ -451,16 +475,33 @@ async def expenses_category_update(
 
 @tool(
     "expenses.category_delete",
-    "Delete a category; its expenses move to Other. Confirm with the user first. Other itself cannot be deleted.",
+    "Delete a category by its key (from expenses.categories), only when the user asks; its expenses move to Other."
+    " Other itself cannot be deleted: category_locked. Returns deleted (the key) and moved_expenses, how many moved. "
+    + CONFIRM_RULE
+    + " An unknown key answers not_found with the user's categories as candidates; each candidate's id is a key.",
 )
-async def expenses_category_delete(ctx: AppContext, category: CategoryKey) -> dict:
+async def expenses_category_delete(ctx: AppContext, category: CategoryKey, confirm: str | None = None) -> dict:
     row, missing = await _resolve(ctx, category)
     if missing:
         return missing
+    if row.key == OTHER:
+        # Refused before any token: there is nothing to say yes to (plan ruling 15).
+        return {"error": "category_locked"}
+    target = _category_candidate(row)
+    asked = await confirm_gate(
+        ctx, tool="expenses.category_delete", key={"category": row.key}, target=target, confirm=confirm
+    )
+    if asked is not None:
+        return asked
     try:
         gone = await delete_category(ctx, row.key)
     except AppError as e:
-        return _error(e)
+        # ScopedRepo.delete can also raise invalid_token (a deleted account): only a missing category is a miss.
+        if e.code != "expenses_not_found":
+            return _error(e)
+        # Gone between the yes and the delete: the same miss as an unknown key, with the categories left.
+        _, missing = await _resolve(ctx, row.key)
+        return missing or _error(e)
     return {"deleted": row.key, "moved_expenses": len(gone.moved_expense_ids)}
 
 
@@ -531,7 +572,9 @@ async def expenses_budget(ctx: AppContext, currency: Currency | None = None, mon
     + _BUDGET
     + " If any category is missing, nothing is saved and the"
     " result is confirm_suggestions with a suggested limit for each missing one: tell the user those numbers,"
-    " apply what they change, then call again with every category. Never fill them in without the user." + _MONTH,
+    " apply what they change, then call again with every category. Never fill them in without the user."
+    + _MONTH
+    + " To turn the whole budget off use expenses.budget_off.",
 )
 async def expenses_budget_set(
     ctx: AppContext, currency: Currency, limits: dict[CategoryKey, Limit], month: Month | None = None
@@ -571,15 +614,27 @@ async def expenses_budget_set(
 
 @tool(
     "expenses.budget_off",
-    "Turn off the user's budget in one currency from a month on; earlier months keep theirs. Only when the"
-    " user asked to." + _MONTH,
+    "Turn off the user's budget in one currency from a month on; earlier months keep theirs. Only when the user asked"
+    " to. Returns turned_off (the currency) and from_month. no_budget means there was none to turn off;"
+    " timezone_unknown means the month could not be worked out, so pass month." + _MONTH + " " + CONFIRM_RULE,
 )
-async def expenses_budget_off(ctx: AppContext, currency: Currency, month: Month | None = None) -> dict:
+async def expenses_budget_off(
+    ctx: AppContext, currency: Currency, month: Month | None = None, confirm: str | None = None
+) -> dict:
     month = _month(ctx, month)
     if month is None:
         return {"error": "timezone_unknown"}
     if active_limits(await versions(ctx, currency), currency, month) is None:
         return {"error": "no_budget"}
+    asked = await confirm_gate(
+        ctx,
+        tool="expenses.budget_off",
+        key={"currency": currency, "month": month},
+        target={"currency": currency, "from_month": month},
+        confirm=confirm,
+    )
+    if asked is not None:
+        return asked
     await write_limits(ctx, currency, month, None)
     return {"turned_off": currency, "from_month": month}
 
@@ -1252,16 +1307,18 @@ _INCOME_MISS = (
 )
 
 
+def _income_candidate(row: ExpenseIncome) -> dict:
+    """An income as a miss lists it and a delete names it: expenses.incomes' row, the title under name."""
+    out = to_income_out(row).model_dump(mode="json")
+    return {"id": out.pop("id"), "name": out.pop("title"), **out}
+
+
 async def _income_miss(ctx: AppContext) -> dict:
     """An income id that is no income of the user's (audit A3 §3.3): the newest in any month, not the current month
     alone, so last month's salary is offered on the 1st. 20 rows at every cap are about 5,100 characters."""
     repo = ctx.repo(ExpenseIncome)
     rows = await repo.find().sort("-received_on", "-_id").limit(NEWEST_CANDIDATES).to_list()
-    candidates = []
-    for income in rows:
-        row = to_income_out(income).model_dump(mode="json")
-        candidates.append({"id": row.pop("id"), "name": row.pop("title"), **row})
-    return not_found("income", candidates, total=await repo.count())
+    return not_found("income", [_income_candidate(r) for r in rows], total=await repo.count())
 
 
 @tool(
@@ -1333,12 +1390,20 @@ async def expenses_income_update(
 @tool(
     "expenses.income_delete",
     "Delete an income for good, by its id (from expenses.incomes or expenses.income's result), only when the user"
-    " asks to remove it. Returns"
-    " deleted (its id) and the income as it was." + _INCOME_MISS,
+    " asks to remove it. Returns deleted (its id) and the income as it was. " + CONFIRM_RULE + _INCOME_MISS,
 )
-async def expenses_income_delete(ctx: AppContext, income_id: str) -> dict:
+async def expenses_income_delete(ctx: AppContext, income_id: str, confirm: str | None = None) -> dict:
+    row = await ctx.repo(ExpenseIncome).get(income_id)
+    if row is None:
+        return await _income_miss(ctx)
+    target = _income_candidate(row)
+    asked = await confirm_gate(
+        ctx, tool="expenses.income_delete", key={"income_id": target["id"]}, target=target, confirm=confirm
+    )
+    if asked is not None:
+        return asked
     try:
-        gone = await delete_income(ctx, income_id)
+        gone = await delete_income(ctx, target["id"])
     except AppError as e:
         # ScopedRepo.delete can also raise invalid_token (a deleted account): only a missing income is a miss.
         if e.code != "expenses_not_found":

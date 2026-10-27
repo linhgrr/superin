@@ -3,6 +3,7 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
+from beanie import PydanticObjectId
 from httpx import ASGITransport, AsyncClient
 from pydantic_ai.exceptions import UserError
 from pydantic_ai.messages import ModelResponse, SystemPromptPart, TextPart, ToolCallPart, ToolReturnPart
@@ -10,9 +11,10 @@ from pydantic_ai.models import infer_model
 from pydantic_ai.models.function import FunctionModel
 
 from server.agent.api import chat, drain_chat_turns
-from server.agent.models import AgentAction, Conversation, Message, Report
+from server.agent.models import AgentAction, ChatAsk, ChatAskOption, Conversation, Message, Report
 from server.agent.protocol import ChatRequest
 from server.agent.registry import wire_name
+from server.auth.quota import ai_quota_usage
 from server.main import create_app
 from server.models import PREMIUM_GRACE, Entitlement, UserApp
 from server.sdk import AppContext, utc_now
@@ -541,6 +543,67 @@ async def test_a_turn_that_failed_replays_its_failure_not_a_success(clean_db):
     assert calls["n"] == 2
 
 
+async def test_an_ask_that_never_comes_right_gives_the_turns_quota_unit_back(clean_db):
+    # Owner decision (plan review): a model that cannot form a valid chat.ask is not the user's turn to pay for.
+    bad = ToolCallPart(
+        wire_name("chat.ask"),
+        {"question": "Ghi 14 bang tien nao?", "options": [{"label": "VND", "value": "v"}] * 2},
+    )
+    calls = {"n": 0}
+
+    def respond(messages, info):
+        calls["n"] += 1
+        return ModelResponse(parts=[bad])
+
+    app = _app()
+    async for c in _client(app):
+        headers = auth_headers("d1")
+        assert (
+            sse_events((await c.post("/v1/chat", json={"message": "hi"}, headers=headers)).text)[-1]["type"] == "done"
+        )
+        before = await ai_quota_usage("d1", False, make_settings())
+        app.state.model = FunctionModel(respond)
+        failed = await c.post("/v1/chat", json={"message": "lunch 14"}, headers=headers)
+        after = await ai_quota_usage("d1", False, make_settings())
+
+    assert sse_events(failed.text)[-1] == {"type": "error", "error_code": "llm_unavailable"}
+    # The first call and its two retries, then the turn gives up.
+    assert calls["n"] == 3
+    assert before[0] == after[0] == 1
+
+
+async def test_only_three_refunds_a_window_the_fourth_broken_ask_spends_its_unit(clean_db):
+    bad = ToolCallPart(
+        wire_name("chat.ask"),
+        {"question": "Ghi 14 bang tien nao?", "options": [{"label": "VND", "value": "v"}] * 2},
+    )
+    app = _app()
+    app.state.model = FunctionModel(lambda messages, info: ModelResponse(parts=[bad]))
+    used = []
+    async for c in _client(app):
+        headers = auth_headers("d1")
+        for _ in range(4):
+            failed = await c.post("/v1/chat", json={"message": "lunch 14"}, headers=headers)
+            assert sse_events(failed.text)[-1] == {"type": "error", "error_code": "llm_unavailable"}
+            used.append((await ai_quota_usage("d1", False, make_settings()))[0])
+
+    assert used == [0, 0, 0, 1]
+
+
+async def test_a_turn_that_fails_otherwise_still_spends_its_unit(clean_db):
+    def respond(messages, info):
+        raise RuntimeError("provider down")
+
+    app = _app()
+    app.state.model = FunctionModel(respond)
+    async for c in _client(app):
+        failed = await c.post("/v1/chat", json={"message": "hi"}, headers=auth_headers("d1"))
+        used, _, _ = await ai_quota_usage("d1", False, make_settings())
+
+    assert sse_events(failed.text)[-1] == {"type": "error", "error_code": "llm_unavailable"}
+    assert used == 1
+
+
 async def test_a_message_whose_turn_never_answered_is_lost_at_once_on_retry(clean_db):
     # The process died mid-turn, so no reply was ever stored. Past the longest a turn can run,
     # a retry says so straight away instead of waiting for an answer that cannot come.
@@ -816,3 +879,93 @@ async def test_the_users_own_message_cannot_be_reported(clean_db):
         user_message_id = next(m["id"] for m in items if m["role"] == "user")
         resp = await c.post(f"/v1/chat/messages/{user_message_id}/report", json={"reason": "other"}, headers=headers)
     assert resp.status_code == 404
+
+
+async def _asked(c, headers: dict, *, multi: bool = False) -> tuple[str, str]:
+    """A conversation whose latest reply asks VND, USD or EUR: its id and that reply's id."""
+    done = sse_events((await c.post("/v1/chat", json={"message": "lunch 14"}, headers=headers)).text)[-1]
+    reply = await Message.get(PydanticObjectId(done["message_id"]))
+    reply.ask = ChatAsk(
+        question="Which currency?",
+        options=[ChatAskOption(label=code, value=code) for code in ("VND", "USD", "EUR")],
+        multi=multi,
+    )
+    await reply.save()
+    return done["conversation_id"], done["message_id"]
+
+
+def _answering(cid: str | None, to: str, values: list[str], **extra) -> dict:
+    return {"message": ", ".join(values) or "x", "conversation_id": cid, "answer": {"to": to, "values": values}} | extra
+
+
+async def test_a_tap_on_the_latest_ask_runs_the_turn_and_is_stored(clean_db):
+    async for c in _client(_app()):
+        headers = auth_headers("d1")
+        cid, asked = await _asked(c, headers)
+        resp = await c.post("/v1/chat", json=_answering(cid, asked, ["USD"]), headers=headers)
+        stored = await Message.find_one(Message.user_id == "d1", Message.content == "USD")
+    assert resp.status_code == 200 and sse_events(resp.text)[-1]["type"] == "done"
+    assert (stored.answer.to, stored.answer.values) == (asked, ["USD"])
+
+
+async def test_an_answer_that_does_not_fit_the_latest_ask_is_refused_before_any_quota(clean_db):
+    # Two units: the asking turn and the good answer. Every refusal below must cost none, the last one included,
+    # which would otherwise be a 429.
+    async for c in _client(_app(quota_free_monthly=2)):
+        headers = auth_headers("d1")
+        cid, asked = await _asked(c, headers)
+        refused = [
+            await c.post("/v1/chat", json=body, headers=headers)
+            for body in (
+                _answering(cid, asked, ["GBP"]),  # not an option
+                _answering(cid, asked, ["VND", "USD"]),  # two on a single-choice ask
+                _answering(cid, "0" * 24, ["USD"]),  # not the latest assistant message
+                _answering(None, asked, ["USD"]),  # no conversation
+            )
+        ]
+        good = await c.post("/v1/chat", json=_answering(cid, asked, ["USD"]), headers=headers)
+        # Its reply is the latest assistant message now, and it asks nothing.
+        stale = await c.post("/v1/chat", json=_answering(cid, asked, ["EUR"]), headers=headers)
+    for resp in (*refused, stale):
+        assert (resp.status_code, resp.json()["error"]["code"]) == (422, "invalid_answer")
+    assert good.status_code == 200
+
+
+async def test_an_answer_to_another_users_ask_is_refused(clean_db):
+    # Final review: d2 names d1's conversation and d1's asking message; ctx.repo scopes both to d2, so neither exists.
+    async for c in _client(_app()):
+        cid, asked = await _asked(c, auth_headers("d1"))
+        resp = await c.post("/v1/chat", json=_answering(cid, asked, ["USD"]), headers=auth_headers("d2"))
+        tapped = await Message.find_one(Message.user_id == "d2", Message.content == "USD")
+    assert (resp.status_code, resp.json()["error"]["code"]) == (422, "invalid_answer")
+    assert tapped is None
+
+
+async def test_a_multi_answer_takes_several_values_but_never_one_twice(clean_db):
+    async for c in _client(_app()):
+        headers = auth_headers("d1")
+        cid, asked = await _asked(c, headers, multi=True)
+        twice = await c.post("/v1/chat", json=_answering(cid, asked, ["USD", "USD"]), headers=headers)
+        both = await c.post("/v1/chat", json=_answering(cid, asked, ["VND", "USD"]), headers=headers)
+    assert (twice.status_code, twice.json()["error"]["code"]) == (422, "invalid_answer")
+    assert both.status_code == 200
+
+
+async def test_an_answer_with_no_values_is_a_validation_error(clean_db):
+    async for c in _client(_app()):
+        headers = auth_headers("d1")
+        cid, asked = await _asked(c, headers)
+        resp = await c.post("/v1/chat", json=_answering(cid, asked, []), headers=headers)
+    assert (resp.status_code, resp.json()["error"]["code"]) == (422, "validation_error")
+
+
+async def test_a_retried_answer_replays_instead_of_being_checked_again(clean_db):
+    async for c in _client(_app()):
+        headers = auth_headers("d1")
+        cid, asked = await _asked(c, headers)
+        body = _answering(cid, asked, ["USD"], client_message_id="k-answer")
+        first = await c.post("/v1/chat", json=body, headers=headers)
+        # The ask is no longer the latest reply; the retry is still the same message and replays.
+        retry = await c.post("/v1/chat", json=body, headers=headers)
+    assert first.status_code == retry.status_code == 200
+    assert sse_events(retry.text)[-1] == sse_events(first.text)[-1]

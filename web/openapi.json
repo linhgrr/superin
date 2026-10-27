@@ -6006,6 +6006,92 @@
     ],
     "title": "CategoryTotal"
    },
+   "ChatAnswer": {
+    "properties": {
+     "to": {
+      "type": "string",
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "To"
+     },
+     "values": {
+      "items": {
+       "type": "string",
+       "maxLength": 128,
+       "minLength": 1
+      },
+      "type": "array",
+      "maxItems": 6,
+      "minItems": 1,
+      "title": "Values"
+     }
+    },
+    "type": "object",
+    "required": [
+     "to",
+     "values"
+    ],
+    "title": "ChatAnswer",
+    "description": "A tap on an ask's options (spec §1.4): the asking message's id and the values picked."
+   },
+   "ChatAsk": {
+    "properties": {
+     "question": {
+      "type": "string",
+      "maxLength": 300,
+      "minLength": 1,
+      "title": "Question"
+     },
+     "options": {
+      "items": {
+       "$ref": "#/components/schemas/ChatAskOption"
+      },
+      "type": "array",
+      "maxItems": 6,
+      "minItems": 2,
+      "title": "Options"
+     },
+     "multi": {
+      "type": "boolean",
+      "title": "Multi",
+      "default": false
+     }
+    },
+    "type": "object",
+    "required": [
+     "question",
+     "options"
+    ],
+    "title": "ChatAsk",
+    "description": "A question with option chips (chat-ask spec §1): what a run that ends on chat.ask leaves behind."
+   },
+   "ChatAskOption": {
+    "properties": {
+     "label": {
+      "type": "string",
+      "maxLength": 40,
+      "minLength": 1,
+      "title": "Label"
+     },
+     "value": {
+      "type": "string",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Value"
+     },
+     "destructive": {
+      "type": "boolean",
+      "title": "Destructive",
+      "default": false
+     }
+    },
+    "type": "object",
+    "required": [
+     "label",
+     "value"
+    ],
+    "title": "ChatAskOption"
+   },
    "ChatCard": {
     "properties": {
      "id": {
@@ -6067,6 +6153,7 @@
        "card",
        "app_suggestion",
        "app_installed",
+       "ask",
        "done",
        "error"
       ],
@@ -6158,6 +6245,16 @@
        }
       ],
       "title": "App Id"
+     },
+     "ask": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ChatAsk"
+       },
+       {
+        "type": "null"
+       }
+      ]
      }
     },
     "type": "object",
@@ -6224,6 +6321,16 @@
        }
       ],
       "title": "Client Message Id"
+     },
+     "answer": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ChatAnswer"
+       },
+       {
+        "type": "null"
+       }
+      ]
      }
     },
     "type": "object",
@@ -7750,6 +7857,26 @@
       },
       "type": "array",
       "title": "Installed Apps"
+     },
+     "ask": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ChatAsk"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "answer": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ChatAnswer"
+       },
+       {
+        "type": "null"
+       }
+      ]
      },
      "created_at": {
       "type": "string",

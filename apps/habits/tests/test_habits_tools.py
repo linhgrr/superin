@@ -5,7 +5,8 @@ from datetime import UTC, date, datetime, timedelta
 import pytest
 
 from server.agent.dispatch import dispatch
-from server.sdk import AppContext, not_found
+from server.sdk import CONFIRM_HINT, AppContext, not_found
+from server.tests.confirming import confirmed, in_chat, refusals
 
 ZONE = "Asia/Ho_Chi_Minh"
 TODAY = date(2026, 10, 5)
@@ -85,7 +86,7 @@ async def test_without_a_zone_only_delete_works(tools, habits_user):
     assert await tools.habits_create(no_zone, name="Run") == {"error": "timezone_unknown"}
     assert await tools.habits_check_in(no_zone, habit_id=habit["id"], day=TODAY) == {"error": "timezone_unknown"}
     assert await tools.habits_undo_check_in(no_zone, habit["id"]) == {"error": "timezone_unknown"}
-    assert await tools.habits_delete(no_zone, habit["id"]) == {"deleted": habit["id"]}
+    assert await confirmed(tools.habits_delete, no_zone, habit["id"]) == {"deleted": habit["id"]}
 
 
 async def test_undo_removes_the_check_in_and_recomputes_the_streak(tools, habits_user):
@@ -170,7 +171,7 @@ async def test_delete_takes_the_history_with_it(tools, habits_user):
     habit = await tools.habits_create(c, name="Read")
     await tools.habits_check_in(c, habit_id=habit["id"])
     # Another spelling of the same id: the cascade and the answer use the stored one.
-    assert await tools.habits_delete(c, habit["id"].upper()) == {"deleted": habit["id"]}
+    assert await confirmed(tools.habits_delete, c, habit["id"].upper()) == {"deleted": habit["id"]}
     assert await tools.habits_list(c) == []
     assert await models().CheckIn.find_all().count() == 0
 
@@ -238,3 +239,16 @@ async def test_the_check_in_description_takes_an_id_and_sends_new_habits_to_crea
 async def test_five_tools_registered(habits_client):
     names = {t["name"] for t in (await habits_client.get("/v1/debug/tools")).json()}
     assert {"habits.list", "habits.create", "habits.check_in", "habits.undo_check_in", "habits.delete"} <= names
+
+
+async def test_delete_asks_first_with_the_habit_and_refuses_a_bad_token(tools, habits_user):
+    c = ctx(habits_user)
+    habit = await tools.habits_create(c, name="Read")
+    asked = await tools.habits_delete(in_chat(c, "t1"), habit["id"])
+    assert (asked["error"], asked["target"], asked["hint"]) == (
+        "confirm_needed",
+        {"id": habit["id"], "name": "Read"},
+        CONFIRM_HINT,
+    )
+    assert [r["error"] for r in await refusals(tools.habits_delete, c, habit["id"])] == ["confirm_needed"] * 2
+    assert [h["name"] for h in await tools.habits_list(c)] == ["Read"]

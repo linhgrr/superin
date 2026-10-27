@@ -1,6 +1,6 @@
 from pydantic import TypeAdapter, ValidationError
 
-from server.sdk import AppContext, not_found, tool, utc_now
+from server.sdk import CONFIRM_RULE, AppContext, confirm_gate, not_found, tool, utc_now
 
 from .models import Note, NoteBody, NoteQuery, NoteTags, NoteTitle, to_out
 
@@ -97,13 +97,18 @@ _MISS = (
 )
 
 
+def _candidate(note: Note) -> dict:
+    """A note as a miss lists it and a delete names it: notes.list's row, the title under name."""
+    row = _rows([note])[0]
+    return {"id": row.pop("id"), "name": row.pop("title"), **row}
+
+
 async def _miss(ctx: AppContext) -> dict:
     """A note id that is no note of the user's: notes.list's rows, SEARCH_LIMIT of them for SEARCH_LIMIT's reason
     (plan ruling 4), the title under name."""
     repo = ctx.repo(Note)
-    rows = _rows(await repo.find().sort("-updated_at", "-_id").limit(SEARCH_LIMIT).to_list())
-    candidates = [{"id": r.pop("id"), "name": r.pop("title"), **r} for r in rows]
-    return not_found("note", candidates, total=await repo.count())
+    notes = await repo.find().sort("-updated_at", "-_id").limit(SEARCH_LIMIT).to_list()
+    return not_found("note", [_candidate(n) for n in notes], total=await repo.count())
 
 
 @tool(
@@ -179,14 +184,21 @@ async def notes_update(
 
 @tool(
     "notes.delete",
-    "Delete a note by its id (from notes.list or notes.search). Only when the user asks. Returns the deleted id."
+    "Delete a note by its id (from notes.list or notes.search). Only when the user asks. Returns the deleted id. "
+    + CONFIRM_RULE
     + _MISS,
 )
-async def notes_delete(ctx: AppContext, note_id: str) -> dict:
-    deleted = await ctx.repo(Note).delete(note_id)
-    if deleted is None:
+async def notes_delete(ctx: AppContext, note_id: str, confirm: str | None = None) -> dict:
+    note = await ctx.repo(Note).get(note_id)
+    if note is None:
         return await _miss(ctx)
-    return {"deleted": str(deleted.id)}
+    target = _candidate(note)
+    asked = await confirm_gate(ctx, tool="notes.delete", key={"note_id": target["id"]}, target=target, confirm=confirm)
+    if asked is not None:
+        return asked
+    if await ctx.repo(Note).delete(target["id"]) is None:
+        return await _miss(ctx)
+    return {"deleted": target["id"]}
 
 
 TOOLS = [notes_add, notes_search, notes_list, notes_update, notes_delete]

@@ -98,3 +98,12 @@ async def test_losing_the_cold_start_insert_race_is_not_a_refusal(core_db, monke
     )
     assert await ratelimit.consume("u1", "ai_chat", limit=5, window_seconds=60) == 2
     assert calls == 2
+
+
+async def test_a_refund_gives_one_unit_back_and_never_goes_below_zero(core_db):
+    await consume("u1", "ai_chat", limit=1, window_seconds=3600)
+    await ratelimit.refund("u1", "ai_chat", window_seconds=3600)
+    await ratelimit.refund("u1", "ai_chat", window_seconds=3600)
+    assert (await ratelimit.usage("u1", "ai_chat", window_seconds=3600))[0] == 0
+    # The unit is spendable again.
+    assert await consume("u1", "ai_chat", limit=1, window_seconds=3600) == 1

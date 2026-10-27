@@ -14,7 +14,8 @@ export const SNAPSHOT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 // 2: Expenses' month gained the user's categories.
 // 3: Expenses' assets gained loans and people.
 // 4: Expenses' month gained incomes and figures.
-const SNAPSHOT_VERSION = 4;
+// 5: chat messages gained ask and answer.
+const SNAPSHOT_VERSION = 5;
 
 type Saved = { v: number; savedAt: number; value: unknown };
 

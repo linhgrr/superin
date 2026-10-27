@@ -56,6 +56,7 @@ import com.superin.platform.sdk.AppPrompt
 import com.superin.platform.sdk.AppRegistry
 import com.superin.platform.sdk.InMemoryTokenStore
 import com.superin.platform.sdk.PlatformContext
+import com.superin.platform.sdk.generated.ChatAnswer
 import com.superin.platform.sdk.generated.ChatEvent
 import com.superin.platform.sdk.generated.ConversationPage
 import com.superin.platform.sdk.generated.MessagePage
@@ -156,7 +157,12 @@ private class LabelledEntry(id: String) : AppEntry by TestAppEntry(id) {
  * @param beforeReply suspends the reply, so a test can look at a turn still in flight.
  */
 private class OneReplyChatApi(private val history: ChatApi, private val beforeReply: suspend () -> Unit) : ChatApi {
-    override fun send(message: String, conversationId: String?, clientMessageId: String?): Flow<ChatEvent> = flow {
+    override fun send(
+        message: String,
+        conversationId: String?,
+        clientMessageId: String?,
+        answer: ChatAnswer?,
+    ): Flow<ChatEvent> = flow {
         beforeReply()
         emit(ChatEvent(type = ChatEvent.Type.text, text = "da them"))
         emit(ChatEvent(type = ChatEvent.Type.done))

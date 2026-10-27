@@ -7,7 +7,8 @@ import pytest
 
 from server.agent.dispatch import DEFAULT_MAX_RESULT_CHARS
 from server.models import Entitlement, UserApp
-from server.sdk import HINTS, AppContext, not_found, utc_now
+from server.sdk import CONFIRM_HINT, HINTS, AppContext, not_found, utc_now
+from server.tests.confirming import confirmed, in_chat, refusals
 from server.tests.conftest import auth_headers
 
 NOTES = "/v1/apps/notes/notes"
@@ -577,5 +578,15 @@ async def test_a_note_miss_lists_the_five_newest_notes_with_a_total(notes_client
 async def test_notes_delete_tool_removes_the_note(notes_client, notes_user):
     note = await _create(notes_client, title="bỏ")
 
-    assert await _tools().notes_delete(AppContext(user_id=notes_user), note["id"]) == {"deleted": note["id"]}
+    assert await confirmed(_tools().notes_delete, AppContext(user_id=notes_user), note["id"]) == {"deleted": note["id"]}
     assert (await notes_client.get(NOTES)).json()["items"] == []
+
+
+async def test_notes_delete_asks_first_with_the_note_and_refuses_a_bad_token(notes_client, notes_user):
+    note = await _create(notes_client, title="bỏ")
+    c = AppContext(user_id=notes_user)
+    asked = await _tools().notes_delete(in_chat(c, "t1"), note["id"])
+    assert (asked["error"], asked["target"]["id"], asked["target"]["name"]) == ("confirm_needed", note["id"], "bỏ")
+    assert asked["hint"] == CONFIRM_HINT and len(asked["confirm"]) == 22
+    assert [r["error"] for r in await refusals(_tools().notes_delete, c, note["id"])] == ["confirm_needed"] * 2
+    assert len((await notes_client.get(NOTES)).json()["items"]) == 1

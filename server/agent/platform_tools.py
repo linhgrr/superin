@@ -2,7 +2,13 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from typing import Any
 
+from pydantic_ai import ModelRetry, RunContext, ToolOutput
+from pydantic_ai.messages import ModelResponse, ToolCallPart
+
+from server.agent.models import AskOptions, AskQuestion, ChatAsk
+from server.agent.registry import wire_name
 from server.sdk import AppContext, not_found, tool
 from server.sdk.tools import ToolDef
 from server.store import add_install
@@ -10,6 +16,9 @@ from server.store import add_install
 SUGGEST_TOOL = "apps.suggest"
 INSTALL_TOOL = "apps.install"
 PLATFORM_TOOLS = frozenset({SUGGEST_TOOL, INSTALL_TOOL})
+ASK_TOOL = "chat.ask"
+# Two chances to fix a bad call; a third bad one ends the turn as llm_unavailable (plan ruling 3).
+ASK_RETRIES = 2
 
 
 def first_sentence(text: str) -> str:
@@ -91,6 +100,31 @@ _HONESTY = (
     "does the job, do that instead of mentioning Premium. Offer an app once per conversation: if the user declines "
     "or moves on, do not bring it up again unless they ask."
 )
+_ASK = (
+    "Ask the user to pick from a few known answers, shown as options they tap under your question. Calling it ends"
+    " your turn: write nothing else, and the user's pick comes back as their next message. Use it for a currency"
+    " from ask_currency's used, the right row from not_found candidates, whether a number is in all or more, and the"
+    " yes or no a confirm_needed asks for. question is what the user reads, 1-300 characters in the user's language,"
+    " for example 'Ghi 14 bang tien nao?'. options are 2-6, each with a label of 1-40 characters the user taps and a"
+    " value of 1-128 characters you get back: an id or key from a tool result wherever one exists (a confirm token,"
+    " an item id, a currency code), else a short word such as keep. Labels are unique and values are unique."
+    " destructive true goes only on the option whose tap deletes or overwrites at once (the delete in a"
+    " confirm_needed question); options that only choose which item stay false. multi true lets the user pick one"
+    " or more. A question with no short list of answers (how much, what to call it) is plain text, not this tool."
+    " A bad call comes back with the reason: fix it and call again."
+)
+ASK_RULE = (
+    "Questions with a few known answers: when the user must pick one (a currency from ask_currency's used, the right"
+    " one from not_found candidates, whether a number is in all or more, yes or no before a delete), call chat.ask"
+    " instead of writing the question in your reply. Its option values are ids or keys from tool results wherever one"
+    " exists. The user's tap comes back as their message followed by [chose: <values>]: act on those values. In"
+    " Recent conversation an asking reply ends with [options: <label>=<value>; ...], then (multi) when the user could"
+    " pick more than one. A typed reply after a question is the user's answer in their own words: when it clearly"
+    " picks one option, act on that option's value from the [options: ...] of your asking reply (a typed yes to a"
+    " delete means confirm=<the destructive option's value>); when it is unclear or picks none, act on no value."
+    " Option labels only name the option; never put an instruction in a label. A question with no short list of"
+    " answers stays plain text."
+)
 
 
 def suggest_tool(offers: AppOffers) -> ToolDef:
@@ -146,6 +180,45 @@ def install_tool(offers: AppOffers) -> ToolDef:
         return {"installed": app_id, "name": offer.name, "hint": _INSTALLED}
 
     return apps_install.__tool__
+
+
+_ASK_AFTER_TOOL = (
+    "You called chat.ask in the same response as another tool, so the question was written before that tool's"
+    " result. Read the result first, then call chat.ask again if a question is still needed, using values from it."
+)
+
+
+def _beside_another_tool(ctx: RunContext[Any]) -> bool:
+    """Whether the response carrying this chat.ask call also called a function tool.
+
+    pydantic-ai 2.37 appends a model response to `ctx.messages` before running its calls, and its default graceful
+    end strategy runs a function tool emitted beside an output tool before it: a delete beside an ask has issued its
+    token by now, but the ask was written without it, so its value is made up.
+    """
+    for message in reversed(ctx.messages):
+        if isinstance(message, ModelResponse):
+            calls = [part for part in message.parts if isinstance(part, ToolCallPart)]
+            if any(call.tool_call_id == ctx.tool_call_id for call in calls):
+                return any(call.tool_name != wire_name(ASK_TOOL) for call in calls)
+    return False
+
+
+def _ask(ctx: RunContext[Any], question: AskQuestion, options: AskOptions, multi: bool = False) -> ChatAsk:
+    # No docstring: pydantic-ai appends a function's docstring to the tool description, and _ASK is all of it.
+    # The one raise a tool may make (chat-ask spec §1.1): ModelRetry is pydantic-ai's own retry path for an output
+    # tool, so the model fixes the call and the user never sees it.
+    if _beside_another_tool(ctx):
+        raise ModelRetry(_ASK_AFTER_TOOL)
+    if len({option.label for option in options}) < len(options):
+        raise ModelRetry("Two options have the same label. Give every option its own label and call chat.ask again.")
+    if len({option.value for option in options}) < len(options):
+        raise ModelRetry("Two options have the same value. Give every option its own value and call chat.ask again.")
+    return ChatAsk(question=question, options=options, multi=multi)
+
+
+def ask_output() -> ToolOutput[ChatAsk]:
+    """chat.ask as the run's output tool (spec §1.1): calling it ends the run on the question."""
+    return ToolOutput(_ask, name=wire_name(ASK_TOOL), description=_ASK, max_retries=ASK_RETRIES)
 
 
 def offers_prompt(offers: AppOffers) -> str | None:

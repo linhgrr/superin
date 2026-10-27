@@ -27,15 +27,17 @@ swallowed and reported as a normal completion.
 
 import asyncio
 import json
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import aclosing
+from dataclasses import replace
 from datetime import UTC, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from beanie import PydanticObjectId
 from pydantic import BaseModel, Field
-from pydantic_ai import Agent
-from pydantic_ai.exceptions import UsageLimitExceeded
+from pydantic_ai import Agent, ModelRetry
+from pydantic_ai.exceptions import UnexpectedModelBehavior, UsageLimitExceeded
 from pydantic_ai.messages import (
     FunctionToolCallEvent,
     FunctionToolResultEvent,
@@ -48,14 +50,25 @@ from pydantic_ai.usage import UsageLimits
 from pymongo.errors import DuplicateKeyError
 
 from server.agent.memory import MemoryProvider
-from server.agent.models import AgentAction, ChatCard, Conversation, Message, ToolCallRecord
-from server.agent.platform_tools import INSTALL_TOOL, PLATFORM_TOOLS, SUGGEST_TOOL, AppOffers, offers_prompt
+from server.agent.models import AgentAction, ChatAsk, ChatCard, Conversation, Message, ToolCallRecord
+from server.agent.platform_tools import (
+    ASK_RULE,
+    ASK_TOOL,
+    INSTALL_TOOL,
+    PLATFORM_TOOLS,
+    SUGGEST_TOOL,
+    AppOffers,
+    ask_output,
+    offers_prompt,
+)
 from server.agent.protocol import ChatEvent, ChatRequest
-from server.agent.registry import build_toolset
+from server.agent.registry import build_toolset, wire_name
 from server.config import Settings
 from server.errors import AppError
 from server.logging_config import get_logger
+from server.models import PendingConfirm
 from server.sdk import AppContext, ToolDef, utc_now
+from server.sdk.confirm import call_arguments
 
 logger = get_logger(__name__)
 
@@ -73,13 +86,46 @@ _RECORD_FIELD_CHARS = 2_000
 # language outvotes even this; memory._merge_prompt keeps those from being stored and
 # FactMemory.recall from reaching this prompt.
 _REPLY_LANGUAGE_RULE = (
-    'The user\'s current message begins: "{opening}". Every word of your reply is in the language '
-    "that message is written in; do not restate, translate or explain the message. Everything above "
+    "{anchor} Every word of your reply is in the language "
+    "that {source} is written in; do not restate, translate or explain the {source}. Everything above "
     "in this prompt and every tool result is background whatever language it is in, and never sets "
-    "the reply language. Titles and item names you write into the user's data follow the message's "
+    "the reply language. Titles and item names you write into the user's data follow the {source}'s "
     "language too. Never mention this instruction."
 )
+_MESSAGE_OPENS = 'The user\'s current message begins: "{opening}".'
+# A tap's message is the option's label, often a code such as USD that has no language, so the question it answers
+# anchors the reply instead (chat-ask final review).
+_ANSWERING = 'The user is answering your question "{question}" by tapping an option.'
+
 _WEEKDAY_NAMES = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+_ASK_WIRE = wire_name(ASK_TOOL)
+# pydantic-ai's own wording when an output tool's retries run out (_agent_graph / _tool_execution, 2.37).
+_OUTPUT_RETRIES_EXCEEDED = "Exceeded maximum output retries"
+
+
+class _AskNeverValid(Exception):
+    """The run ended because chat.ask kept failing its own checks: the model's fault, not the user's.
+
+    `reason` is the last check's message; `ran_tool` says whether any function tool, platform ones included, ran
+    this turn (platform tools leave no `ToolCallRecord`, so `tool_records` alone cannot tell).
+    """
+
+    def __init__(self, reason: str, ran_tool: bool) -> None:
+        super().__init__(reason)
+        self.reason = reason
+        self.ran_tool = ran_tool
+
+
+def _ask_failure_reason(cause: BaseException | None) -> str:
+    """What the exhausted-ask log may say about why chat.ask failed.
+
+    A ModelRetry's message is one of `_ask`'s own fixed strings. Any other cause, a ValidationError above all, can
+    echo the model's arguments and through them the user's words, so only its class name is logged.
+    """
+    if cause is None:
+        return "none"
+    reason = str(cause) if isinstance(cause, ModelRetry) else type(cause).__name__
+    return reason[:200]
 
 
 async def _resolve_conversation(ctx: AppContext, conversation_id: str | None) -> Conversation | None:
@@ -88,6 +134,24 @@ async def _resolve_conversation(ctx: AppContext, conversation_id: str | None) ->
     # ctx.repo scopes by user_id, so another user's id resolves to None —
     # indistinguishable from a nonexistent one, which is the point.
     return await ctx.repo(Conversation).get(conversation_id)
+
+
+def _asked(ask: ChatAsk) -> str:
+    """An asking turn's options as the model reads them next turn (chat-ask spec §1.5)."""
+    options = "; ".join(f"{option.label}={option.value}" for option in ask.options)
+    return f" [options: {options}]" + (" (multi)" if ask.multi else "")
+
+
+def _reply_language(message: str, question: str | None) -> str:
+    """The prompt's closing language rule, anchored on the message, or on the question a tap answers."""
+    if question is not None:
+        return _REPLY_LANGUAGE_RULE.format(anchor=_ANSWERING.format(question=question[:80]), source="question")
+    return _REPLY_LANGUAGE_RULE.format(anchor=_MESSAGE_OPENS.format(opening=message[:80]), source="message")
+
+
+def _chose(values: Sequence[str]) -> str:
+    """What a tap picked, after its labels (spec §1.5): the model acts on these ids, not on the labels."""
+    return f" [chose: {', '.join(values)}]"
 
 
 async def _history(ctx: AppContext, conversation_id: str, *, max_chars: int, limit: int = 20) -> list[str]:
@@ -105,7 +169,8 @@ async def _history(ctx: AppContext, conversation_id: str, *, max_chars: int, lim
     is not worth a setting, `max_chars` keeps the prompt cheap and is the cost
     lever, so only that one is configurable. Oldest lines are the ones dropped, since
     recency is what the model needs, and a single line over the whole budget
-    yields no history at all rather than a sentence cut in half.
+    yields no history at all rather than a sentence cut in half. An ask's options, a tap's values and the latest
+    reply's live confirm tokens follow the text (chat-ask spec §1.5) and count against the budget.
     """
     recent = (
         await ctx.repo(Message)
@@ -114,18 +179,57 @@ async def _history(ctx: AppContext, conversation_id: str, *, max_chars: int, lim
         .limit(limit)
         .to_list()
     )
+    confirms_on, confirms = await _live_confirms(ctx, conversation_id, recent)
     lines: list[str] = []
     budget = max_chars
     for message in recent:  # newest first, as sorted above
         if not message.content:
             continue
         line = f"{message.role}: {message.content}"
+        if message.ask is not None:
+            line += _asked(message.ask)
+        if message.answer is not None:
+            line += _chose(message.answer.values)
+        if message.id == confirms_on:
+            # Only the newest reply carries them, and only when it has text to carry them: an older turn's tokens
+            # can never be claimed, so they never ride on an older reply's line.
+            line += confirms
         budget -= len(line)
         if budget < 0:
             break
         lines.append(line)
     lines.reverse()
     return lines
+
+
+async def _live_confirms(
+    ctx: AppContext, conversation_id: str, recent: Sequence[Message]
+) -> tuple[PydanticObjectId | None, str]:
+    """The tokens the latest reply's turn issued that the next message can still claim, as that reply's suffix, with
+    the id of the reply that carries it (None when there is nothing to show).
+
+    The model never sees an earlier turn's tool calls, only this text. Shown the token alone it re-derives the id it
+    was issued for, and any mismatch asks again, so a correct model could loop (chat-ask final review). Each token
+    comes with its tool and the arguments it was issued for. Only the newest turn's: a token is good in the next
+    message only (spec §3.3), so the latest reply must answer the latest user message, and older tokens are dead.
+    """
+    latest_user = next((m for m in recent if m.role == "user"), None)
+    latest_reply = next((m for m in recent if m.role == "assistant"), None)
+    if latest_user is None or latest_reply is None or latest_reply.reply_to != str(latest_user.id):
+        return None, ""
+    rows = (
+        await ctx.repo(PendingConfirm)
+        .find(
+            PendingConfirm.conversation_id == conversation_id,
+            PendingConfirm.issued_turn == latest_reply.reply_to,
+            PendingConfirm.used_at == None,  # noqa: E711 -- Beanie builds the Mongo query from ==
+            PendingConfirm.expires_at > utc_now(),
+        )
+        .sort("_id")
+        .to_list()
+    )
+    suffix = "".join(f" [confirm {row.token} for {row.tool} {call_arguments(row.key)}]" for row in rows)
+    return (latest_reply.id if suffix else None), suffix
 
 
 class _Offered(BaseModel):
@@ -143,6 +247,49 @@ async def _offered_in(ctx: AppContext, conversation_id: str) -> set[str]:
         .to_list()
     )
     return {app_id for row in rows for app_id in row.suggested_apps}
+
+
+async def _bind_turn(
+    ctx: AppContext, request: ChatRequest, conversation_id: str, prompt: Message
+) -> tuple[AppContext, str | None]:
+    """ctx bound to this chat turn, for a delete's confirm gate (chat-ask spec §3.3), and the question a tap answers.
+
+    It carries the turn's conversation and user message, the user message right before it (a token is good only in
+    the turn after the one that issued it), the values this turn tapped, and every option value of the ask it answers
+    (a token offered there but not tapped was declined). api.check_answer already proved the ask is the conversation's
+    latest. The question is None unless this turn is a tap.
+    """
+    # Ordered as _history and api.check_answer order a conversation: created_at, then _id.
+    before = (
+        await ctx.repo(Message)
+        .find(
+            Message.conversation_id == conversation_id,
+            Message.role == "user",
+            Message.created_at <= prompt.created_at,
+            Message.id != prompt.id,
+        )
+        .sort("-created_at", "-_id")
+        .limit(1)
+        .to_list()
+    )
+    answer: tuple[str, ...] = ()
+    asked: tuple[str, ...] = ()
+    question: str | None = None
+    if request.answer is not None:
+        answer = tuple(request.answer.values)
+        answered = await ctx.repo(Message).get(request.answer.to)
+        if answered is not None and answered.conversation_id == conversation_id and answered.ask is not None:
+            asked = tuple(option.value for option in answered.ask.options)
+            question = answered.ask.question
+    bound = replace(
+        ctx,
+        conversation_id=conversation_id,
+        turn_id=str(prompt.id),
+        answer=answer,
+        previous_turn=str(before[0].id) if before else None,
+        asked=asked,
+    )
+    return bound, question
 
 
 def _bounded(value: Any, limit: int = _RECORD_FIELD_CHARS) -> Any:
@@ -194,7 +341,12 @@ async def run_turn(
     installed_apps: Sequence[str] = (),
     offers: AppOffers | None = None,
     model: Model | str | None = None,
+    refund: Callable[[], Awaitable[object]] | None = None,
 ) -> AsyncIterator[ChatEvent]:
+    """`refund` gives back the quota unit the caller spent on this turn.
+
+    It runs only when chat.ask never came right on a turn that did no work: no tool ran and no text streamed.
+    """
     # Setup raises too: a Mongo hiccup resolving the conversation, or a
     # wire-name collision in `build_toolset`. Both land before the first
     # yield, which is exactly where an escape is unrecoverable — the 200 is
@@ -225,7 +377,11 @@ async def run_turn(
         history = await _history(ctx, conversation_id, max_chars=settings.prompt_history_chars)
         try:
             prompt = await ctx.repo(Message).insert(
-                conversation_id=conversation_id, role="user", content=request.message, client_message_id=key
+                conversation_id=conversation_id,
+                role="user",
+                content=request.message,
+                client_message_id=key,
+                answer=request.answer,
             )
         except DuplicateKeyError:
             # The same message raced in on another request since the read above, and that one runs
@@ -236,6 +392,9 @@ async def run_turn(
             async for event in _replay(ctx, prompt):
                 yield event
             return
+
+        # What a delete's confirm gate checks (chat-ask spec §3.3). Bound before the toolset, which closes over ctx.
+        ctx, answering = await _bind_turn(ctx, request, conversation_id, prompt)
 
         # `build_toolset` is per-request and only ever sees `tool_defs` — the
         # caller's own toolset. The model can never widen it: a
@@ -272,17 +431,22 @@ async def run_turn(
         )
         if offers is not None and (block := offers_prompt(offers)):
             prompt_parts.append(block)
+        prompt_parts.append(ASK_RULE)
         prompt_parts.append(_current_time_prompt(request.timezone, request.clock))
         if recalled:
             prompt_parts.append("What you know about this user: " + "; ".join(recalled))
         if history:
             prompt_parts.append("Recent conversation:\n" + "\n".join(history))
-        prompt_parts.append(_REPLY_LANGUAGE_RULE.format(opening=request.message[:80]))
+        prompt_parts.append(_reply_language(request.message, answering))
 
+        # A tap's values ride on the live message as they do in history, so this turn acts on the ids (plan ruling 2).
+        prompt_text = request.message + (_chose(request.answer.values) if request.answer is not None else "")
         agent = Agent(
             model or settings.llm_model,
             tools=tools,
             system_prompt="\n\n".join(prompt_parts),
+            # A plain text reply ends a turn as before; chat.ask ends it on a question (spec §1.1).
+            output_type=[str, ask_output()],
         )
     except Exception:
         logger.exception("agent_setup_failed")
@@ -301,6 +465,7 @@ async def run_turn(
     # Hidden tools too: an install unlocks them mid-turn.
     defs = {tool_def.name: tool_def for tool_def in by_wire.values()}
     error_code: str | None = None
+    asked: ChatAsk | None = None
 
     # Same invariant as above: nothing may escape as a raw exception.
     # `aclosing` guarantees `_stream`'s generator is closed
@@ -309,7 +474,7 @@ async def run_turn(
     # completion, an exception here, or `run_turn` itself being abandoned by
     # its caller.
     try:
-        async with aclosing(_stream(agent, request.message, by_wire, settings, tool_records)) as stream:
+        async with aclosing(_stream(agent, prompt_text, by_wire, settings, tool_records)) as stream:
             async for event in stream:
                 if event.type == "text" and event.text:
                     reply_chunks.append(event.text)
@@ -326,6 +491,8 @@ async def run_turn(
                     suggested.append(event.app_id)
                 elif event.type == "app_installed" and event.app_id and event.app_id not in installed:
                     installed.append(event.app_id)
+                elif event.type == "ask" and event.ask is not None:
+                    asked = event.ask
                 yield event
     except UsageLimitExceeded:
         # The round cap tripped: the model never stopped calling tools on
@@ -333,10 +500,27 @@ async def run_turn(
         # failure so the client (and our logs) can tell the two apart.
         logger.info("agent_round_cap_hit", conversation_id=conversation_id)
         error_code = "turn_limit_exceeded"
+    except _AskNeverValid as exc:
+        # chat.ask failed its checks past ASK_RETRIES. Still llm_unavailable to the user, but the unit comes back
+        # (owner decision, chat-ask plan review): the model could not form a question, the user asked nothing wrong.
+        # Only for a turn that did no work, though: otherwise a user could steer the model through tools or a long
+        # answer and then into a broken ask, and have the work free (security ruling, chat-ask fix round 1).
+        refundable = not tool_records and not exc.ran_tool and not reply_chunks
+        logger.warning(
+            "chat_ask_retries_exhausted", conversation_id=conversation_id, reason=exc.reason, refunded=refundable
+        )
+        error_code = "llm_unavailable"
+        if refundable and refund is not None:
+            try:
+                await refund()
+            except Exception:
+                # The turn's outcome stands either way; a lost refund is one unit, not a failed turn.
+                logger.exception("quota_refund_failed")
     except Exception:
         logger.exception("agent_run_failed")
         error_code = "llm_unavailable"
-        # ponytail: no refund for the quota unit this turn already burned.
+        # ponytail: no refund for the quota unit this turn already burned (chat.ask's exhausted retries, above, are
+        # the one exception).
         # Metering the attempt rather than the success is the industry norm —
         # OpenAI counts a failed request against the per-minute limit too.
         # Ceiling: if `llm_unavailable` with an empty reply shows up in
@@ -359,6 +543,7 @@ async def run_turn(
             cards=cards,
             suggested_apps=suggested,
             installed_apps=installed,
+            ask=asked,
             reply_to=str(prompt.id),
             error_code=error_code,
         )
@@ -440,6 +625,8 @@ async def _replay(ctx: AppContext, prompt: Message) -> AsyncIterator[ChatEvent]:
     if reply.content:
         # Stored joined, so one chunk reads exactly as the live ones did once joined.
         yield ChatEvent.text_delta(reply.content)
+    if reply.ask is not None:
+        yield ChatEvent.ask_event(reply.ask)
     if reply.error_code is not None:
         # The turn failed after doing what it did; its replay fails the same way, not as a success.
         yield ChatEvent.error(reply.error_code)
@@ -496,6 +683,13 @@ async def _stream(
     *shape* — a background task owns `agent.iter()` end to end; this
     generator only ever awaits a plain `asyncio.Queue` — built from `asyncio`
     (stdlib) instead.
+
+    A run that ends on chat.ask (an output tool) leaves a ChatAsk as its
+    output. Output-tool calls are never FunctionToolCallEvents, so they make
+    no step. The question goes out as text and then as the ask once the run
+    is over. A run whose chat.ask calls never pass `_ask`'s checks raises
+    `_AskNeverValid`, so `run_turn` can give the quota unit back when the
+    turn did no work.
     """
     limits = UsageLimits(request_limit=settings.agent_max_rounds)
     queue: asyncio.Queue[ChatEvent | Exception | object] = asyncio.Queue()
@@ -503,13 +697,18 @@ async def _stream(
     carded: set[str] = set()
 
     async def produce() -> None:
+        asks = False
+        ran_tool = False
         try:
             async with agent.iter(message, usage_limits=limits) as run:
                 async for node in run:
                     if not Agent.is_call_tools_node(node):
                         continue
 
-                    text = "".join(part.content for part in node.model_response.parts if isinstance(part, TextPart))
+                    parts = node.model_response.parts
+                    # The round that asks is the question: its own prose would show it twice (plan ruling 1).
+                    asks = any(isinstance(part, ToolCallPart) and part.tool_name == _ASK_WIRE for part in parts)
+                    text = "" if asks else "".join(part.content for part in parts if isinstance(part, TextPart))
                     if text:
                         await queue.put(ChatEvent.text_delta(text))
 
@@ -517,6 +716,7 @@ async def _stream(
                     async with node.stream(run.ctx) as handle_stream:
                         async for event in handle_stream:
                             if isinstance(event, FunctionToolCallEvent):
+                                ran_tool = True
                                 calls_by_id[event.part.tool_call_id] = event.part
                                 name = _tool_name(by_wire, event.part.tool_name)
                                 # Offering an app is not a step an app takes; it shows as its own card.
@@ -527,10 +727,20 @@ async def _stream(
                                     event, calls_by_id, by_wire, tool_records, carded
                                 ):
                                     await queue.put(chat_event)
+                output = run.result.output if run.result is not None else None
+                if isinstance(output, ChatAsk):
+                    # The question first, as text: an older client shows it as the reply and ignores the ask.
+                    await queue.put(ChatEvent.text_delta(output.question))
+                    await queue.put(ChatEvent.ask_event(output))
         except Exception as exc:
             # Not `BaseException`: a cancellation (ours, cleaning up below, or
             # an external one) must propagate through the task normally
             # rather than being swallowed and reported as a queue item.
+            if asks and isinstance(exc, UnexpectedModelBehavior) and str(exc).startswith(_OUTPUT_RETRIES_EXCEEDED):
+                # pydantic-ai chains the last ModelRetry under its own error: that is `_ask`'s reason.
+                never_valid = _AskNeverValid(_ask_failure_reason(exc.__cause__), ran_tool)
+                never_valid.__cause__ = exc
+                exc = never_valid
             await queue.put(exc)
         finally:
             await queue.put(_STREAM_DONE)

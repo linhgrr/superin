@@ -4,6 +4,9 @@ import androidx.compose.runtime.Composable
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.AppPrompt
 import com.superin.platform.sdk.PlatformContext
+import com.superin.platform.sdk.generated.ChatAnswer
+import com.superin.platform.sdk.generated.ChatAsk
+import com.superin.platform.sdk.generated.ChatAskOption
 import com.superin.platform.sdk.generated.StoreAppOut
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -196,5 +199,49 @@ class ChatPresentationTest {
                 app("x", installed = false),
             )
         assertEquals(listOf("notes", "reminders"), installableEntries(bundled, apps).map { it.id })
+    }
+
+    private val asking = ChatMessage(
+        "Ghi 14 bang tien nao?",
+        fromUser = false,
+        id = "m2",
+        displayKey = "a",
+        ask = ChatAsk("Ghi 14 bang tien nao?", listOf(ChatAskOption("VND", "VND"), ChatAskOption("USD", "USD"))),
+    )
+
+    private fun said(text: String, answer: ChatAnswer? = null) =
+        ChatMessage(text, fromUser = true, displayKey = "u-$text", answer = answer)
+
+    @Test fun `a waiting step does not read as running`() {
+        val state = ChatUiState(
+            messages = listOf(
+                ChatMessage("hi", fromUser = true),
+                ChatMessage("", fromUser = false, steps = listOf(ToolStep("todo.delete", waiting = true))),
+            ),
+            streaming = true,
+        )
+        assertEquals(ChatStatus.Thinking, chatStatus(state))
+    }
+
+    @Test fun `an ask that is the latest message is open`() {
+        assertEquals(mapOf("a" to AskState.Open), askStates(listOf(said("lunch 14"), asking)))
+    }
+
+    @Test fun `an ask the next user message answers is answered with its values`() {
+        val states = askStates(listOf(asking, said("USD", ChatAnswer(to = "m2", propertyValues = listOf("USD")))))
+        assertEquals(AskState.Answered(listOf("USD")), states["a"])
+    }
+
+    @Test fun `a typed reply, another ask's answer or a newer turn closes an ask`() {
+        val nexts = listOf(
+            said("usd di"),
+            said("USD", ChatAnswer(to = "m9", propertyValues = listOf("USD"))),
+            ChatMessage("", fromUser = false, id = "m3", displayKey = "r"),
+        )
+        nexts.forEach { assertEquals(AskState.Closed, askStates(listOf(asking, it))["a"]) }
+    }
+
+    @Test fun `an ask without a stored id is not drawn yet`() {
+        assertEquals(emptyMap<String, AskState>(), askStates(listOf(asking.copy(id = null))))
     }
 }

@@ -4,14 +4,15 @@ import type { AppEntry, AppPrompt } from "@/platform/AppEntry";
 import type { StoreAppOut } from "../store/storeApi";
 import { INITIAL_CHAT_STATE, type ChatMessage, type ChatUiState } from "./chatLogic";
 import {
-  appIdOfTool, appsUsed, chatStatus, dayOfYear, doneStepText, groupHistory, historyBucket, installableEntries, installedEntries,
+  appIdOfTool, appsUsed, askStates, chatStatus, dayOfYear, doneStepText, groupHistory, historyBucket, installableEntries, installedEntries,
   partOfDay, quotaLine, readableToolName, relativeTimeOf, retryTexts, shownSuggestions, stepLabel, suggestionState, suggestions, visibleMessages,
 } from "./presentation";
 import type { components } from "@/generated/api";
 
 const tz = "Asia/Ho_Chi_Minh";
 const msg = (fromUser: boolean, steps: ChatMessage["steps"] = []): ChatMessage => ({
-  text: fromUser ? "hi" : "", fromUser, id: null, displayKey: "k", cards: [], steps, suggestedApps: [], installedApps: [], at: 0,
+  text: fromUser ? "hi" : "", fromUser, id: null, displayKey: "k", cards: [], steps, suggestedApps: [], installedApps: [],
+  ask: null, answer: null, at: 0,
 });
 const state = (over: Partial<ChatUiState>): ChatUiState => ({ ...INITIAL_CHAT_STATE, ...over });
 const entry = (
@@ -336,4 +337,40 @@ test("a refused send's row outranks the plan's count", () => {
   const refusedUntil = Date.parse("2099-11-30T08:00:00Z");
   expect(quota({ quotaExhausted: true, quotaResetsAt: refusedUntil }, plan({ used: 90, limit: 100 })))
     .toEqual({ out: true, resetsAt: refusedUntil });
+});
+
+const asking: ChatMessage = {
+  ...msg(false),
+  text: "Ghi 14 bang tien nao?",
+  id: "m2",
+  displayKey: "a",
+  ask: {
+    question: "Ghi 14 bang tien nao?",
+    options: [{ label: "VND", value: "VND", destructive: false }, { label: "USD", value: "USD", destructive: false }],
+    multi: false,
+  },
+};
+const said = (text: string, answer: ChatMessage["answer"] = null): ChatMessage => ({ ...msg(true), text, displayKey: `u-${text}`, answer });
+
+test("a waiting step does not read as running", () => {
+  const s = state({ messages: [msg(true), msg(false, [{ tool: "todo.delete", ok: null, waiting: true }])], streaming: true });
+  expect(chatStatus(s)).toEqual({ kind: "thinking" });
+});
+
+test("an ask that is the latest message is open", () => {
+  expect(askStates([said("lunch 14"), asking])).toEqual({ a: { kind: "open" } });
+});
+
+test("an ask the next user message answers is answered with its values", () => {
+  expect(askStates([asking, said("USD", { to: "m2", values: ["USD"] })]).a).toEqual({ kind: "answered", values: ["USD"] });
+});
+
+test("a typed reply, another ask's answer or a newer turn closes an ask", () => {
+  for (const next of [said("usd di"), said("USD", { to: "m9", values: ["USD"] }), { ...msg(false), id: "m3", displayKey: "r" }]) {
+    expect(askStates([asking, next]).a).toEqual({ kind: "closed" });
+  }
+});
+
+test("an ask without a stored id is not drawn yet", () => {
+  expect(askStates([{ ...asking, id: null }])).toEqual({});
 });
