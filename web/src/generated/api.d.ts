@@ -2255,6 +2255,8 @@ export interface components {
              * Format: date
              */
             start: string;
+            /** Until */
+            until?: string | null;
             /** Tz */
             tz: string;
         };

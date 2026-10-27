@@ -44,6 +44,7 @@ export function toUserMessage(e: unknown, pluginMessages: Record<string, UserMes
       case "validation_error": case "bad_request": case "invalid_answer": return { key: "superin_error_invalid_input" };
       case "conflict": return { key: "superin_error_conflict" };
       case "schedule_limit_reached": return { key: "superin_error_schedule_limit" };
+      case "schedule_ended": return { key: "superin_error_schedule_ended" };
       case "billing_disabled": return { key: "superin_error_billing_unavailable" };
       case "purchase_already_claimed": return { key: "superin_error_purchase_claimed" };
       case "purchase_verification_failed": return { key: "superin_error_purchase_verification_failed" };
