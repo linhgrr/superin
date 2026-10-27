@@ -125,7 +125,7 @@ async def summaries(ctx: AppContext, habits: list[Habit], today: date) -> list[H
                 checked_today=bits[str(h.id)][-1],
                 week=bits[str(h.id)],
                 paused=paused[-1],
-                resume_on=current.end if current is not None else None,
+                resume_on=current.end if paused[-1] and current is not None else None,
                 week_paused=paused,
             )
         )
@@ -201,7 +201,9 @@ async def set_pause(
             # Sorted by start, so the cap drops the oldest.
             pauses = sorted([*pauses, Pause(start=today, end=resume_on)], key=lambda p: p.start)[-PAUSES_CAP:]
         else:
-            # Without resume_on, "pause it until I say" makes a dated pause open again.
+            # Without resume_on, "pause it until I say" makes a dated pause open again. One that starts later (the
+            # client's today ran a day ahead) is pulled back to today, so today is paused as asked.
+            current.start = min(current.start, today)
             current.end = resume_on
     elif current is None:
         return {"error": "not_paused"}

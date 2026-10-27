@@ -178,6 +178,14 @@ async def test_pausing_a_paused_habit_sets_the_end_and_without_resume_on_makes_i
     assert (await streaks().set_pause(c, habit, D, True, None)).pauses == [pause(-2)]
 
 
+async def test_pausing_when_a_pause_starts_tomorrow_pulls_it_back_to_today(habits_client, habits_user):
+    # The client's today ran a day ahead and stored a pause from tomorrow: pausing again must pause today.
+    c = ctx(habits_user)
+    out = await streaks().set_pause(c, await new_habit(c, pause(1)), D, True, day(5))
+    assert out.pauses == [pause(0, 5)]
+    assert streaks().paused_on(out.pauses, D)
+
+
 async def test_resuming_ends_the_pause_today_and_today_is_active(habits_client, habits_user):
     c = ctx(habits_user)
     out = await streaks().set_pause(c, await new_habit(c, pause(-3)), D, False, None)
