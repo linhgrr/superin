@@ -114,4 +114,7 @@ def _as_agent_tool(tool_def: ToolDef, name: str, ctx: AppContext, max_result_cha
         name=name,
         description=tool_def.description,
         json_schema=tool_def.params_schema,
+        # Write tools read-modify-write whole rows, so two in one reply would lose a write: a
+        # sequential tool runs alone as a barrier. Read-only tools stay parallel.
+        sequential=not tool_def.read_only,
     )
