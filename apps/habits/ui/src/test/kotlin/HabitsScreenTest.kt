@@ -137,9 +137,10 @@ class HabitsScreenTest {
             calls += "create $name"
             done()
         },
-        onPause: (String, LocalDate?, () -> Unit) -> Unit = { id, back, done ->
+        onPause: (String, LocalDate?, () -> Unit) -> Boolean = { id, back, done ->
             calls += "pause $id $back"
             done()
+            true
         },
         // Set through this instead, for a test of what survives a recreation.
         restoration: StateRestorationTester? = null,
@@ -567,6 +568,7 @@ class HabitsScreenTest {
             onPause = { id, back, _ ->
                 calls += "pause $id $back"
                 shown = ScreenState.Data(HabitsContent(listOf(habit("h1", "Read")), TODAY), error = failure)
+                true
             },
         )
         compose.onNodeWithText(string(R.string.habits_pause)).performClick()
@@ -604,7 +606,10 @@ class HabitsScreenTest {
         setScreen(
             listOf(habit("h1", "Read")),
             detail = HabitDetail("h1", stats),
-            onPause = { id, back, _ -> calls += "pause $id $back" },
+            onPause = { id, back, _ ->
+                calls += "pause $id $back"
+                true
+            },
         )
         compose.onNodeWithText(string(R.string.habits_pause)).performClick()
         compose.onNodeWithText(resources.getString(R.string.habits_pause_title, "Read")).assertIsDisplayed()
@@ -617,6 +622,31 @@ class HabitsScreenTest {
         compose.onNodeWithText(string(R.string.habits_pause_until_date)).assertIsNotEnabled()
         compose.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertExists()
         assertEquals(listOf("close", "pause h1 null"), calls)
+    }
+
+    @Test
+    fun `a pause that did not start leaves the choices usable, and a second tap goes through`() {
+        // The first try is dropped (another write on the habit is in flight); the second starts.
+        var started = false
+        setScreen(
+            listOf(habit("h1", "Read")),
+            detail = HabitDetail("h1", stats),
+            onPause = { id, back, _ ->
+                calls += "pause $id $back"
+                started.also { started = true }
+            },
+        )
+        compose.onNodeWithText(string(R.string.habits_pause)).performClick()
+
+        compose.onNodeWithText(string(R.string.habits_pause_open)).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(string(R.string.habits_pause_open)).assertIsEnabled()
+        compose.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertDoesNotExist()
+
+        compose.onNodeWithText(string(R.string.habits_pause_open)).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(string(R.string.habits_pause_open)).assertIsNotEnabled()
+        assertEquals(listOf("close", "pause h1 null", "pause h1 null"), calls)
     }
 
     @Test

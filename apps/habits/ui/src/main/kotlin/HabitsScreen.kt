@@ -100,7 +100,8 @@ fun HabitsScreen(
     onCreate: (String, () -> Unit) -> Unit,
     onRename: (String, String, () -> Unit) -> Unit,
     onDelete: (String) -> Unit,
-    onPause: (String, LocalDate?, () -> Unit) -> Unit,
+    // Answers whether the write started (HabitsViewModel.pause).
+    onPause: (String, LocalDate?, () -> Unit) -> Boolean,
     onResume: (String) -> Unit,
     onErrorShown: () -> Unit,
 ) {
@@ -258,8 +259,9 @@ fun HabitsScreen(
                 // this try is the one that shows, and the progress shows until it lands.
                 if (data.error != null) onErrorShown()
                 pauseAttempted = true
-                pauseChoice = choice
-                onPause(pauseHabit.id, back, ::closePause)
+                // Busy only once the write started. One dropped behind another write on this habit (a
+                // check-in still landing) sent nothing: the rows stay usable, so a second tap goes through.
+                pauseChoice = choice.takeIf { onPause(pauseHabit.id, back, ::closePause) }
             },
             onDismiss = ::closePause,
         )
@@ -448,7 +450,7 @@ private fun HabitsScreenPreview(darkTheme: Boolean, empty: Boolean = false, erro
             onCreate = { _, _ -> },
             onRename = { _, _, _ -> },
             onDelete = {},
-            onPause = { _, _, _ -> },
+            onPause = { _, _, _ -> true },
             onResume = {},
             onErrorShown = {},
         )

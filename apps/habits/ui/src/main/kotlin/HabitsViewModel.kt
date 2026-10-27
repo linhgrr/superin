@@ -84,28 +84,43 @@ class HabitsViewModel(private val api: HabitsApi, private val today: () -> Local
         _state.update { it.errorShown() }
     }
 
-    fun create(name: String, onSuccess: () -> Unit = {}) = mutate(NEW, onSuccess) { put(api.create(name, it)) }
+    fun create(name: String, onSuccess: () -> Unit = {}) {
+        mutate(NEW, onSuccess) { put(api.create(name, it)) }
+    }
 
-    fun rename(id: String, name: String, onSuccess: () -> Unit = {}) =
+    fun rename(id: String, name: String, onSuccess: () -> Unit = {}) {
         mutate(id, onSuccess) { put(api.rename(id, name, it)) }
+    }
 
-    /** Pauses from today; [resumeOn] is the first day back (after today), null until [resume]. */
-    fun pause(id: String, resumeOn: LocalDate?, onSuccess: () -> Unit = {}) = mutate(id, onSuccess) {
+    /**
+     * Pauses from today; [resumeOn] is the first day back (after today), null until [resume].
+     *
+     * @return whether the write started. False when another write on this habit is still in flight
+     *   (a check-in, say): nothing is sent, so the pause sheet stays usable and a second tap goes through.
+     */
+    fun pause(id: String, resumeOn: LocalDate?, onSuccess: () -> Unit = {}): Boolean = mutate(id, onSuccess) {
         put(api.patch(id, HabitPatch(paused = true, resumeOn = resumeOn?.toString()), it))
     }
 
     /** Ends the pause: today counts as active again. */
-    fun resume(id: String) = mutate(id, onSuccess = {}) { put(api.patch(id, HabitPatch(paused = false), it)) }
-
-    /** Checks [day] in when [checked], out otherwise. */
-    fun toggle(id: String, day: LocalDate, checked: Boolean) = mutate(id, onSuccess = {}) {
-        put(if (checked) api.checkIn(id, day, it) else api.undoCheckIn(id, day, it))
+    fun resume(id: String) {
+        mutate(id, onSuccess = {}) { put(api.patch(id, HabitPatch(paused = false), it)) }
     }
 
-    fun delete(id: String) = mutate(id, onSuccess = {}) {
-        api.delete(id)
-        edit { c ->
-            c.copy(habits = c.habits.filterNot { h -> h.id == id }, detail = c.detail?.takeIf { d -> d.habitId != id })
+    /** Checks [day] in when [checked], out otherwise. */
+    fun toggle(id: String, day: LocalDate, checked: Boolean) {
+        mutate(id, onSuccess = {}) { put(if (checked) api.checkIn(id, day, it) else api.undoCheckIn(id, day, it)) }
+    }
+
+    fun delete(id: String) {
+        mutate(id, onSuccess = {}) {
+            api.delete(id)
+            edit { c ->
+                c.copy(
+                    habits = c.habits.filterNot { h -> h.id == id },
+                    detail = c.detail?.takeIf { d -> d.habitId != id },
+                )
+            }
         }
     }
 
@@ -138,9 +153,10 @@ class HabitsViewModel(private val api: HabitsApi, private val today: () -> Local
     }
 
     // A write is never cancelled: it may already have happened. Its reload goes through load(),
-    // which cancels any older in-flight GET, so the list ends on what the server holds.
-    private fun mutate(key: String, onSuccess: () -> Unit, call: suspend (LocalDate) -> Unit) {
-        if (!writing.add(key)) return
+    // which cancels any older in-flight GET, so the list ends on what the server holds. Answers whether
+    // the write started: false when one on the same key was already in flight, and nothing was sent.
+    private fun mutate(key: String, onSuccess: () -> Unit, call: suspend (LocalDate) -> Unit): Boolean {
+        if (!writing.add(key)) return false
         launchGuarded {
             try {
                 call(today())
@@ -150,6 +166,7 @@ class HabitsViewModel(private val api: HabitsApi, private val today: () -> Local
             onSuccess()
             load(reload = false)
         }
+        return true
     }
 
     /** The row a write answered with, in its place, or appended for a new habit. The reload settles the rest. */
