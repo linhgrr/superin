@@ -82,15 +82,16 @@ from .models import (
     to_out,
 )
 
+# Wave 2 part 1 (capture smarts spec §1): the model always names the currency, judged from raw counts; the server
+# never decides or asks. Each tool appends how its own wrong currency is fixed.
 _CURRENCY = (
-    ' Pass currency (ISO 4217) when the user named it anywhere in this conversation ("20 trieu yen", "$14",'
-    ' "50k dong"). Also pass it when the conversation or the amount leaves no doubt, such as a currency agreed on'
-    " earlier in this chat, or the user's own words about where they live or get paid. Otherwise leave it out: the"
-    " result ask_currency lists the user's recent currencies in used. When used holds one currency and nothing in the"
-    " message points elsewhere, that is no doubt: call again with it. Ask only when used holds several or none,"
-    " never as a yes/no question: with several, call chat.ask with one option per currency in used (label and value"
-    " the ISO code, such as VND or JPY); with none, ask in plain text which currency. Then call again with currency."
+    " currency is the ISO 4217 code of the money the user means. Judge it from the conversation, the user's own"
+    ' words ("$14", "20 trieu yen", "50k dong"), what they said about where they live or get paid, and the'
+    " currencies line in 'Your data' (how many of their last 20 expenses were in each). When the user did not name"
+    " it, name the currency in the reply. When you truly cannot tell, call chat.ask with one option per likely"
+    " currency (label and value the ISO code, such as VND or JPY), then call this."
 )
+_CURRENCY_FIX = " A wrong currency is fixed with expenses.update."
 _DAY = " spent_on is the user's local date, YYYY-MM-DD; never a future date; leave it out for today."
 _MONTH = " month is YYYY-MM and defaults to the user's current month."
 # What a search reads before it filters (tool contract v2 §6): one month's newest expenses, then q in Python.
@@ -159,17 +160,18 @@ def _error(e: AppError) -> dict:
     return {"error": e.code.removeprefix("expenses_")}
 
 
-# How many of the user's latest expenses fill used, the currencies ask_currency offers.
-USUAL_CURRENCY_OF = 20
+# How many of the user's latest expenses the currencies line in 'Your data' counts.
+RECENT_EXPENSES = 20
 
 
-async def _recent_currencies(ctx: AppContext) -> list[str]:
-    """The currencies of the user's latest expenses, most used first; a tie goes to the most recent."""
-    rows = await ctx.repo(Expense).find().sort(-Expense.id).limit(USUAL_CURRENCY_OF).to_list()
+async def currency_counts(ctx: AppContext) -> list[tuple[str, int]]:
+    """The currencies of the user's latest expenses with how many each, most used first; a tie goes to the most
+    recent. Raw data for the model's judgement (capture smarts spec §1): no threshold, no usual."""
+    rows = await ctx.repo(Expense).find().sort(-Expense.id).limit(RECENT_EXPENSES).to_list()
     counts: dict[str, int] = {}
     for r in rows:  # newest first, so dict order breaks ties by recency
         counts[r.currency] = counts.get(r.currency, 0) + 1
-    return sorted(counts, key=lambda code: -counts[code])
+    return sorted(counts.items(), key=lambda pair: -pair[1])
 
 
 def _today(ctx: AppContext) -> date | None:
@@ -253,14 +255,6 @@ def _month(ctx: AppContext, month: str | None) -> str | None:
     return month_of(today) if today else None
 
 
-async def _currency_or_ask(ctx: AppContext, currency: str | None) -> str | dict:
-    """The currency the model passed, else {"error": "ask_currency"} with the user's recent ones. The server reads
-    no user text: the model judges whether the conversation settles it, and one entry in used may settle it."""
-    if currency is not None:
-        return currency
-    return {"error": "ask_currency", "used": await _recent_currencies(ctx)}
-
-
 def _fund_candidate(row: ExpenseGoal) -> dict:
     return {"id": str(row.id), "name": row.name, "currency": row.currency}
 
@@ -278,6 +272,7 @@ async def _fund_miss(ctx: AppContext) -> dict:
     ' string greater than 0 with at most 2 decimals, such as "14.50". A not_found result has an entity field:'
     " category or fund."
     + _CURRENCY
+    + _CURRENCY_FIX
     + _DAY
     + _CATEGORY
     + _FUND
@@ -292,14 +287,10 @@ async def expenses_log(
     amount: Amount,
     title: ExpenseTitle,
     category: CategoryKey,
-    currency: Currency | None = None,
+    currency: Currency,
     spent_on: date | None = None,
     fund_id: str | None = None,
 ) -> dict:
-    picked = await _currency_or_ask(ctx, currency)
-    if isinstance(picked, dict):
-        return picked
-    currency = picked
     if spent_on is not None and _is_future(ctx, spent_on):
         return {"error": "future_date"}
     day = spent_on or _today(ctx)
@@ -815,14 +806,11 @@ async def expenses_account_create(
     name: AccountName,
     kind: Literal["asset", "debt"],
     balance: Balance,
+    currency: Currency,
     type: Literal["cash", "bank", "ewallet", "savings", "investment", "property", "credit_card", "loan", "other"]
     | None = None,
     as_of: date | None = None,
-    currency: Currency | None = None,
 ) -> dict:
-    code = await _currency_or_ask(ctx, currency)
-    if isinstance(code, dict):
-        return code
     if as_of is not None and _is_future(ctx, as_of):
         return {"error": "future_date"}
     day = as_of or _today(ctx)
@@ -835,7 +823,7 @@ async def expenses_account_create(
     try:
         row = await create_account(
             ctx,
-            AccountIn(name=name, emoji=None, kind=kind, type=chosen, currency=code, balance=balance, as_of=day),
+            AccountIn(name=name, emoji=None, kind=kind, type=chosen, currency=currency, balance=balance, as_of=day),
         )
     except AppError as e:
         return _error(e)
@@ -956,14 +944,11 @@ async def expenses_lend(
     person: LoanPerson,
     direction: Literal["lent", "borrowed"],
     amount: Amount,
-    currency: Currency | None = None,
+    currency: Currency,
     date: Day | None = None,
     due: Day | None = None,
     note: LoanNote | None = None,
 ) -> dict:
-    code = await _currency_or_ask(ctx, currency)
-    if isinstance(code, dict):
-        return code
     if date is not None and _is_future(ctx, date):
         return {"error": "future_date"}
     day = date or _today(ctx)
@@ -976,7 +961,7 @@ async def expenses_lend(
                 person=person,
                 direction=direction,
                 amount=amount,
-                currency=code,
+                currency=currency,
                 date=day,
                 due=due,
                 note=note,
@@ -1145,7 +1130,7 @@ async def expenses_goal_create(
     ctx: AppContext,
     name: GoalName,
     target: Amount,
-    currency: Currency | None = None,
+    currency: Currency,
     due: Day | None = None,
     account_id: str | None = None,
 ) -> dict:
@@ -1162,19 +1147,14 @@ async def expenses_goal_create(
         if linked is None or linked.kind != "asset":
             assets = [r for r in await user_accounts(ctx) if r.kind == "asset"]
             return not_found("account", [_account_candidate(r) for r in assets], hint=ASSETS_ONLY_HINT)
-        # The account's currency, unless the model passed another, which create_goal then refuses (goal_account).
-        code = currency or linked.currency
-    else:
-        code = await _currency_or_ask(ctx, currency)
-        if isinstance(code, dict):
-            return code
+    # Not the account's currency? create_goal refuses it (goal_account), never converts.
     try:
         row = await create_goal(
             ctx,
             GoalIn(
                 name=name,
                 emoji=None,
-                currency=code,
+                currency=currency,
                 target=target,
                 due=due,
                 account_id=None if linked is None else str(linked.id),
@@ -1307,19 +1287,16 @@ async def expenses_income(
     ctx: AppContext,
     amount: Amount,
     title: IncomeTitle,
-    currency: Currency | None = None,
+    currency: Currency,
     date: Day | None = None,
 ) -> dict:
-    code = await _currency_or_ask(ctx, currency)
-    if isinstance(code, dict):
-        return code
     if date is not None and _is_future(ctx, date):
         return {"error": "future_date"}
     day = date or _today(ctx)
     if day is None:
         return {"error": "timezone_unknown"}
     try:
-        row = await create_income(ctx, IncomeIn(amount=amount, currency=code, title=title, received_on=day))
+        row = await create_income(ctx, IncomeIn(amount=amount, currency=currency, title=title, received_on=day))
     except AppError as e:
         return _error(e)
     left = await _income_left(ctx, row)
