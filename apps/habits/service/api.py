@@ -67,8 +67,11 @@ async def patch_habit(habit_id: str, body: HabitPatch, today: Today, ctx: AppCon
     # The pause first: a refused one (not_paused, invalid_resume_on) then leaves the name as it was too.
     if body.paused is not None or body.resume_on is not None:
         paused = await set_pause(ctx, habit, today, body.paused, body.resume_on)
+        # Literal codes, so tools/lint/check_isolation.py sees each one and asks the clients for its string.
+        if paused == {"error": "not_paused"}:
+            raise AppError("habits_not_paused", status_code=422)
         if isinstance(paused, dict):
-            raise AppError(f"habits_{paused['error']}", status_code=422)
+            raise AppError("habits_invalid_resume_on", status_code=422)
         habit = paused
     if habit is not None and body.name is not None:
         habit = await rename_habit(ctx, habit_id, body.name)
