@@ -659,7 +659,7 @@
   "reminders_repeat_until": "%1$s đến %2$s",
   "reminders_error_past": "Thời điểm này đã qua.",
   "reminders_error_weekdays": "Hãy chọn ít nhất một ngày.",
-  "reminders_error_ends_before_start": "Ngày kết thúc trước ngày bắt đầu",
+  "reminders_error_ends_before_start": "Hãy chọn ngày kết thúc từ ngày bắt đầu trở đi.",
   "reminders_error_text": "Nhập từ 1 đến 200 ký tự.",
   "reminders_increase": "Tăng",
   "reminders_decrease": "Giảm",

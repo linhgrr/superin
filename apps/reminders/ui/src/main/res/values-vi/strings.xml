@@ -37,7 +37,7 @@
     <string name="reminders_repeat_until">%1$s đến %2$s</string>
     <string name="reminders_error_past">Thời điểm này đã qua.</string>
     <string name="reminders_error_weekdays">Hãy chọn ít nhất một ngày.</string>
-    <string name="reminders_error_ends_before_start">Ngày kết thúc trước ngày bắt đầu</string>
+    <string name="reminders_error_ends_before_start">Hãy chọn ngày kết thúc từ ngày bắt đầu trở đi.</string>
     <string name="reminders_error_text">Nhập từ 1 đến 200 ký tự.</string>
     <string name="reminders_increase">Tăng</string>
     <string name="reminders_decrease">Giảm</string>

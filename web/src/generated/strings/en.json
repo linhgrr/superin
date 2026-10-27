@@ -665,7 +665,7 @@
   "reminders_repeat_until": "%1$s until %2$s",
   "reminders_error_past": "That time has already passed.",
   "reminders_error_weekdays": "Pick at least one day.",
-  "reminders_error_ends_before_start": "The end is before the start",
+  "reminders_error_ends_before_start": "Pick an end on or after the start day.",
   "reminders_error_text": "Write 1–200 characters.",
   "reminders_increase": "Increase",
   "reminders_decrease": "Decrease",

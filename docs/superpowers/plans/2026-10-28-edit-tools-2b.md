@@ -71,6 +71,7 @@ These override the task text below wherever they differ.
 
 **Notes kept for later:**
 - **No `count` in 2b.** If evals show miscounting on irregular rules ("5 lan" on Mon/Wed), a follow-up `count` that the server converts to `until` at add time keeps one stored shape.
+- **Ends copy (controller ruling):** the error reads "Pick an end on or after the start day." / "Hãy chọn ngày kết thúc từ ngày bắt đầu trở đi.", an instruction like the other editor errors.
 - **Ends row placement.** The Task 7 UX review weighs Start/Time/Ends, which keeps the two existing rows still while Ends slides in, against Start/Ends/Time.
 - **A known flake.** `vi-edit/reminder-end` run on a Sunday after 20:00 correctly gets `schedule_ended`.
 
