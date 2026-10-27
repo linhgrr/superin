@@ -426,7 +426,7 @@ async def test_the_reminder_tools_point_to_update_for_a_change(reminders_app):
     tools = _tools()
     update = tools.reminders_update.__tool__.description
     for phrase in (
-        "reminder_id is the id from reminders.list",
+        "reminder_id is the id from 'Your data' (or reminders.list)",
         "time is HH:MM (24h) in the user's timezone",
         "(0=Mon..6=Sun) only with week",
         "(1-31, a shorter month uses its last day) only with month",
