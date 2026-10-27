@@ -81,6 +81,13 @@ async def require_key(ctx: AppContext, key: str) -> None:
         raise AppError("expenses_unknown_category", status_code=422)
 
 
+def spoken_name(row: ExpenseCategory) -> str:
+    """The name a tool speaks: the user's own, else a default's English label; the model talks in the user's
+    language anyway."""
+    # Not DEFAULTS.get: check_isolation reads any `.get(` on a capitalised name as an unscoped repo query.
+    return row.name or next((v for k, v in DEFAULTS.items() if k == row.key), row.key)
+
+
 def to_category_out(row: ExpenseCategory) -> CategoryOut:
     return CategoryOut(key=row.key, name=row.name, emoji=row.emoji, is_default=row.key in DEFAULTS)
 

@@ -7,7 +7,7 @@ from pathlib import Path
 from fastapi import APIRouter
 
 from server.logging_config import get_logger
-from server.sdk import AppManifest, ToolDef, load_manifest
+from server.sdk import AppManifest, ContextHook, ToolDef, load_manifest
 
 logger = get_logger(__name__)
 
@@ -19,6 +19,8 @@ class LoadedApp:
     tools: list[ToolDef]
     documents: list
     triggers: list
+    # The lists this app preloads into every chat turn (tool contract v2 §5); None when it preloads nothing.
+    context: ContextHook | None = None
 
 
 @dataclass
@@ -101,6 +103,13 @@ def _triggers(app_id: str, module) -> list:
     return triggers
 
 
+def _context(app_id: str, module) -> ContextHook | None:
+    hook = getattr(module, "CONTEXT", None)
+    if hook is not None and not callable(hook):
+        raise TypeError(f"{app_id}: CONTEXT {hook!r} is not callable")
+    return hook
+
+
 def _load_app(app_dir: Path) -> LoadedApp:
     # No separate "duplicate app id" check here: discover_apps() iterates
     # apps_dir.iterdir(), whose entries are necessarily distinct directory
@@ -118,6 +127,7 @@ def _load_app(app_dir: Path) -> LoadedApp:
         tools=_tools(manifest.id, module),
         documents=_documents(manifest.id, module),
         triggers=_triggers(manifest.id, module),
+        context=_context(manifest.id, module),
     )
     if loaded.triggers and not manifest.notifications:
         raise TypeError(f"{manifest.id}: exports TRIGGERS, so app.toml must set notifications = true")

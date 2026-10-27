@@ -253,6 +253,50 @@ The eval harness records `usage` per turn, including DeepSeek's `prompt_cache_hi
 
 If the preload does not cut round trips or raise the hit rate, the hook stays and the lists shrink. The owner sees the numbers.
 
+### 5.4 As built (2026-10-27)
+
+Prior art, in `.superpowers/brainstorm/preload-research.md`: Home Assistant preloads its exposed entities' names and areas
+with no state and serves live state through a tool; Claude Code loads CLAUDE.md up front and greps the rest; Apple
+App Intents enumerate a small entity set and search a large one; Letta keeps small core blocks in context and
+searches archival memory. Every one is a hybrid, none publishes a threshold, and every caching guide puts the
+volatile part last. The owner asked for the common, effective way; this section is how plan 2 follows it.
+
+Changes from §5.1–§5.3:
+- **The hook returns `list[ContextList]`, not a string.** `ContextList(entity, columns, rows, tool)` is in
+  `server.sdk`; the platform (`server/agent/context_block.py`) renders and caps it, so no plugin formats the block
+  or can break the caps.
+- **One row per line, `- <row>`, under `<entity> (<columns>):`.** A name is the user's own text, so each row's
+  whitespace is squashed onto one line: a line break in a name can never pass for a row of its own.
+- **A list past 30 rows keeps its first 30 and ends "- and <n> more: call <tool>"**, rather than turning into a
+  count line. Only the 2,500-character cap turns lists into count lines, from the last app back.
+- **A hook gets 1.5 s.** Past that it is skipped and logged, like a hook that raised.
+- **An app installed mid-turn has no list that turn**: the block is built once, before the model runs. Its tools'
+  descriptions still name the list tool, so the model reads the ids from there.
+- **An empty list says `none`.** The model then knows there is nothing to look up.
+- **The heading tells the model the list holds no state:** "Your data (ids and names only; use these ids, never
+  invent one). For balances, amounts, streaks or whether something is done, call the app's tool; when the thing
+  the user means is not listed, call the tool named on its line."
+- **What is preloaded:** Expenses categories (key: name), accounts and funds (id: name, currency), open loans (id:
+  person, direction, the amount lent, currency); Habits (id: name). No balances, remaining amounts or streaks,
+  so a daily write leaves the
+  block and the cached prefix unchanged.
+- **Descriptions** name the source as "'Your data' (or <list tool>)". `habits.list` is now for state only.
+- **Measuring:** every turn logs `turn_usage` (requests, tool_calls, input_tokens, output_tokens,
+  cache_hit_tokens), and the routing eval prints it per run and in total.
+
+Plan 1's seven cases, `--runs 1`, before (master bdbaacd3) and after:
+
+| | before | after |
+|---|---|---|
+| passed | 7/7 | 7/7 |
+| model requests | 20 | 15 |
+| tool calls | 13 | 8 |
+| input tokens | 237,511 | 181,144 |
+| of which cache hits | 160,640 | 102,528 |
+
+Five of the seven now act in one call. `vi-fund/missing` still reads `expenses.goals` before it asks, and
+`vi-category/renamed-default` retried its log in two of three runs.
+
 ## 6. Large-entity search (plan 3)
 
 Every search filters in Python over a bounded read, with the match `fold(q) in fold(field)`. There are no tokens, no stemming and no ranking, and no stored folded fields or backfills. Each bound is stated in the tool's description.

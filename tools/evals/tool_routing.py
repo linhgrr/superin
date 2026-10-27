@@ -33,6 +33,7 @@ from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 from httpx import ASGITransport, AsyncClient
+from structlog.testing import capture_logs
 
 from server.agent.memory import drain_user_memory_tasks
 from server.auth.tokens import issue_access_token
@@ -1163,6 +1164,15 @@ async def _run(c, headers: dict, db, user_id: str, case: Case, seeded: set[str])
     return not reason, called, " | ".join(said), reason
 
 
+_USAGE = ("requests", "tool_calls", "input_tokens", "cache_hit_tokens")
+
+
+def _usage(logs: list[dict]) -> dict[str, int]:
+    """Every turn_usage the run's turns logged, summed."""
+    turns = [entry for entry in logs if entry.get("event") == "turn_usage"]
+    return {key: sum(turn.get(key) or 0 for turn in turns) for key in _USAGE}
+
+
 async def main(runs: int, mongo: str, only: list[str]) -> None:
     unknown = set(only) - {k.name for k in _all_cases()}
     if unknown:
@@ -1188,22 +1198,29 @@ async def main(runs: int, mongo: str, only: list[str]) -> None:
         headers = {"Authorization": f"Bearer {issue_access_token(user_id, _SECRET, 3600)}"}
         async with AsyncClient(transport=ASGITransport(app=manager.app), base_url="http://eval", timeout=120) as c:
             totals = {}
+            # What the runs cost (tool contract v2 §5.3): model requests, input tokens and how many the cache served.
+            spent = dict.fromkeys(_USAGE, 0)
             for case in [k for k in _all_cases() if not only or k.name in only]:
                 passed = 0
                 for _ in range(runs):
                     seeded = await _reset(db, models, user_id, case)
-                    ok, called, said, reason = await _run(c, headers, db, user_id, case, seeded)
+                    with capture_logs() as logs:
+                        ok, called, said, reason = await _run(c, headers, db, user_id, case, seeded)
+                    used = _usage(logs)
+                    spent = {key: spent[key] + used[key] for key in _USAGE}
                     passed += ok
                     # A failure prints every turn's whole reply and why: the cut one hides why it failed.
                     if ok:
                         print(f"PASS {case.name}: {called} {said[:90]}")
                     else:
                         print(f"FAIL {case.name}: {called} {said!r}\n     {reason}")
+                    print(f"     usage: {used}")
                 totals[case.name] = passed
             print()
             for name, passed in totals.items():
                 print(f"{name:28} {passed}/{runs}")
             print(f"{'TOTAL':28} {sum(totals.values())}/{runs * len(totals)}")
+            print(f"{'USAGE':28} {spent}")
         await db.client.drop_database(_DB)
 
 

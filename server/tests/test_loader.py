@@ -112,6 +112,25 @@ def test_non_callable_trigger_is_rejected(tmp_path):
     assert "TRIGGERS entry 'not-callable' is not callable" in str(excinfo.value.__cause__)
 
 
+def test_a_plugins_context_hook_is_loaded(tmp_path):
+    _write_app(tmp_path / "x", "x", service="async def lists(ctx):\n    return []\nCONTEXT = lists\n")
+    _write_app(tmp_path / "y", "y")
+
+    registry = discover_apps(tmp_path)
+
+    assert registry.apps["x"].context is not None and registry.apps["x"].context.__name__ == "lists"
+    assert registry.apps["y"].context is None
+
+
+def test_a_non_callable_context_is_rejected(tmp_path):
+    _write_app(tmp_path / "x", "x", service="CONTEXT = 'lists'\n")
+
+    with pytest.raises(RuntimeError) as excinfo:
+        discover_apps(tmp_path)
+
+    assert "CONTEXT 'lists' is not callable" in str(excinfo.value.__cause__)
+
+
 # The checks below are the plugin contract at the loader boundary. Each used to
 # be a silent miss (a tool that never reached the model, a tool without its
 # plugin's namespace or declared twice within one plugin, a collection beside
