@@ -1,11 +1,23 @@
-from pydantic import TypeAdapter, ValidationError
+import unicodedata
+from typing import Annotated
 
-from server.sdk import CONFIRM_RULE, AppContext, confirm_gate, not_found, tool, utc_now
+from pydantic import StringConstraints, TypeAdapter, ValidationError
+
+from server.sdk import CONFIRM_RULE, AppContext, confirm_gate, locate, not_found, tool, utc_now
 
 from .models import Note, NoteBody, NoteQuery, NoteTags, NoteTitle, to_out
 
 # The body cap, checked on the appended whole: `append` alone fitting says nothing about the sum.
 _BODY = TypeAdapter(NoteBody)
+# notes.replace's old and new, as journal.replace's: the model's copy of a passage, never stripped (a space can be
+# the edit). 5000, not the body's 20000: a passage is a sentence or a paragraph, and a rewrite that long is not one.
+Passage = Annotated[str, StringConstraints(min_length=1, max_length=5000)]
+Replacement = Annotated[str, StringConstraints(max_length=5000)]
+_NOT_IN_NOTE = (
+    "old is not in the note's body. Read it with notes.get and copy the words as they are stored, or ask the user."
+    " A word in the title is changed with notes.update title, not here."
+)
+_AMBIGUOUS = "old is in the note more than once. Send a longer old that is there once, or all=true to change every one."
 
 # What a search row shows of a body it found the match in. A tool result is serialized and
 # then truncated at DEFAULT_MAX_RESULT_CHARS (server/agent/dispatch.py, 8000) -- and a
@@ -115,7 +127,7 @@ async def _miss(ctx: AppContext) -> dict:
     "notes.search",
     "Search the user's notes by words in the title or body. "
     f"Returns at most {SEARCH_LIMIT} notes, newest first, with the body shortened. Each row has its id, which"
-    " notes.update and notes.delete need.",
+    " notes.get, notes.update, notes.replace and notes.delete need; notes.get has the whole body.",
     read_only=True,
 )
 async def notes_search(ctx: AppContext, q: NoteQuery) -> list[dict]:
@@ -135,7 +147,7 @@ async def notes_search(ctx: AppContext, q: NoteQuery) -> list[dict]:
 @tool(
     "notes.list",
     f"List the user's {SEARCH_LIMIT} most recently edited notes, newest first, with the body shortened. Each row"
-    " has its id, which notes.update and notes.delete need;"
+    " has its id, which notes.get, notes.update, notes.replace and notes.delete need; notes.get has the whole body."
     " tag narrows it to notes with that tag. To find a note by its words, use notes.search.",
     read_only=True,
 )
@@ -145,10 +157,28 @@ async def notes_list(ctx: AppContext, tag: str | None = None) -> list[dict]:
 
 
 @tool(
+    "notes.get",
+    "Read one note in full by its id (from notes.list, notes.search or notes.add's result): its title, whole body"
+    " (up to 20000 characters), tags and times. Call it before changing the words of a note whose list row is"
+    " shortened. A body past about 6000 characters may come back cut, ending in a truncated notice; notes.replace"
+    " still finds words anywhere in the stored body." + _MISS,
+    read_only=True,
+)
+async def notes_get(ctx: AppContext, note_id: str) -> dict:
+    note = await ctx.repo(Note).get(note_id)
+    if note is None:
+        return await _miss(ctx)
+    # The whole row, unlike _rows: this is the one read that hands the model the body past EXCERPT_CHARS.
+    return to_out(note).model_dump(mode="json")
+
+
+@tool(
     "notes.update",
-    "Change a note by its id (from notes.list or notes.search): a new title, a new set of tags, or"
-    " append, which adds text to the end of the body on a new line. Leave out what stays the same."
-    " Returns the updated note and a card; too_long means the whole body would pass 20000 characters." + _MISS,
+    "Change a note by its id (from notes.list, notes.search or notes.get): a new title, a new set of tags, or"
+    ' append, which adds text to the end of the body on a new line. To change words inside the body ("sua chu met'
+    ' thanh vui", "change tired to happy"), use notes.replace; notes.get reads the whole body when the list row is'
+    " shortened. Leave out what stays the same. Returns the updated note, its body shortened, and a card; too_long"
+    " means the whole body would pass 20000 characters." + _MISS,
 )
 async def notes_update(
     ctx: AppContext,
@@ -157,15 +187,15 @@ async def notes_update(
     append: NoteBody | None = None,
     tags: NoteTags | None = None,
 ) -> dict:
-    # Append, never a replacement body: the model only ever sees an excerpt of a body, so a
-    # rewrite from it would silently drop everything past EXCERPT_CHARS.
+    # Append, never a replacement body: the model often sees only an excerpt of a body, so a
+    # rewrite from it would silently drop everything past EXCERPT_CHARS. Words inside the
+    # body change through notes.replace, which never needs the whole of it.
     # ponytail: read-then-write, so an edit on the screen landing in between is lost; a
     # $concat pipeline update if that ever shows.
-    repo = ctx.repo(Note)
-    note = await repo.get(note_id)
+    note = await ctx.repo(Note).get(note_id)
     if note is None:
         return await _miss(ctx)
-    fields: dict = {"updated_at": utc_now()}  # bumped on every edit, as update_note does
+    fields: dict = {}
     if title is not None:
         fields["title"] = title
     if tags is not None:
@@ -176,10 +206,55 @@ async def notes_update(
             fields["body"] = _BODY.validate_python(body)
         except ValidationError:
             return {"error": "too_long"}
-    updated = await repo.update(note_id, fields)
+    return await _save(ctx, note_id, fields)
+
+
+async def _save(ctx: AppContext, note_id: str, fields: dict) -> dict:
+    """notes.update's write and answer, which notes.replace shares: the row as notes.list shows it, and a card."""
+    # updated_at bumped on every edit, as update_note does, so an edited note comes back to the top.
+    updated = await ctx.repo(Note).update(note_id, fields | {"updated_at": utc_now()})
     if updated is None:  # deleted while this ran
         return await _miss(ctx)
     return _rows([updated])[0] | {"display": _display(updated)}
+
+
+@tool(
+    "notes.replace",
+    "Change some words inside a note's body by its id (from notes.list, notes.search or notes.get): old is the"
+    " passage as it stands in the body, new what goes in its place (empty to cut it; a note may be left with a title"
+    ' only). Use it for any edit of a word or a sentence in a note ("sua chu met thanh vui", "change tired to'
+    ' happy"), above all in a long one: it never needs the whole body. old is matched exactly; written without any'
+    ' Vietnamese marks, it also finds the marked words, ignoring case ("met" finds "Met", stored with its marks).'
+    " old must be in the body once; all=true changes every place it is. The title is not searched: change it with"
+    " notes.update title. Returns the updated note, its body shortened, replaced (how many places changed) and a"
+    " card. not_in_note means old is not in the body: read it with notes.get and copy the words as stored;"
+    " ambiguous means old is there count times: send a longer old or all=true; too_long means the body would pass"
+    " 20000 characters." + _MISS,
+)
+async def notes_replace(ctx: AppContext, note_id: str, old: Passage, new: Replacement, all: bool = False) -> dict:
+    # ponytail: read-then-write, as notes.update: an edit on the screen landing in between is lost.
+    note = await ctx.repo(Note).get(note_id)
+    if note is None:
+        return await _miss(ctx)
+    # Composed, all three, as journal.replace: a keyboard can store decomposed marks the model copies back
+    # composed. The body is saved composed, which shows the same.
+    body, old, new = (unicodedata.normalize("NFC", part) for part in (note.body, old, new))
+    spans = locate(body, old)
+    if not spans:
+        return {"error": "not_in_note", "hint": _NOT_IN_NOTE}
+    if len(spans) > 1 and not all:
+        return {"error": "ambiguous", "count": len(spans), "hint": _AMBIGUOUS}
+    for start, end in reversed(spans):
+        body = body[:start] + new + body[end:]
+    try:
+        # Only the cap can fail: an empty body is a valid note (a title alone), unlike an empty journal entry.
+        body = _BODY.validate_python(body)
+    except ValidationError:
+        return {"error": "too_long"}
+    saved = await _save(ctx, str(note.id), {"body": body})
+    if "error" in saved:  # deleted while this ran
+        return saved
+    return saved | {"replaced": len(spans)}
 
 
 @tool(
@@ -201,4 +276,4 @@ async def notes_delete(ctx: AppContext, note_id: str, confirm: str | None = None
     return {"deleted": target["id"]}
 
 
-TOOLS = [notes_add, notes_search, notes_list, notes_update, notes_delete]
+TOOLS = [notes_add, notes_search, notes_list, notes_get, notes_update, notes_replace, notes_delete]

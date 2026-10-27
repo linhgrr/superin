@@ -1,11 +1,12 @@
 import asyncio
 import json
 import sys
+import unicodedata
 from datetime import timedelta
 
 import pytest
 
-from server.agent.dispatch import DEFAULT_MAX_RESULT_CHARS
+from server.agent.dispatch import DEFAULT_MAX_RESULT_CHARS, dispatch
 from server.models import Entitlement, UserApp
 from server.sdk import CONFIRM_HINT, HINTS, AppContext, not_found, utc_now
 from server.tests.confirming import confirmed, in_chat, refusals
@@ -359,7 +360,15 @@ async def test_limit_is_clamped(notes_client):
 
 async def test_notes_tools_are_registered(notes_client):
     tools = (await notes_client.get("/v1/debug/tools")).json()
-    assert {"notes.add", "notes.search", "notes.list", "notes.update", "notes.delete"} <= {t["name"] for t in tools}
+    assert {
+        "notes.add",
+        "notes.search",
+        "notes.list",
+        "notes.get",
+        "notes.update",
+        "notes.replace",
+        "notes.delete",
+    } <= {t["name"] for t in tools}
 
 
 async def test_notes_add_tool_schema_shares_the_rest_constraints(notes_client):
@@ -590,3 +599,145 @@ async def test_notes_delete_asks_first_with_the_note_and_refuses_a_bad_token(not
     assert asked["hint"] == CONFIRM_HINT and len(asked["confirm"]) == 22
     assert [r["error"] for r in await refusals(_tools().notes_delete, c, note["id"])] == ["confirm_needed"] * 2
     assert len((await notes_client.get(NOTES)).json()["items"]) == 1
+
+
+# ------------------------------------------------------- notes.get and notes.replace
+
+# Past the list's excerpt, so only notes.get or notes.replace sees the end of it.
+LONG = "Ke hoach " + "x" * 400
+
+
+async def test_get_reads_the_whole_note_and_a_miss_lists_candidates(notes_client, notes_user):
+    c = AppContext(user_id=notes_user)
+    note = await _create(notes_client, title="Dài", body=LONG + " cuối", tags=["work"])
+
+    out = await _tools().notes_get(c, note["id"])
+
+    assert out == note
+    assert out["body"] == LONG + " cuối"
+    assert (await _tools().notes_list(c))[0]["body"] != out["body"]
+    miss = await _tools().notes_get(c, "0" * 24)
+    assert (miss["error"], miss["entity"], [r["name"] for r in miss["candidates"]]) == ("not_found", "note", ["Dài"])
+    assert await _tools().notes_get(AppContext(user_id="someone-else"), note["id"]) == not_found("note", [])
+    assert _tools().notes_get.__tool__.read_only is True
+
+
+async def test_get_fits_a_6000_character_body_at_every_other_cap_in_the_dispatchers_cap(notes_client, notes_user):
+    # notes.get's description promises the body whole up to about 6000 characters; past the dispatcher's cap the
+    # result is cut with a notice. Measured with the title and every tag at their caps.
+    c = AppContext(user_id=notes_user)
+    note = await _create(
+        notes_client, title="T" * 200, body="x" * 6000, tags=[f"{i:02d}" + "g" * 38 for i in range(20)]
+    )
+
+    got = await dispatch(_tools().notes_get.__tool__, c, {"note_id": note["id"]})
+
+    assert got.ok and not got.truncated and got.payload["body"] == "x" * 6000
+    assert len(got.serialized) <= DEFAULT_MAX_RESULT_CHARS
+
+
+async def test_replace_changes_one_passage_past_the_excerpt_and_cards_it(notes_client, notes_user):
+    c = AppContext(user_id=notes_user)
+    note = await _create(notes_client, title="Kế hoạch", body=LONG + " Chiều thấy mệt.", tags=["a"])
+
+    out = await _tools().notes_replace(c, note["id"], old="mệt", new="vui")
+
+    card = out.pop("display")
+    assert out["replaced"] == 1
+    assert (out["title"], out["tags"], out["created_at"]) == ("Kế hoạch", ["a"], note["created_at"])
+    assert out["updated_at"] > note["updated_at"]
+    # notes.update's shape: the body excerpted, as a list row shows it.
+    assert out["body"] == LONG[: _tools().EXCERPT_CHARS] + "…"
+    assert card["params"]["noteId"] == note["id"]
+    assert (await _tools().notes_get(c, note["id"]))["body"] == LONG + " Chiều thấy vui."
+
+
+async def test_replace_finds_an_unmarked_old_and_keeps_the_rest_of_the_marks(notes_client, notes_user):
+    c = AppContext(user_id=notes_user)
+    note = await _create(notes_client, title="t", body="Hôm nay Mệt quá, đi ngủ sớm")
+
+    await _tools().notes_replace(c, note["id"], old="met qua", new="vui lắm")
+
+    assert (await _tools().notes_get(c, note["id"]))["body"] == "Hôm nay vui lắm, đi ngủ sớm"
+    # A marked old is matched as written: "mệt" is not "Mệt".
+    same = await _create(notes_client, title="t", body="Mệt quá")
+    assert (await _tools().notes_replace(c, same["id"], old="mệt", new="vui"))["error"] == "not_in_note"
+
+
+async def test_replace_asks_for_a_longer_old_or_all_when_old_is_there_twice(notes_client, notes_user):
+    c = AppContext(user_id=notes_user)
+    note = await _create(notes_client, title="t", body="Sáng mệt, chiều cũng mệt")
+
+    twice = await _tools().notes_replace(c, note["id"], old="mệt", new="vui")
+
+    assert (twice["error"], twice["count"]) == ("ambiguous", 2) and "all=true" in twice["hint"]
+    assert (await _tools().notes_get(c, note["id"]))["body"] == "Sáng mệt, chiều cũng mệt"
+    every = await _tools().notes_replace(c, note["id"], old="met", new="vui", all=True)
+    assert every["replaced"] == 2
+    assert (await _tools().notes_get(c, note["id"]))["body"] == "Sáng vui, chiều cũng vui"
+
+
+NOT_IN_NOTE = (
+    "old is not in the note's body. Read it with notes.get and copy the words as they are stored, or ask the user."
+    " A word in the title is changed with notes.update title, not here."
+)
+
+
+async def test_replace_refuses_what_it_cannot_do_and_writes_nothing(notes_client, notes_user):
+    c = AppContext(user_id=notes_user)
+    note = await _create(notes_client, title="Đi chạy bộ", body="x" * 19_990 + " end")
+
+    # The title is not the body: a word only in the title is not_in_note, and the hint names notes.update.
+    assert await _tools().notes_replace(c, note["id"], old="chạy", new="bơi") == {
+        "error": "not_in_note",
+        "hint": NOT_IN_NOTE,
+    }
+    assert await _tools().notes_replace(c, note["id"], old="end", new="y" * 20) == {"error": "too_long"}
+    assert (await _tools().notes_get(c, note["id"]))["body"] == "x" * 19_990 + " end"
+    miss = await _tools().notes_replace(AppContext(user_id="someone-else"), note["id"], old="end", new="e")
+    assert (miss["error"], miss["entity"]) == ("not_found", "note")
+
+
+async def test_replace_can_cut_a_passage_down_to_an_empty_body(notes_client, notes_user):
+    c = AppContext(user_id=notes_user)
+    note = await _create(notes_client, title="t", body="Đi chạy bộ rất xa")
+
+    assert (await _tools().notes_replace(c, note["id"], old=" rất", new=""))["body"] == "Đi chạy bộ xa"
+    # A note may be a title alone, so cutting the whole body is allowed.
+    emptied = await _tools().notes_replace(c, note["id"], old="Đi chạy bộ xa", new="")
+    assert (emptied["body"], emptied["replaced"]) == ("", 1)
+    assert "excerpt" not in emptied["display"]["params"]
+
+
+async def test_replace_matches_a_decomposed_body_as_it_shows(notes_client, notes_user):
+    # Unikey's "Unicode to hop" types decomposed marks; the model copies them back composed.
+    c = AppContext(user_id=notes_user)
+    note = await _create(notes_client, title="t", body=unicodedata.normalize("NFD", "Hôm nay mệt quá"))
+
+    out = await _tools().notes_replace(c, note["id"], old="mệt", new="vui")
+
+    assert out["body"] == "Hôm nay vui quá"
+
+
+async def test_the_descriptions_send_word_edits_to_replace_and_name_get(notes_client):
+    t = _tools()
+    get = t.notes_get.__tool__.description
+    assert "Call it before changing the words of a note whose list row is shortened." in get
+    update = t.notes_update.__tool__.description
+    assert "use notes.replace" in update
+    for fn in (t.notes_list, t.notes_search, t.notes_update):
+        description = fn.__tool__.description
+        assert "notes.get" in description and "notes.replace" in description, fn.__tool__.name
+    replace = t.notes_replace.__tool__.description
+    for phrase in (
+        "old must be in the body once; all=true changes every place it is.",
+        "not_in_note",
+        "notes.update title",
+        "ambiguous",
+        "too_long",
+        "20000",
+        "not_found lists the most recently edited notes",
+    ):
+        assert phrase in replace, phrase
+    for fn in t.TOOLS:
+        assert fn.__tool__.description.isascii(), fn.__tool__.name
