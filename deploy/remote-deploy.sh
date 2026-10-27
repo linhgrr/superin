@@ -29,7 +29,12 @@ rm -f image.tgz
 
 printf 'API_TAG=%s\n' "$TAG" > .env
 if docker compose up -d --wait api && docker tag "superin-api:$TAG" superin-api:prod; then
-  docker image prune -f >/dev/null 2>&1 || true   # dangling only; keeps tagged rollbacks
+  docker image prune -f >/dev/null 2>&1 || true   # dangling only
+  # Every deploy leaves a ~1.5 GB tagged image. 44 of them filled the disk on 2026-10-27 and Mongo panicked mid-
+  # checkpoint, so keep only this tag and the rollback target (prod is this tag's second name).
+  for old in $(docker images superin-api --format '{{.Tag}}'); do
+    case "$old" in "$TAG" | "$PREV" | prod) ;; *) docker rmi "superin-api:$old" >/dev/null 2>&1 || true ;; esac
+  done
   result "OK $TAG"
 else
   # Unhealthy on the new image -> put the previous tag back and bring it up.
