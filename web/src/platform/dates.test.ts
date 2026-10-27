@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import {
-  addDays, addMonths, clampDay, dayOrNull, daysBetween, daysInMonth, firstDayOfWeek, formatDate, formatDateAbbrev, formatDateTimeAbbrev, formatTime, hmIn, instantOf, isoWeekday,
-  monthName, monthOf, monthYearLabel, nextWholeHour, relativeDay, weekdayName, ymdIn,
+  addDays, addMonths, clampDay, dayOrNull, daysBetween, daysInMonth, firstDayOfWeek, formatDate, formatDateAbbrev, formatDayAbbrev, formatDateTimeAbbrev, formatTime, hmIn, instantOf, isoWeekday,
+  monthName, monthOf, monthYearLabel, nextWholeHour, pickedDay, relativeDay, weekdayName, ymdIn,
 } from "./dates";
 
 const sp = (s: string) => s.replace(/\s/g, " ");
@@ -89,6 +89,21 @@ test("dates, times, month names and weekdays follow the app language", () => {
 test("a picked day never passes the latest allowed one", () => {
   expect(clampDay("2026-10-06", "2026-10-05")).toBe("2026-10-05");
   expect(clampDay("2026-10-04", "2026-10-05")).toBe("2026-10-04");
+});
+
+test("a native date input's value becomes the nearer bound outside min..max, and its Clear becomes null", () => {
+  expect(pickedDay("2026-10-03", "2026-10-04", "2026-10-06")).toBe("2026-10-04");
+  expect(pickedDay("2026-10-07", "2026-10-04", "2026-10-06")).toBe("2026-10-06");
+  expect(pickedDay("2026-10-05", "2026-10-04", "2026-10-06")).toBe("2026-10-05");
+  expect(pickedDay("2026-10-05")).toBe("2026-10-05");
+  expect(pickedDay("", "2026-10-04")).toBeNull();
+});
+
+// A calendar day, so no zone: Reminders' "until Oct 31", the year only when it is not today's.
+test("an abbreviated day drops the year only when it is today's year", () => {
+  expect(formatDayAbbrev("2026-10-31", "2026-01-01", "en")).toBe("Oct 31");
+  expect(formatDayAbbrev("2027-01-02", "2026-12-31", "en")).toBe("Jan 2, 2027");
+  expect(formatDayAbbrev("2026-10-31", "2026-01-01", "vi")).toBe("31 thg 10");
 });
 
 // Android's DateUtils.formatDateTime(SHOW_DATE | SHOW_TIME | ABBREV_MONTH): the year only when it is not this one.

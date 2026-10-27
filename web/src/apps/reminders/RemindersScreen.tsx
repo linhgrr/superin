@@ -35,7 +35,7 @@ export type ReminderEditor = { target: string; seed: ReminderDraft; draft: Remin
 
 const sameDraft = (a: ReminderDraft, b: ReminderDraft) =>
   a.text === b.text && a.kind === b.kind && a.interval === b.interval && a.monthDay === b.monthDay && a.date === b.date &&
-  a.time === b.time && [...a.weekdays].sort().join() === [...b.weekdays].sort().join();
+  a.time === b.time && a.until === b.until && [...a.weekdays].sort().join() === [...b.weekdays].sort().join();
 
 /**
  * Reminders' integration half (RemindersScreen.kt RemindersRoute, RemindersAppEntry.kt Content): the controller's
@@ -237,7 +237,7 @@ function RemindersList({ items, today, timeZone, onOpen, onDelete }: {
               <AnimatePresence initial={false} mode="popLayout">
                 {rows.map((r, i) => (
                   <motion.div key={r.id} {...itemMotion}>
-                    <ReminderRow reminder={r} separator={i > 0} timeZone={timeZone} onOpen={() => onOpen(r)} onDelete={() => onDelete(r)} />
+                    <ReminderRow reminder={r} separator={i > 0} today={today} timeZone={timeZone} onOpen={() => onOpen(r)} onDelete={() => onDelete(r)} />
                   </motion.div>
                 ))}
               </AnimatePresence>
@@ -254,9 +254,10 @@ function RemindersList({ items, today, timeZone, onOpen, onDelete }: {
  * delete beside the whole block. The whole row opens the editor through a button laid under delete (ActionCard's
  * pattern), so a tap anywhere but the trash opens it and the row is one stop: the text names it, the lines describe it.
  */
-function ReminderRow({ reminder, separator, timeZone, onOpen, onDelete }: {
+function ReminderRow({ reminder, separator, today, timeZone, onOpen, onDelete }: {
   reminder: Reminder;
   separator: boolean;
+  today: string;
   timeZone: string;
   onOpen(): void;
   onDelete(): void;
@@ -278,7 +279,7 @@ function ReminderRow({ reminder, separator, timeZone, onOpen, onDelete }: {
       <div aria-hidden className="flex min-w-0 flex-1 flex-col gap-1">
         <span id={textId} className="text-title-small break-words text-label">{reminder.text}</span>
         <span id={linesId} className="flex flex-col gap-1">
-          <span className="text-body-medium text-label2">{reminderSummary(reminder, translator, timeZone)}</span>
+          <span className="text-body-medium text-label2">{reminderSummary(reminder, translator, timeZone, today)}</span>
           {/* Repeating only: a one-time reminder's summary already carries its moment. */}
           {reminder.repeat !== null && (
             <span className="text-label-small text-label2">{t("reminders_next", nextFireText(reminder, locale, timeZone))}</span>

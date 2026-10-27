@@ -36,13 +36,14 @@ const PROBLEM_KEY = {
   text_too_long: "reminders_error_text",
   in_past: "reminders_error_past",
   no_weekdays: "reminders_error_weekdays",
+  ends_before_start: "reminders_error_ends_before_start",
 } as const satisfies Record<DraftProblem, string>;
 
 const toggled = (days: readonly number[], day: number) => (days.includes(day) ? days.filter((d) => d !== day) : [...days, day]);
 
 /**
  * The reminder editor (ReminderEditor.kt), one sheet for adding and editing: Cancel, the title and Save, the
- * error lines, the text, the repeat rule, then the date and time. The draft lives in RemindersRoute, which decides
+ * error lines, the text, the repeat rule, then the date (and a repeat's end) and time. The draft lives in RemindersRoute, which decides
  * what Save calls.
  *
  * @param problem the first rule the draft breaks against the clock as of its last change; Save waits for none.
@@ -163,6 +164,21 @@ export function ReminderEditorSheet({ open, isNew, draft, dirty, problem, error,
             value={draft.date}
             onChange={(date) => onDraft({ ...draft, date })}
           />
+          {/* Directly under Start, so the two read as one date range (iOS Calendar's End Repeat). A repeat's row only:
+              it eases in and out with the kind, its separator inside, so a one-time draft shows exactly Date and Time.
+              No day before the start can be picked; the picker's own Clear goes back to "Never". A start since moved
+              past the end shows the problem line instead. */}
+          <AnimatedRow shown={draft.kind !== "once"}>
+            <DateRow
+              label={t("reminders_field_ends")}
+              value={draft.until}
+              min={draft.date}
+              placeholder={t("reminders_ends_never")}
+              onChange={(until) => onDraft({ ...draft, until })}
+              onClear={() => onDraft({ ...draft, until: null })}
+              separator
+            />
+          </AnimatedRow>
           <TimeRow label={t("reminders_field_time")} value={draft.time} onChange={(time) => onDraft({ ...draft, time })} separator />
         </InsetGroup>
       </div>

@@ -49,6 +49,22 @@ test("delete keeps the reminder so Undo can put it back exactly, under its own i
   expect(body).toContain(`"interval":2`);
 });
 
+test("Undo puts a repeat back with its end day", async () => {
+  const ending = { ...WEEKLY_R1, repeat: { ...WEEKLY_R1.repeat, until: "2026-10-31" } };
+  let posted: string | null = null;
+  const c = await make(async (req) => {
+    if (req.method === "GET") return items(ending);
+    if (req.method === "DELETE") return noContent();
+    posted = await req.text();
+    return json(200, ending);
+  });
+  c.delete();
+  await flush();
+  c.undo();
+  await flush();
+  expect(JSON.parse(posted!).repeat.until).toBe("2026-10-31");
+});
+
 test("deleting a reminder that is already gone says so without an Undo", async () => {
   const c = await make(() => items());
   c.delete();

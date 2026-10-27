@@ -6,6 +6,8 @@ export type RepeatKind = "once" | "day" | "week" | "month";
 /**
  * What the reminder form edits (ReminderDraft.kt). `weekdays` uses the server's numbering, 0 = Monday … 6 = Sunday;
  * `date` ("YYYY-MM-DD") is the day of a one-time reminder and the start of a repeating one; `time` is "HH:mm".
+ * `until` is a repeat's last day, inclusive, or null for no end; a one-time draft keeps it (switching kinds back and
+ * forth loses nothing) but never sends it.
  */
 export type ReminderDraft = {
   text: string;
@@ -15,9 +17,10 @@ export type ReminderDraft = {
   monthDay: number;
   date: string;
   time: string;
+  until: string | null;
 };
 
-export type DraftProblem = "empty_text" | "text_too_long" | "in_past" | "no_weekdays";
+export type DraftProblem = "empty_text" | "text_too_long" | "in_past" | "no_weekdays" | "ends_before_start";
 
 export const TEXT_MAX = 200;
 export const INTERVAL_MAX = 99;
@@ -34,6 +37,7 @@ export function newDraft(nowMs: number, timeZone: string): ReminderDraft {
     monthDay: Number(date.slice(8)),
     date,
     time: hmIn(next, timeZone),
+    until: null,
   };
 }
 
@@ -45,6 +49,8 @@ export function draftProblem(d: ReminderDraft, nowMs: number, timeZone: string):
   if (text.length > TEXT_MAX) return "text_too_long";
   if (d.kind === "once" && instantOf(d.date, d.time, timeZone) <= nowMs) return "in_past";
   if (d.kind === "week" && d.weekdays.length === 0) return "no_weekdays";
+  // ISO days compare as strings.
+  if (d.kind !== "once" && d.until !== null && d.until < d.date) return "ends_before_start";
   return null;
 }
 
@@ -55,6 +61,7 @@ export function draftToInput(d: ReminderDraft, timeZone: string): ReminderIn {
   const repeat: Repeat = { every: d.kind, interval: d.interval, time: d.time, start: d.date, tz: timeZone };
   if (d.kind === "week") repeat.weekdays = [...d.weekdays].sort((a, b) => a - b);
   if (d.kind === "month") repeat.month_day = d.monthDay;
+  if (d.until !== null) repeat.until = d.until;
   return { text, repeat };
 }
 
@@ -67,7 +74,7 @@ export function draftFrom(r: Reminder, timeZone: string): ReminderDraft {
     const at = Date.parse(r.at!);
     const date = ymdIn(at, timeZone);
     return {
-      text: r.text, kind: "once", interval: 1, weekdays: [], monthDay: 1, date, time: hmIn(at, timeZone),
+      text: r.text, kind: "once", interval: 1, weekdays: [], monthDay: 1, date, time: hmIn(at, timeZone), until: null,
     };
   }
   const start = repeat.start;
@@ -79,5 +86,6 @@ export function draftFrom(r: Reminder, timeZone: string): ReminderDraft {
     monthDay: repeat.month_day ?? Number(start.slice(8)),
     date: start,
     time: repeat.time.slice(0, 5), // Kotlin re-formats LocalTime.parse(time) as "HH:mm"
+    until: repeat.until ?? null,
   };
 }

@@ -10,6 +10,7 @@ import {
 const zone = "Asia/Ho_Chi_Minh";
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
+const TODAY = "2026-09-24";
 const en = makeTranslator("en");
 const vi = makeTranslator("vi");
 const reminder = (repeat: Reminder["repeat"], at: string | null = null): Reminder =>
@@ -17,32 +18,48 @@ const reminder = (repeat: Reminder["repeat"], at: string | null = null): Reminde
 
 // ReminderSummaryTest.kt
 test("a daily reminder at interval 1 reads as Every day at the localized short time", () => {
-  const s = reminderSummary(reminder({ every: "day", interval: 1, time: "07:00", start: "2026-09-24", tz: zone }), en, zone);
+  const s = reminderSummary(reminder({ every: "day", interval: 1, time: "07:00", start: "2026-09-24", tz: zone }), en, zone, TODAY);
   // From the same formatter, not a literal: the space before "AM" has changed between CLDR releases.
   expect(s).toBe(`Every day at ${formatTime("07:00", "en")}`);
 });
 test("a daily reminder at interval 3 reads as Every 3 days", () => {
-  const s = reminderSummary(reminder({ every: "day", interval: 3, time: "07:00", start: "2026-09-24", tz: zone }), en, zone);
+  const s = reminderSummary(reminder({ every: "day", interval: 3, time: "07:00", start: "2026-09-24", tz: zone }), en, zone, TODAY);
   expect(s.startsWith("Every 3 days at")).toBe(true);
 });
 test("a weekly reminder names its weekdays by their short display name", () => {
-  const s = reminderSummary(reminder({ every: "week", interval: 1, time: "07:00", start: "2026-09-24", tz: zone, weekdays: [0, 2] }), en, zone);
+  const s = reminderSummary(reminder({ every: "week", interval: 1, time: "07:00", start: "2026-09-24", tz: zone, weekdays: [0, 2] }), en, zone, TODAY);
   expect(s).toContain("Mon");
   expect(s).toContain("Wed");
 });
 test("a monthly reminder names its day of month", () => {
-  const s = reminderSummary(reminder({ every: "month", interval: 1, time: "09:00", start: "2026-09-15", tz: zone, month_day: 15 }), en, zone);
+  const s = reminderSummary(reminder({ every: "month", interval: 1, time: "09:00", start: "2026-09-15", tz: zone, month_day: 15 }), en, zone, TODAY);
   expect(s.startsWith("Monthly on day 15 at")).toBe(true);
 });
 test("repeatSummary says what the list row says", () => {
-  const r = reminder({ every: "week", interval: 2, time: "07:00", start: "2026-09-24", tz: zone, weekdays: [0, 2] });
-  expect(repeatSummary(en, "week", 2, [0, 2], null, "07:00")).toBe(reminderSummary(r, en, zone));
+  const r = reminder({ every: "week", interval: 2, time: "07:00", start: "2026-09-24", tz: zone, weekdays: [0, 2], until: "2026-10-31" });
+  expect(repeatSummary(en, "week", 2, [0, 2], null, "07:00", "2026-10-31", TODAY)).toBe(reminderSummary(r, en, zone, TODAY));
+});
+test("a repeat that ends this year names its last day without the year", () => {
+  const base = repeatSummary(en, "day", 1, [], null, "07:00", null, TODAY);
+  expect(repeatSummary(en, "day", 1, [], null, "07:00", "2026-10-31", TODAY)).toBe(`${base} until Oct 31`);
+  const viBase = repeatSummary(vi, "day", 1, [], null, "07:00", null, TODAY);
+  expect(repeatSummary(vi, "day", 1, [], null, "07:00", "2026-10-31", TODAY)).toBe(`${viBase} đến 31 thg 10`);
+});
+test("a repeat that ends in another year names the year too", () => {
+  const base = repeatSummary(en, "day", 1, [], null, "07:00", null, TODAY);
+  expect(repeatSummary(en, "day", 1, [], null, "07:00", "2027-10-31", TODAY)).toBe(`${base} until Oct 31, 2027`);
+  const viBase = repeatSummary(vi, "day", 1, [], null, "07:00", null, TODAY);
+  expect(repeatSummary(vi, "day", 1, [], null, "07:00", "2027-10-31", TODAY)).toBe(`${viBase} đến 31 thg 10, 2027`);
+});
+test("the list row names a repeat's end", () => {
+  const r = reminder({ every: "day", interval: 1, time: "07:00", start: "2026-09-24", tz: zone, until: "2026-10-31" });
+  expect(reminderSummary(r, en, zone, TODAY).endsWith(" until Oct 31")).toBe(true);
 });
 test("a one-shot reminder starts with Once", () => {
-  expect(reminderSummary(reminder(null, "2026-09-25T00:00:00Z"), en, zone).startsWith("Once · ")).toBe(true);
+  expect(reminderSummary(reminder(null, "2026-09-25T00:00:00Z"), en, zone, TODAY).startsWith("Once · ")).toBe(true);
 });
 test("a daily reminder in Vietnamese starts with the Vietnamese phrase", () => {
-  expect(reminderSummary(reminder({ every: "day", interval: 1, time: "07:00", start: "2026-09-24", tz: zone }), vi, zone)
+  expect(reminderSummary(reminder({ every: "day", interval: 1, time: "07:00", start: "2026-09-24", tz: zone }), vi, zone, TODAY)
     .startsWith("Hàng ngày lúc")).toBe(true);
 });
 test("nextFireText renders a non-empty localized local date-time", () => {
@@ -78,10 +95,19 @@ test("params become the card, a repeat included", () => {
   };
   expect(reminderCardOf(card)).toEqual({
     reminderId: "r1", text: "Đi tắm", nextFireAt: 1_789_291_800_000,
-    repeat: { every: "week", interval: 2, weekdays: [0, 2], monthDay: null, time: "07:00" }, event: "added", cardId: null,
+    repeat: { every: "week", interval: 2, weekdays: [0, 2], monthDay: null, time: "07:00", until: null }, event: "added", cardId: null,
   });
   expect(reminderCardOf({ app_id: "reminders", title: "x", params: {} })).toBeNull();
   expect(reminderCardOf({ app_id: "reminders", title: "x", params: { reminderId: "r1" } })).toBeNull();
+});
+test("the until param becomes the card's repeat end, and one that does not parse is dropped, not the card", () => {
+  const untilOf = (until: string) => reminderCardOf({
+    app_id: "reminders", title: "Đi tắm",
+    params: { reminderId: "r1", nextFireAt: "1789291800000", every: "day", time: "07:00", until },
+  })?.repeat?.until;
+  expect(untilOf("2026-10-31")).toBe("2026-10-31");
+  expect(untilOf("2026-02-30")).toBeNull();
+  expect(untilOf("soon")).toBeNull();
 });
 test("the event param tells a changed reminder from a new one, and an old or unknown one reads as new", () => {
   const eventOf = (extra: Record<string, string>) => reminderCardOf({

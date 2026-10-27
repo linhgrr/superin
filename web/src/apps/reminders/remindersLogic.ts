@@ -1,6 +1,6 @@
 import type { components } from "@/generated/api";
 import type { Accent, AppNotification } from "@/platform/AppEntry";
-import { daysBetween, formatDateAbbrev, formatDateTime, formatTime, hmIn, weekdayName, ymdIn } from "@/platform/dates";
+import { dayOrNull, daysBetween, formatDateAbbrev, formatDateTime, formatDayAbbrev, formatTime, hmIn, weekdayName, ymdIn } from "@/platform/dates";
 import type { Locale, Translator } from "@/platform/i18n";
 import { intOrNull } from "@/platform/numbers";
 import type { UserMessage } from "@/platform/userMessage";
@@ -13,7 +13,8 @@ export const REMINDERS_ACCENT: Accent = "teal";
 export const REMINDERS_MESSAGES: Record<string, UserMessage> = { reminders_not_found: { key: "reminders_not_found" } };
 
 /** The repeat in words, from its fields alone: what both the list row and the chat card show.
- *  "Every 2 weeks on Mon, Wed at 7:00 AM". `weekdays` are 0 = Monday … 6 = Sunday. */
+ *  "Every 2 weeks on Mon, Wed at 7:00 AM", and " until Oct 31" for a repeat that ends (`until`, its last day);
+ *  `today` decides whether that end names its year. `weekdays` are 0 = Monday … 6 = Sunday. */
 export function repeatSummary(
   t: Translator,
   every: Repeat["every"],
@@ -21,9 +22,22 @@ export function repeatSummary(
   weekdays: readonly number[],
   monthDay: number | null | undefined,
   time: string,
+  until: string | null | undefined,
+  today: string,
+): string {
+  const base = repeatBase(t, every, interval, weekdays, monthDay, time);
+  return until ? t.t("reminders_repeat_until", base, formatDayAbbrev(until, today, t.locale)) : base;
+}
+
+function repeatBase(
+  t: Translator,
+  every: Repeat["every"],
+  n: number,
+  weekdays: readonly number[],
+  monthDay: number | null | undefined,
+  time: string,
 ): string {
   const at = formatTime(time, t.locale);
-  const n = interval;
   switch (every) {
     case "day":
       return n === 1 ? t.t("reminders_every_day", at) : t.t("reminders_every_n_days", n, at);
@@ -38,11 +52,12 @@ export function repeatSummary(
   }
 }
 
-/** One localized line for the list row: the repeat in words, or "Once · <next fire>". */
-export function reminderSummary(r: Reminder, t: Translator, timeZone: string): string {
+/** One localized line for the list row: the repeat in words, or "Once · <next fire>". `today` ("YYYY-MM-DD") decides
+ *  whether a repeat's end names its year. */
+export function reminderSummary(r: Reminder, t: Translator, timeZone: string, today: string): string {
   const repeat = r.repeat;
   if (repeat === null) return t.t("reminders_once", nextFireText(r, t.locale, timeZone));
-  return repeatSummary(t, repeat.every, repeat.interval ?? 1, repeat.weekdays ?? [], repeat.month_day, repeat.time);
+  return repeatSummary(t, repeat.every, repeat.interval ?? 1, repeat.weekdays ?? [], repeat.month_day, repeat.time, repeat.until, today);
 }
 
 /** The next fire as a local date-time in `timeZone`, the year always shown: "Sep 25, 2026, 7:00 AM". */
@@ -58,7 +73,8 @@ export type ReminderCard = {
   reminderId: string;
   text: string;
   nextFireAt: number;
-  repeat: { every: Repeat["every"]; interval: number; weekdays: number[]; monthDay: number | null; time: string } | null;
+  /** `until` is the repeat's last day, "YYYY-MM-DD", or null for no end (and on cards stored before the param). */
+  repeat: { every: Repeat["every"]; interval: number; weekdays: number[]; monthDay: number | null; time: string; until: string | null } | null;
   /** A new reminder or a changed one; a card stored before the param existed, or with an unknown one, reads as added. */
   event: "added" | "updated";
   /** The platform's id for this one card; null on cards stored before it existed. */
@@ -87,6 +103,8 @@ export function reminderCardOf(card: components["schemas"]["ChatCard"]): Reminde
     weekdays: (params.weekdays?.split(",") ?? []).map((d) => intOrNull(d)).filter((d) => d !== null),
     monthDay: intOrNull(params.monthDay),
     time: params.time,
+    // An end that does not parse is dropped, not the card: the repeat line still reads true.
+    until: dayOrNull(params.until),
   };
   const event = params.event === "updated" ? "updated" : "added";
   return { reminderId, text: card.title, nextFireAt, repeat, event, cardId: card.id ?? null };
