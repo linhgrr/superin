@@ -1,6 +1,7 @@
 package com.superin.apps.habits
 
 import com.superin.apps.habits.generated.HabitIn
+import com.superin.apps.habits.generated.HabitPatch
 import com.superin.apps.habits.generated.HabitStats
 import com.superin.apps.habits.generated.HabitSummary
 import com.superin.platform.sdk.PlatformHttp
@@ -46,7 +47,7 @@ class HabitsApi(http: PlatformHttp) {
 
     suspend fun rename(id: String, name: String, today: LocalDate): HabitSummary = client.patch("$HABITS_PATH/$id") {
         parameter("today", today)
-        setBody(HabitIn(name = name))
+        setBody(HabitPatch(name = name))
     }.body()
 
     /** The habit and its whole history; there is no undo (spec §3.5). */

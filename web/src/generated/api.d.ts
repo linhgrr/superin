@@ -1889,6 +1889,20 @@ export interface components {
             /** Name */
             name: string;
         };
+        /**
+         * HabitPatch
+         * @description PATCH's body (plan 2c): any of the three. name stays optional on its own, so an older build's HabitIn body
+         *     ({"name": ...}) still renames (Fable gate 2c item 9). paused=true pauses from today, paused=false resumes today,
+         *     and resume_on (after today) is the first day back.
+         */
+        HabitPatch: {
+            /** Name */
+            name?: string | null;
+            /** Paused */
+            paused?: boolean | null;
+            /** Resume On */
+            resume_on?: string | null;
+        };
         /** HabitStats */
         HabitStats: {
             /** Streak */
@@ -1912,6 +1926,12 @@ export interface components {
             checked_today: boolean;
             /** Week */
             week: boolean[];
+            /** Paused */
+            paused: boolean;
+            /** Resume On */
+            resume_on: string | null;
+            /** Week Paused */
+            week_paused: boolean[];
         };
         /**
          * IncomeIn
@@ -4934,7 +4954,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["HabitIn"];
+                "application/json": components["schemas"]["HabitPatch"];
             };
         };
         responses: {

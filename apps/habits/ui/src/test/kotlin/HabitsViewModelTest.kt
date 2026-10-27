@@ -29,7 +29,8 @@ private const val STATS = """{"streak":3,"best_streak":5,"total":9,"days":["2026
 /** A HabitSummary as the server writes it; [week] is seven 0/1 digits, oldest first. */
 private fun habit(id: String, streak: Int = 0, week: String = "0000000", name: String = "Habit $id") =
     """{"id":"$id","name":"$name","streak":$streak,"checked_today":${week.last() == '1'},""" +
-        """"week":${week.map { it == '1' }}}"""
+        """"week":${week.map { it == '1' }}""" +
+        ""","paused":false,"resume_on":null,"week_paused":[false,false,false,false,false,false,false]}"""
 
 private fun rows(vararg habits: String) = habits.joinToString(",", "[", "]")
 

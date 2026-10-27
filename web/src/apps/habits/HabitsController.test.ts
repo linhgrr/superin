@@ -6,7 +6,7 @@ import { createHabitsApi, type Habit } from "./habitsApi";
 import { doneToday, HabitsController, type HabitsContent } from "./HabitsController";
 
 const habit = (id: string, o: Partial<Habit> = {}): Habit =>
-  ({ id, name: `h${id}`, streak: 0, checked_today: false, week: Array(7).fill(false), ...o });
+  ({ id, name: `h${id}`, streak: 0, checked_today: false, week: Array(7).fill(false), paused: false, resume_on: null, week_paused: Array(7).fill(false), ...o });
 
 test("the list is read for the injected today", async () => {
   const { http, seen } = await fakeHttp(() => json(200, [habit("1", { streak: 3, checked_today: true }), habit("2")]));
@@ -52,7 +52,7 @@ const STATS = { streak: 3, best_streak: 5, total: 9, days: ["2026-10-04", "2026-
 
 /** A HabitSummary as the server writes it; `week` is seven 0/1 digits, oldest first. */
 const row = (id: string, streak = 0, week = "0000000", name = `Habit ${id}`): Habit =>
-  ({ id, name, streak, checked_today: week.endsWith("1"), week: [...week].map((d) => d === "1") });
+  ({ id, name, streak, checked_today: week.endsWith("1"), week: [...week].map((d) => d === "1"), paused: false, resume_on: null, week_paused: Array(7).fill(false) });
 
 /**
  * A fake Habits backend over the real Api. GET /habits answers `listed`, stats answer STATS, DELETE of a habit

@@ -165,7 +165,7 @@ class HabitsChatCardTest {
                 val on = request.method == HttpMethod.Put
                 respond(
                     """{"id":"h1","name":"$NAME","streak":${if (on) 12 else 11},"checked_today":$on,""" +
-                        """"week":[true,true,true,true,true,true,$on]}""",
+                        """"week":[true,true,true,true,true,true,$on],"paused":false,"resume_on":null,"week_paused":[false,false,false,false,false,false,false]}""",
                     HttpStatusCode.OK,
                     JSON_HEADERS,
                 )
@@ -192,7 +192,7 @@ class HabitsChatCardTest {
             val http = platformHttp(dispatcher) {
                 respond(
                     """{"id":"h1","name":"$NAME","streak":0,"checked_today":false,""" +
-                        """"week":[true,false,true,true,false,false,false]}""",
+                        """"week":[true,false,true,true,false,false,false],"paused":false,"resume_on":null,"week_paused":[false,false,false,false,false,false,false]}""",
                     HttpStatusCode.OK,
                     JSON_HEADERS,
                 )
@@ -236,7 +236,7 @@ class HabitsChatCardTest {
                 gate.await()
                 respond(
                     """{"id":"h1","name":"$NAME","streak":12,"checked_today":true,""" +
-                        """"week":[true,true,true,true,true,true,true]}""",
+                        """"week":[true,true,true,true,true,true,true],"paused":false,"resume_on":null,"week_paused":[false,false,false,false,false,false,false]}""",
                     HttpStatusCode.OK,
                     JSON_HEADERS,
                 )

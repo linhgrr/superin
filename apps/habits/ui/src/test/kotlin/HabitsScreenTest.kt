@@ -74,6 +74,9 @@ private fun habit(id: String, name: String, streak: Int = 0, week: String = "000
     streak = streak,
     checkedToday = week.last() == '1',
     week = week.map { it == '1' },
+    paused = false,
+    resumeOn = null,
+    weekPaused = List(7) { false },
 )
 
 /**

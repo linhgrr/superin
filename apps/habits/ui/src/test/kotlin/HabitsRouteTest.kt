@@ -21,7 +21,7 @@ import org.robolectric.annotation.Config
 import java.time.LocalDate
 
 private fun row(id: String) = """{"id":"$id","name":"Habit $id","streak":0,"checked_today":false,""" +
-    """"week":[false,false,false,false,false,false,false]}"""
+    """"week":[false,false,false,false,false,false,false],"paused":false,"resume_on":null,"week_paused":[false,false,false,false,false,false,false]}"""
 
 /** The real [HabitsRoute] over a real ViewModel and API on a fake transport (ExpensesRouteTest's shape). */
 @OptIn(ExperimentalCoroutinesApi::class)

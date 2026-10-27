@@ -308,6 +308,9 @@ private val PREVIEW_HABITS = listOf(
         week = List(7) {
             true
         },
+        paused = false,
+        resumeOn = null,
+        weekPaused = List(7) { false },
     ),
     HabitSummary(
         id = "2",
@@ -315,6 +318,9 @@ private val PREVIEW_HABITS = listOf(
         streak = 0,
         checkedToday = false,
         week = listOf(true, false, true, true, false, false, false),
+        paused = false,
+        resumeOn = null,
+        weekPaused = List(7) { false },
     ),
     HabitSummary(
         id = "3",
@@ -322,6 +328,9 @@ private val PREVIEW_HABITS = listOf(
         streak = 2,
         checkedToday = false,
         week = listOf(false, false, false, false, true, true, false),
+        paused = false,
+        resumeOn = null,
+        weekPaused = List(7) { false },
     ),
 )
 

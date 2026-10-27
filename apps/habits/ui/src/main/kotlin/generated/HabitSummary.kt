@@ -29,6 +29,9 @@ import kotlinx.serialization.Contextual
  * @param streak 
  * @param checkedToday 
  * @param week 
+ * @param paused 
+ * @param resumeOn 
+ * @param weekPaused 
  */
 @Serializable
 
@@ -47,7 +50,16 @@ data class HabitSummary (
     val checkedToday: kotlin.Boolean,
 
     @SerialName(value = "week")
-    val week: kotlin.collections.List<kotlin.Boolean>
+    val week: kotlin.collections.List<kotlin.Boolean>,
+
+    @SerialName(value = "paused")
+    val paused: kotlin.Boolean,
+
+    @SerialName(value = "resume_on")
+    val resumeOn: kotlin.String?,
+
+    @SerialName(value = "week_paused")
+    val weekPaused: kotlin.collections.List<kotlin.Boolean>
 
 ) {
 

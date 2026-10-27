@@ -3533,7 +3533,7 @@
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/HabitIn"
+        "$ref": "#/components/schemas/HabitPatch"
        }
       }
      }
@@ -7497,6 +7497,49 @@
     ],
     "title": "HabitIn"
    },
+   "HabitPatch": {
+    "properties": {
+     "name": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 80,
+        "minLength": 1
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name"
+     },
+     "paused": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Paused"
+     },
+     "resume_on": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Resume On"
+     }
+    },
+    "type": "object",
+    "title": "HabitPatch",
+    "description": "PATCH's body (plan 2c): any of the three. name stays optional on its own, so an older build's HabitIn body\n({\"name\": ...}) still renames (Fable gate 2c item 9). paused=true pauses from today, paused=false resumes today,\nand resume_on (after today) is the first day back."
+   },
    "HabitStats": {
     "properties": {
      "streak": {
@@ -7553,6 +7596,29 @@
       },
       "type": "array",
       "title": "Week"
+     },
+     "paused": {
+      "type": "boolean",
+      "title": "Paused"
+     },
+     "resume_on": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Resume On"
+     },
+     "week_paused": {
+      "items": {
+       "type": "boolean"
+      },
+      "type": "array",
+      "title": "Week Paused"
      }
     },
     "type": "object",
@@ -7561,7 +7627,10 @@
      "name",
      "streak",
      "checked_today",
-     "week"
+     "week",
+     "paused",
+     "resume_on",
+     "week_paused"
     ],
     "title": "HabitSummary"
    },
