@@ -28,6 +28,30 @@
 - **`expenses.goal_update` gains `name` and `emoji`.** Its description today sends renames to the Funds screen. Renaming a fund is the audit's own example ("doi ten quy xe may thanh quy SH"), and `edit_goal` takes the whole `GoalIn`. The same-name guard that `goal_create` uses applies. The cost if wrong is one optional field.
 - **Pointers are rewritten.** Every description that says "happens on the Funds screen; no tool does it" or sends the user to a screen for an edit now names the new tool.
 
+## Fable gate, 2026-10-27 (the owner is asleep; Fable stands in): APPROVED WITH CHANGES, all adopted
+
+These override the task text below wherever they differ.
+
+1. **Edits get their own card events, never "the closest existing one".** Both clients drop or mis-render an unknown event, and `goal_update` today mislabels a target change as "Added to fund". The events are:
+   - Expenses: `loan_updated`, `goal_updated` and `account_updated`;
+   - Habits: `renamed`;
+   - Reminders: an `event: updated` param on the reminder card.
+
+   Task 4 adds a `when` branch and an EN/VI string for each event on Android and web, besides the tool labels.
+2. **`account_update` and `account_delete` name the funds that follow the account.** `funds_following: [names]` goes in the confirm target and in the result, and both descriptions say a linked fund reads unlinked afterwards. A `kind` change with no `type` defaults the type to `other`, as `account_create` does, instead of answering `bad_account_type`.
+3. **`goal_delete`.** The target carries `expenses_from_it: N`. The description says those expenses keep reading "from a fund" and stay out of the budget, as `ledger._BUDGET_AMOUNT` does.
+4. **`loan_update`** states both service codes, `repay_over` and `repay_before_loan`. The latter comes when a new `date` lands after a repayment. `loan_delete`'s target carries the amount and the repayment count.
+5. **The `reminders.update` merge.** When `every` is given, `weekdays` and `month_day` come from the call only, never from the stored repeat. A time-only change on a one-time reminder keeps its date and answers `time_in_past` when that time has already gone.
+6. **Twin guards exclude the row itself.** Renaming a habit or fund to its own marked spelling ("chay bo" to "Chạy bộ") is allowed. Code and test say "another".
+7. **One no-op code.** `goal_update`'s `nothing_to_update` becomes `nothing_to_change` in its code, description and test.
+8. **List tools name the new tools.**
+   - `expenses.loans` names `loan_update` and `loan_delete`.
+   - `expenses.accounts` names `account_update` and `account_delete`.
+   - `reminders.list` names `reminders.update`.
+   - Notes `list` and `search` name `notes.get` and `notes.replace`.
+   - The `not_in_note` hint says a word in the title is changed with `notes.update title`.
+9. **`goal_update` also takes `account_id` and `unlink`**, to link a fund to an asset account or drop the link. It uses the assets-only miss that `goal_create` has.
+
 ---
 
 ### Task 1: Expenses loan, account and fund edits
