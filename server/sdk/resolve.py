@@ -61,6 +61,53 @@ def matches(q: str, text: str | None) -> bool:
     return text is not None and fold(q) in fold(text)
 
 
+def _marked(text: str) -> bool:
+    """`text` carries a Vietnamese mark or the d-stroke: a property of its characters, not a word list."""
+    bare = unicodedata.normalize("NFKD", text.casefold())
+    return "đ" in bare or any(unicodedata.combining(c) for c in bare)
+
+
+def _fold_char(c: str) -> str:
+    """fold for one character, spacing kept, so each folded character still points at the one it came from."""
+    folded = unicodedata.normalize("NFKD", c.casefold().replace("đ", "d"))
+    return "".join(x for x in folded if not unicodedata.combining(x))
+
+
+def locate(text: str, old: str) -> list[tuple[int, int]]:
+    """Where `old` sits in `text`: [start, end) spans, non-overlapping, left to right, as str.replace counts them.
+
+    The exact text first. Only when that finds nothing and `old` has no Vietnamese marks at all ("met") does it fold
+    both, case included, so "met" finds "Mệt" and the span is the stored "Mệt"; a marked `old` never matches another
+    mark, as same_name. For a text edit the model writes `old` (journal.replace); nothing here reads the user's message.
+    """
+    exact = []
+    at = text.find(old)
+    while at != -1:
+        exact.append((at, at + len(old)))
+        at = text.find(old, at + len(old))
+    if exact or _marked(old):
+        return exact
+    target = "".join(_fold_char(c) for c in old)
+    if not target:
+        return []
+    folded, origin = [], []
+    for i, c in enumerate(text):
+        for x in _fold_char(c):
+            folded.append(x)
+            origin.append(i)
+    haystack = "".join(folded)
+    spans = []
+    at = haystack.find(target)
+    while at != -1:
+        start, end = origin[at], origin[at + len(target) - 1] + 1
+        # A decomposed letter's marks fold to nothing: they belong to the span's last letter.
+        while end < len(text) and unicodedata.combining(text[end]):
+            end += 1
+        spans.append((start, end))
+        at = haystack.find(target, at + len(target))
+    return spans
+
+
 def _plain(text: str) -> str:
     return " ".join(unicodedata.normalize("NFC", text).casefold().split())
 
@@ -74,8 +121,7 @@ def same_name(asked: str, stored: str) -> bool:
     """
     if _plain(asked) == _plain(stored):
         return True
-    bare = unicodedata.normalize("NFKD", asked.casefold())
-    if "đ" in bare or any(unicodedata.combining(c) for c in bare):
+    if _marked(asked):
         return False
     return fold(asked) == fold(stored)
 

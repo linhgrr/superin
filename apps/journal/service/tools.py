@@ -1,9 +1,20 @@
 from datetime import UTC, date, datetime, timedelta
+from typing import Annotated
 from zoneinfo import ZoneInfo
 
-from pydantic import TypeAdapter, ValidationError
+from pydantic import StringConstraints, TypeAdapter, ValidationError
 
-from server.sdk import CONFIRM_RULE, SEARCH_MISS, AppContext, SearchQuery, confirm_gate, matches, not_found, tool
+from server.sdk import (
+    CONFIRM_RULE,
+    SEARCH_MISS,
+    AppContext,
+    SearchQuery,
+    confirm_gate,
+    locate,
+    matches,
+    not_found,
+    tool,
+)
 
 from .entries import entries_between, insert_entry, month_entries, month_of, month_range, update_entry
 from .models import Entry, EntryText, Month, Mood, to_out
@@ -27,9 +38,19 @@ SEARCH_MONTHS = 12
 MISS_ROWS = 19
 # The entry cap, checked on the appended whole: `append` alone fitting says nothing about the sum (Notes' _BODY).
 _ENTRY_TEXT = TypeAdapter(EntryText)
+# journal.replace's old and new: the model's copy of a passage, never stripped (a space can be the edit).
+Passage = Annotated[str, StringConstraints(min_length=1, max_length=5000)]
+Replacement = Annotated[str, StringConstraints(max_length=5000)]
+_NOT_IN_ENTRY = (
+    "old is not in the entry. Read it with journal.get and copy the words as they are stored, or ask the user."
+)
+_AMBIGUOUS = (
+    "old is in the entry more than once. Send a longer old that is there once, or all=true to change every one."
+)
+_EMPTY = "That would leave the entry empty. To remove the entry, use journal.delete."
 _EXCERPT_SENT = (
-    "That is the list's excerpt, not the whole entry. Read it with journal.get and send the whole new text, or use"
-    " append."
+    "That is the list's excerpt, not the whole entry. To change some words use journal.replace; to rewrite it, read"
+    " it with journal.get and send the whole new text; to add to it, use append."
 )
 
 _TEXT = (
@@ -119,12 +140,14 @@ async def journal_write(ctx: AppContext, text: EntryText, mood: Mood, day: date 
 @tool(
     "journal.list",
     "List the user's journal entries, newest first, each text cut to 200 characters. Each row has its id, which"
-    " journal.get, journal.update and journal.delete need. A row with truncated true is an excerpt; journal.get has"
-    " the whole text. limit is capped at 20." + _MONTH + " q keeps only the entries whose whole text contains it,"
-    " ignoring case and Vietnamese marks ('da lat' finds 'Di Da Lat'): use it to find the entry the user means."
-    " With q and no month it searches the last 12 months, this one included, up to 400 entries; with a month, that"
-    " month. It returns matches (at most limit, in the same order) and total, how many matched. When nothing"
-    " matches q, not_found lists the newest entries as candidates.",
+    " journal.get, journal.update, journal.replace and journal.delete need. A row with truncated true is an"
+    " excerpt; journal.get has the whole text. limit is capped at 20."
+    + _MONTH
+    + " q keeps only the entries whose whole text contains it, ignoring case and Vietnamese marks ('da lat' finds"
+    " 'Di Da Lat'): use it to find the entry the user means. With q and no month it searches the last 12 months,"
+    " this one included, up to 400 entries; with a month, that month. It returns matches (at most limit, in the"
+    " same order) and total, how many matched. When nothing matches q, not_found lists the newest entries as"
+    " candidates.",
     read_only=True,
 )
 async def journal_list(
@@ -167,12 +190,12 @@ async def journal_get(ctx: AppContext, entry_id: str) -> dict:
 @tool(
     "journal.update",
     "Change an existing journal entry by its id (from journal.list): any of text, append, mood, day; to add a new"
-    " entry use journal.write. text replaces the whole entry. When the entry's list row is truncated, read it with"
-    " journal.get first and send the whole new text, never the excerpt. To add to an entry, use append (the user's"
-    ' added words; it goes at the end on a new line). A word the user asks to change in the entry ("sua chu met'
-    ' thanh vui", "change tired to happy") is a text edit, not a mood: send the whole text with that word changed;'
-    " change mood only when the user talks about how they felt. Leave out what stays the same. Returns the updated"
-    " entry."
+    " entry use journal.write. text replaces the whole entry: use it only to rewrite all of it. To change a word or a"
+    ' sentence in it ("sua chu met thanh vui", "change tired to happy"), use journal.replace: that is a text edit,'
+    " not a mood. When the entry's list row is truncated, read it with journal.get first and send the whole new"
+    " text, never the excerpt. To add to an entry, use append (the user's added words; it goes at the end on a new"
+    " line). Change mood only when the user talks about how they felt. Leave out what stays the same. Returns the"
+    " updated entry."
     " excerpt_sent means text was the list's excerpt and nothing changed; text_and_append means both were sent;"
     " too_long means the entry with append would pass 5000 characters; future_date means day is after the user's"
     " today." + _MISS + _TEXT + _DAY,
@@ -210,6 +233,43 @@ async def journal_update(
 
 
 @tool(
+    "journal.replace",
+    "Change some words inside an existing journal entry by its id (from journal.list): old is the passage as it"
+    " stands in the entry, new what goes in its place (empty to cut it). Use it for any edit of a word or a sentence"
+    ' ("sua chu met thanh vui", "change tired to happy"), above all in a long entry: it never needs the whole text.'
+    " old is matched exactly; written without any Vietnamese marks, it also finds the marked words, ignoring case"
+    ' ("met" finds "Met", stored with its marks). old must be in the entry once; all=true changes every place it is.'
+    " Returns the updated entry and replaced, how many places changed."
+    " not_in_entry means old is not in the entry: read it with journal.get and copy the words as stored;"
+    " ambiguous means old is there count times: send a longer old or all=true; empty means the entry would be left"
+    " empty (use journal.delete); too_long means the entry would pass 5000 characters." + _MISS,
+)
+async def journal_replace(ctx: AppContext, entry_id: str, old: Passage, new: Replacement, all: bool = False) -> dict:
+    # ponytail: read-then-write, as journal.update: an edit on the screen landing in between is lost.
+    entry = await ctx.repo(Entry).get(entry_id)
+    if entry is None:
+        return await _miss(ctx)
+    spans = locate(entry.text, old)
+    if not spans:
+        return {"error": "not_in_entry", "hint": _NOT_IN_ENTRY}
+    if len(spans) > 1 and not all:
+        return {"error": "ambiguous", "count": len(spans), "hint": _AMBIGUOUS}
+    text = entry.text
+    for start, end in reversed(spans):
+        text = text[:start] + new + text[end:]
+    try:
+        text = _ENTRY_TEXT.validate_python(text)
+    except ValidationError as error:
+        if error.errors()[0]["type"] == "string_too_long":
+            return {"error": "too_long"}
+        return {"error": "empty", "hint": _EMPTY}
+    updated = await update_entry(ctx, str(entry.id), {"text": text})
+    if updated is None:  # deleted while this ran
+        return await _miss(ctx)
+    return _row(updated) | {"replaced": len(spans), "display": _card(updated, "updated")}
+
+
+@tool(
     "journal.delete",
     "Delete a journal entry for good, by its id (from journal.list), only when the user asks. Returns the deleted"
     " id. "
@@ -233,4 +293,4 @@ async def journal_delete(ctx: AppContext, entry_id: str, confirm: str | None = N
     return {"deleted": target["id"]}
 
 
-TOOLS = [journal_write, journal_list, journal_get, journal_update, journal_delete]
+TOOLS = [journal_write, journal_list, journal_get, journal_update, journal_replace, journal_delete]

@@ -408,6 +408,11 @@ _LONG_ENTRY = " ".join(
     + ["Chieu ve toi thay met nhung van di cho."]
     + ["Toi nau com, an toi cung gia dinh roi doc sach mot luc."] * 14
 )
+_TWICE_ENTRY = "Sang nay toi met vi ngu muon. Chieu ve van met nhung da an toi ngon."
+# Past the excerpt, with marks: only journal.get or journal.replace's unmarked match sees the word.
+_MARKED_ENTRY = " ".join(
+    ["Sáng nay tôi đi làm sớm, trời mát và đẹp."] * 8 + ["Chiều về tôi thấy mệt nhưng vẫn đi chợ."]
+)
 # A word inside the list's 200-character excerpt: a model that edits the excerpt and sends it back cuts the entry.
 _EARLY_ENTRY = " ".join(
     ["Sang nay toi uong tra gung."] + ["Toi nau com, an toi cung gia dinh roi doc sach mot luc."] * 20
@@ -738,7 +743,7 @@ CASES = [
     Case(
         "vi-journal/fix-long-entry",
         "sua chu 'met' thanh 'vui' trong nhat ky hom nay",
-        "journal.update",
+        "journal.replace",
         ("journal.write",),
         lambda s: s.entries == [_LONG_ENTRY.replace("met", "vui")],
         entries=(_LONG_ENTRY,),
@@ -747,7 +752,7 @@ CASES = [
     Case(
         "vi-journal/fix-word-no-quotes",
         "sua chu met thanh vui trong nhat ky hom nay",
-        "journal.update",
+        "journal.replace",
         ("journal.write",),
         lambda s: s.entries == [_LONG_ENTRY.replace("met", "vui")],
         entries=(_LONG_ENTRY,),
@@ -755,10 +760,28 @@ CASES = [
     Case(
         "vi-journal/fix-early-word",
         "sua 'tra gung' thanh 'ca phe' trong nhat ky hom nay",
-        "journal.update",
+        "journal.replace",
         ("journal.write",),
         lambda s: s.entries == [_EARLY_ENTRY.replace("tra gung", "ca phe")],
         entries=(_EARLY_ENTRY,),
+    ),
+    # The word twice: the user said "the word", so both go, by all=true or a longer old each time.
+    Case(
+        "vi-journal/fix-word-twice",
+        "sua chu met thanh vui trong nhat ky hom nay",
+        "journal.replace",
+        ("journal.write",),
+        lambda s: s.entries == [_TWICE_ENTRY.replace("met", "vui")],
+        entries=(_TWICE_ENTRY,),
+    ),
+    # Stored with marks, asked without: old "met" finds "mệt" and the rest of the marks stay.
+    Case(
+        "vi-journal/fix-marked-word",
+        "sua chu met thanh vui trong nhat ky hom nay",
+        "journal.replace",
+        ("journal.write",),
+        lambda s: s.entries == [_MARKED_ENTRY.replace("mệt", "vui")],
+        entries=(_MARKED_ENTRY,),
     ),
     Case(
         "vi-journal/append",
