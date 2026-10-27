@@ -257,10 +257,10 @@ async def add_to_goal(ctx: AppContext, row: ExpenseGoal, amount: Decimal, day: d
     """One contribution more (spec §3): expenses.goal_add's write. A linked goal's progress is its account's balance, so
     nothing is recorded into it while the link resolves (deviation 5).
 
-    ponytail: read, then `$set` the whole list, as loans.repay. pydantic_ai runs one reply's tool calls concurrently
-    (server/agent/registry.py never sets `sequential`), so two goal_add calls on the same fund in one turn can both
-    read and both `$set`, losing one contribution while both report success (and passing the overdraw check together).
-    The later fix is an atomic `$push` in the SDK, or `sequential=True` on the tool.
+    ponytail: read, then `$set` the whole list, as loans.repay. The agent runs write tools one at a time
+    (server/agent/registry.py sets `sequential`), so only two writers outside one turn (two devices, the screen beside
+    the chat) can still both read and both `$set`, losing one contribution while both report success. The later fix is
+    an atomic `$push` in the SDK.
     """
     check_day(day)
     if resolve_account(row, await user_accounts(ctx)) is not None:
