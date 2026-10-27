@@ -1,7 +1,7 @@
 import unicodedata
 from typing import Annotated
 
-from pydantic import StringConstraints, TypeAdapter, ValidationError
+from pydantic import Field, StringConstraints, TypeAdapter, ValidationError
 
 from server.sdk import CONFIRM_RULE, AppContext, confirm_gate, locate, not_found, tool, utc_now
 
@@ -17,6 +17,12 @@ _NOT_IN_NOTE = (
     "old is not in the note's body. Read it with notes.get and copy the words as they are stored, or ask the user."
     " A word in the title is changed with notes.update title, not here."
 )
+# notes.get's page of a body. Measured (test_a_full_get_page_fits_the_dispatchers_cap_with_every_field_at_its_cap):
+# with the title and all 20 tags at their caps and a body JSON writes at two characters each (quotes, newlines), a
+# full page serializes to about 6,300 of the dispatcher's 8,000. 3000 would reach about 7,300, too near the edge.
+BODY_PAGE = 2500
+# How far back from the page edge notes.get looks for whitespace to cut at, so a word is not split.
+WORD_SLACK = 40
 _AMBIGUOUS = "old is in the note more than once. Send a longer old that is there once, or all=true to change every one."
 
 # What a search row shows of a body it found the match in. A tool result is serialized and
@@ -156,20 +162,48 @@ async def notes_list(ctx: AppContext, tag: str | None = None) -> list[dict]:
     return _rows(await query.sort("-updated_at", "-_id").limit(SEARCH_LIMIT).to_list())
 
 
+def _page_end(body: str, start: int) -> int:
+    """Where the page from `start` ends: after the last whitespace in its final WORD_SLACK characters, so no word is
+    split; with none there, at the page edge, stepped back off any combining mark so a decomposed letter stays whole.
+    Python slices code points, so a surrogate pair is never split."""
+    end = start + BODY_PAGE
+    if end >= len(body):
+        return len(body)
+    for cut in range(end, max(start, end - WORD_SLACK), -1):
+        if body[cut - 1].isspace():
+            return cut
+    while end > start + 1 and unicodedata.combining(body[end]):
+        end -= 1
+    return end
+
+
 @tool(
     "notes.get",
-    "Read one note in full by its id (from notes.list, notes.search or notes.add's result): its title, whole body"
-    " (up to 20000 characters), tags and times. Call it before changing the words of a note whose list row is"
-    " shortened. A body past about 6000 characters may come back cut, ending in a truncated notice; notes.replace"
-    " still finds words anywhere in the stored body." + _MISS,
+    "Read one note by its id (from notes.list, notes.search or notes.add's result): its title, tags, times and"
+    f" body. The body comes in pages of up to {BODY_PAGE} characters: body is the text from body_start (start,"
+    " default 0), body_length the whole body's length, and more_from where the next page starts, or null when this"
+    " page reaches the end. When you need the whole body, call again with start=more_from until more_from is null."
+    " Call it before changing the words of a note whose list row is shortened, to copy them as stored; you can stop"
+    " at the page that holds them, and for a word edit notes.replace needs no full read."
+    " start_past_end means start is at or past body_length, which it gives." + _MISS,
     read_only=True,
 )
-async def notes_get(ctx: AppContext, note_id: str) -> dict:
+async def notes_get(ctx: AppContext, note_id: str, start: Annotated[int, Field(ge=0)] = 0) -> dict:
     note = await ctx.repo(Note).get(note_id)
     if note is None:
         return await _miss(ctx)
-    # The whole row, unlike _rows: this is the one read that hands the model the body past EXCERPT_CHARS.
-    return to_out(note).model_dump(mode="json")
+    length = len(note.body)
+    if start and start >= length:
+        return {"error": "start_past_end", "body_length": length}
+    end = _page_end(note.body, start)
+    # The row as to_out gives it, the body paged: this is the one read that hands the model the body past
+    # EXCERPT_CHARS, and a whole 20000-character body would pass the dispatcher's cap.
+    return to_out(note).model_dump(mode="json") | {
+        "body": note.body[start:end],
+        "body_start": start,
+        "body_length": length,
+        "more_from": end if end < length else None,
+    }
 
 
 @tool(

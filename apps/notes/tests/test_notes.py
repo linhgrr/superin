@@ -613,8 +613,13 @@ async def test_get_reads_the_whole_note_and_a_miss_lists_candidates(notes_client
 
     out = await _tools().notes_get(c, note["id"])
 
-    assert out == note
-    assert out["body"] == LONG + " cuối"
+    assert {k: out[k] for k in note} == note
+    assert (out["body"], out["body_start"], out["body_length"], out["more_from"]) == (
+        LONG + " cuối",
+        0,
+        len(LONG + " cuối"),
+        None,
+    )
     assert (await _tools().notes_list(c))[0]["body"] != out["body"]
     miss = await _tools().notes_get(c, "0" * 24)
     assert (miss["error"], miss["entity"], [r["name"] for r in miss["candidates"]]) == ("not_found", "note", ["Dài"])
@@ -622,18 +627,64 @@ async def test_get_reads_the_whole_note_and_a_miss_lists_candidates(notes_client
     assert _tools().notes_get.__tool__.read_only is True
 
 
-async def test_get_fits_a_6000_character_body_at_every_other_cap_in_the_dispatchers_cap(notes_client, notes_user):
-    # notes.get's description promises the body whole up to about 6000 characters; past the dispatcher's cap the
-    # result is cut with a notice. Measured with the title and every tag at their caps.
-    c = AppContext(user_id=notes_user)
+async def test_a_full_get_page_fits_the_dispatchers_cap_with_every_field_at_its_cap(notes_client, notes_user):
+    # Measured, not estimated: the title and all 20 tags at their caps, and a body of quotes and newlines, which JSON
+    # writes as two characters each -- the widest a typed body serializes.
+    t, c = _tools(), AppContext(user_id=notes_user)
     note = await _create(
-        notes_client, title="T" * 200, body="x" * 6000, tags=[f"{i:02d}" + "g" * 38 for i in range(20)]
+        notes_client, title="T" * 200, body='"\n' * 10_000, tags=[f"{i:02d}" + "g" * 38 for i in range(20)]
     )
 
-    got = await dispatch(_tools().notes_get.__tool__, c, {"note_id": note["id"]})
+    got = await dispatch(t.notes_get.__tool__, c, {"note_id": note["id"]})
 
-    assert got.ok and not got.truncated and got.payload["body"] == "x" * 6000
-    assert len(got.serialized) <= DEFAULT_MAX_RESULT_CHARS
+    assert got.ok and not got.truncated
+    assert t.BODY_PAGE - 40 <= len(got.payload["body"]) <= t.BODY_PAGE
+    assert len(got.serialized) <= DEFAULT_MAX_RESULT_CHARS - 1000, "well inside the cap, not at its edge"
+
+
+async def test_get_pages_a_long_body_at_word_breaks_and_the_pages_rebuild_it(notes_client, notes_user):
+    t, c = _tools(), AppContext(user_id=notes_user)
+    # Nine-character words, cut to three pages and a bit: the last word may be cut, which is the body as stored.
+    body = " ".join(f"chữ{i:05d}" for i in range(2_000))[: 3 * t.BODY_PAGE + 123]
+    note = await _create(notes_client, title="Dài", body=body)
+
+    pages, start = [], 0
+    while start is not None:
+        page = await t.notes_get(c, note["id"], start=start)
+        assert (page["body_start"], page["body_length"]) == (start, len(body))
+        assert len(page["body"]) <= t.BODY_PAGE
+        pages.append(page["body"])
+        start = page["more_from"]
+
+    assert "".join(pages) == body and len(pages) == 4
+    # Every page but the last ends after a space: no word is split between two pages.
+    assert all(p.endswith(" ") for p in pages[:-1])
+
+
+async def test_get_cuts_at_the_page_edge_when_no_space_is_near_and_never_splits_a_mark(notes_client, notes_user):
+    t, c = _tools(), AppContext(user_id=notes_user)
+    solid = await _create(notes_client, title="t", body="x" * (t.BODY_PAGE + 10))
+    first = await t.notes_get(c, solid["id"])
+    assert (len(first["body"]), first["more_from"]) == (t.BODY_PAGE, t.BODY_PAGE)
+
+    # A decomposed letter sits on the page edge: its marks go to the next page with it.
+    letter = unicodedata.normalize("NFD", "ệ")
+    marked = await _create(notes_client, title="t", body="x" * (t.BODY_PAGE - 1) + letter + "x" * 10)
+    edge = await t.notes_get(c, marked["id"])
+    assert edge["more_from"] == t.BODY_PAGE - 1
+    assert (await t.notes_get(c, marked["id"], start=edge["more_from"]))["body"].startswith(letter)
+
+
+async def test_get_refuses_a_start_past_the_end_but_reads_an_empty_body(notes_client, notes_user):
+    t, c = _tools(), AppContext(user_id=notes_user)
+    note = await _create(notes_client, title="t", body="ngắn")
+    assert await t.notes_get(c, note["id"], start=4) == {"error": "start_past_end", "body_length": 4}
+    assert await t.notes_get(c, note["id"], start=99) == {"error": "start_past_end", "body_length": 4}
+    empty = await _create(notes_client, title="t")
+    out = await t.notes_get(c, empty["id"])
+    assert (out["body"], out["body_length"], out["more_from"]) == ("", 0, None)
+    bad = await dispatch(t.notes_get.__tool__, c, {"note_id": note["id"], "start": -1})
+    assert bad.error_code == "tool_invalid_arguments"
 
 
 async def test_replace_changes_one_passage_past_the_excerpt_and_cards_it(notes_client, notes_user):
@@ -693,7 +744,7 @@ async def test_replace_refuses_what_it_cannot_do_and_writes_nothing(notes_client
         "hint": NOT_IN_NOTE,
     }
     assert await _tools().notes_replace(c, note["id"], old="end", new="y" * 20) == {"error": "too_long"}
-    assert (await _tools().notes_get(c, note["id"]))["body"] == "x" * 19_990 + " end"
+    assert (await c.repo(_models().Note).get(note["id"])).body == "x" * 19_990 + " end"
     miss = await _tools().notes_replace(AppContext(user_id="someone-else"), note["id"], old="end", new="e")
     assert (miss["error"], miss["entity"]) == ("not_found", "note")
 
@@ -722,7 +773,10 @@ async def test_replace_matches_a_decomposed_body_as_it_shows(notes_client, notes
 async def test_the_descriptions_send_word_edits_to_replace_and_name_get(notes_client):
     t = _tools()
     get = t.notes_get.__tool__.description
-    assert "Call it before changing the words of a note whose list row is shortened." in get
+    assert "Call it before changing the words of a note whose list row is shortened" in get
+    for phrase in ("call again with start=more_from until more_from is null", "notes.replace needs no full read"):
+        assert phrase in get, phrase
+    assert "start_past_end" in get and "truncated" not in get
     update = t.notes_update.__tool__.description
     assert "use notes.replace" in update
     for fn in (t.notes_list, t.notes_search, t.notes_update):
