@@ -12,6 +12,14 @@ from server.sdk import UtcMillis, utc_now
 HabitName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
 
 
+class Pause(BaseModel):
+    """A break from a habit (plan 2c ruling 1): it covers start <= day < end, and no end means until the user
+    resumes. On a paused day the streak neither grows nor breaks, and a check-in still counts."""
+
+    start: date
+    end: date | None = None
+
+
 class Habit(Document):
     user_id: str
     name: str
@@ -22,6 +30,9 @@ class Habit(Document):
     run_end: date | None = None
     best: int = 0
     total: int = 0
+    # Written by streaks.set_pause only, at most PAUSES_CAP of them, oldest first dropped. A habit stored before
+    # pausing existed reads as never paused.
+    pauses: list[Pause] = []
 
     class Settings:
         name = "habits.habits"
