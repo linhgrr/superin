@@ -7,6 +7,9 @@ reads the user's message.
 """
 
 import unicodedata
+from typing import Annotated
+
+from pydantic import StringConstraints
 
 # A large entity's candidates (spec §1.1): its newest rows, with `total` when there are more.
 NEWEST_CANDIDATES = 20
@@ -37,6 +40,10 @@ HINTS: dict[str, str] = {
     "note": f"No note has that id. {_ASK}",
     "reminder": f"No reminder has that id. {_ASK}",
 }
+# The one hint besides an entity's own (spec §1.1): a search whose q matched no row (spec §6).
+SEARCH_MISS = "Nothing matches q; widen q or the date range, or ask the user."
+# A search's q: what the model wrote to look for, never the user's message. Blank would match every row.
+SearchQuery = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 _EXISTS = "The user already has one with that name. Offer to use or change that one; never create a second one unasked."
 
 
@@ -47,6 +54,11 @@ def fold(text: str) -> str:
     """
     folded = unicodedata.normalize("NFKD", text.casefold().replace("đ", "d"))
     return " ".join("".join(c for c in folded if not unicodedata.combining(c)).split())
+
+
+def matches(q: str, text: str | None) -> bool:
+    """A search's whole match (spec §6): `q` folded is somewhere in `text` folded. No tokens, stemming or ranking."""
+    return text is not None and fold(q) in fold(text)
 
 
 def _plain(text: str) -> str:

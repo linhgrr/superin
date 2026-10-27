@@ -1,6 +1,17 @@
 from zoneinfo import ZoneInfo
 
-from server.sdk import CONFIRM_RULE, AppContext, UtcMillis, as_utc, confirm_gate, not_found, tool
+from server.sdk import (
+    CONFIRM_RULE,
+    SEARCH_MISS,
+    AppContext,
+    SearchQuery,
+    UtcMillis,
+    as_utc,
+    confirm_gate,
+    matches,
+    not_found,
+    tool,
+)
 
 from .models import TaskTitle, TodoTask, to_out
 from .schedule import drop_due_schedule, sync_due_schedule
@@ -17,6 +28,8 @@ _MISS = (
 # A miss's candidates (tool contract v2 section 1.1, plan ruling 4): 10, not 20. A title may be 500 characters, so one
 # row at every field's cap serializes to 679 characters and 20 would pass dispatch's 8,000-character cap.
 MISS_ROWS = 10
+# What a search reads before it filters (tool contract v2 §6): the newest tasks, then q in Python.
+SEARCH_READ = 500
 
 
 def _out(ctx: AppContext, task: TodoTask) -> dict:
@@ -43,12 +56,12 @@ def _candidate(ctx: AppContext, task: TodoTask) -> dict:
     return {"id": row.pop("id"), "name": row.pop("title"), **row}
 
 
-async def _miss(ctx: AppContext) -> dict:
+async def _miss(ctx: AppContext, hint: str | None = None) -> dict:
     """A task id that is no task of the user's: the newest tasks, done or not (todo.update can reopen one), each as
     todo.list shows it with the title under name."""
     repo = ctx.repo(TodoTask)
     rows = await repo.find().sort("-created_at", "-_id").limit(MISS_ROWS).to_list()
-    return not_found("task", [_candidate(ctx, t) for t in rows], total=await repo.count())
+    return not_found("task", [_candidate(ctx, t) for t in rows], total=await repo.count(), hint=hint)
 
 
 @tool("todo.add", "Add a new task to the user's to-do list." + _DUE)
@@ -74,12 +87,20 @@ async def todo_add(ctx: AppContext, title: TaskTitle, due_at: UtcMillis | None =
     "List the user's tasks, newest first. Each row has its id, which todo.update and todo.delete need. Returns"
     " only unfinished tasks unless include_done is true."
     " limit is capped at 50. due_before (the user's local date-time) returns only tasks with a deadline"
-    " before it, soonest first, overdue included: use it for what is due today, this week or overdue.",
+    " before it, soonest first, overdue included: use it for what is due today, this week or overdue."
+    " q keeps only the tasks whose title contains it, ignoring case and Vietnamese marks ('bai tap' finds 'Nop bai"
+    " tap'): use it to find the task the user named. It searches the newest 500 tasks (with include_done, done ones"
+    " too), and returns matches (at most limit, in the same order) and total, how many matched. When nothing"
+    " matches q, not_found lists the newest tasks as candidates.",
     read_only=True,
 )
 async def todo_list(
-    ctx: AppContext, include_done: bool = False, limit: int = 20, due_before: UtcMillis | None = None
-) -> list[dict]:
+    ctx: AppContext,
+    include_done: bool = False,
+    limit: int = 20,
+    due_before: UtcMillis | None = None,
+    q: SearchQuery | None = None,
+) -> list[dict] | dict:
     # Bounded on purpose: an unbounded list goes straight into the model's
     # context on every turn that calls this.
     capped = max(1, min(limit, 50))
@@ -93,8 +114,12 @@ async def todo_list(
         # (user_id, due_at) if one user's list ever grows into the thousands.
         # $lt never matches a missing or null due_at (BSON type bracketing).
         query = query.find({"due_at": {"$lt": due_before}}).sort("due_at", "_id")
-    tasks = await query.limit(capped).to_list()
-    return [_out(ctx, t) for t in tasks]
+    if q is None:
+        return [_out(ctx, t) for t in await query.limit(capped).to_list()]
+    found = [t for t in await query.limit(SEARCH_READ).to_list() if matches(q, t.title)]
+    if not found:
+        return await _miss(ctx, hint=SEARCH_MISS)
+    return {"matches": [_out(ctx, t) for t in found[:capped]], "total": len(found)}
 
 
 @tool(

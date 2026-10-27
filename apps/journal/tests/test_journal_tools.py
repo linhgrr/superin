@@ -5,7 +5,7 @@ from typing import get_args
 import pytest
 
 from server.agent.dispatch import DEFAULT_MAX_RESULT_CHARS, dispatch
-from server.sdk import CONFIRM_HINT, HINTS, AppContext, not_found
+from server.sdk import CONFIRM_HINT, HINTS, SEARCH_MISS, AppContext, not_found
 from server.tests.confirming import confirmed, in_chat, refusals
 
 ZONE = "Asia/Ho_Chi_Minh"
@@ -348,3 +348,48 @@ async def test_delete_asks_first_with_the_entry_and_refuses_a_bad_token(journal_
     assert asked["hint"] == CONFIRM_HINT
     assert [r["error"] for r in await refusals(t.journal_delete, c, saved["id"])] == ["confirm_needed"] * 2
     assert len(await t.journal_list(c, month="2026-10")) == 1
+
+
+async def test_q_searches_the_last_12_months_by_default_with_a_total(journal_client, journal_user, monkeypatch):
+    """Tool contract v2 §6: no month means this month and the 11 before it, on the whole text, folded."""
+    t, c = tools(), ctx(journal_user)
+    monkeypatch.setattr(t, "_today", lambda ctx: date(2026, 10, 27))
+    recent = await t.journal_write(c, "Đi Đà Lạt với cả nhà", "great", date(2026, 10, 5))
+    edge = await t.journal_write(c, "Lần đầu tới ĐÀ LẠT", "good", date(2025, 11, 1))
+    await t.journal_write(c, "Đà Lạt năm ngoái", "good", date(2025, 10, 31))
+    await t.journal_write(c, "Ở nhà đọc sách", "okay", date(2026, 10, 6))
+
+    found = await t.journal_list(c, q="da lat")
+
+    assert [e["id"] for e in found["matches"]] == [recent["id"], edge["id"]] and found["total"] == 2
+    one = await t.journal_list(c, q="da lat", limit=1)
+    assert [e["id"] for e in one["matches"]] == [recent["id"]] and one["total"] == 2
+
+
+async def test_q_with_a_month_searches_only_that_month(journal_client, journal_user):
+    t, c = tools(), ctx(journal_user)
+    await t.journal_write(c, "Chạy 5km", "good", date(2026, 9, 12))
+    october = await t.journal_write(c, "Chạy 10km", "great", date(2026, 10, 2))
+
+    found = await t.journal_list(c, month="2026-10", q="chay")
+
+    assert [e["id"] for e in found["matches"]] == [october["id"]] and found["total"] == 1
+
+
+async def test_q_matches_past_the_list_excerpt(journal_client, journal_user):
+    t, c = tools(), ctx(journal_user)
+    long = await t.journal_write(c, "a" * 300 + " cuối bài có chữ hoa sen", "okay", date(2026, 10, 2))
+
+    found = await t.journal_list(c, month="2026-10", q="hoa sen")
+
+    assert [(e["id"], e["truncated"]) for e in found["matches"]] == [(long["id"], True)]
+
+
+async def test_a_q_that_matches_nothing_lists_the_newest_entries_with_the_search_hint(journal_client, journal_user):
+    t, c = tools(), ctx(journal_user)
+    await t.journal_write(c, RUN, "great", date(2026, 10, 5))
+
+    missed = await t.journal_list(c, month="2026-10", q="biển")
+
+    assert (missed["error"], missed["entity"], missed["hint"]) == ("not_found", "entry", SEARCH_MISS)
+    assert [row["name"] for row in missed["candidates"]] == [RUN]

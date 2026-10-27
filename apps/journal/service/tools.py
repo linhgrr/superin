@@ -3,9 +3,9 @@ from zoneinfo import ZoneInfo
 
 from pydantic import TypeAdapter, ValidationError
 
-from server.sdk import CONFIRM_RULE, AppContext, confirm_gate, not_found, tool
+from server.sdk import CONFIRM_RULE, SEARCH_MISS, AppContext, SearchQuery, confirm_gate, matches, not_found, tool
 
-from .entries import insert_entry, month_entries, month_of, update_entry
+from .entries import entries_between, insert_entry, month_entries, month_of, month_range, update_entry
 from .models import Entry, EntryText, Month, Mood, to_out
 
 # A list row's and a card's share of a long entry. ChatCard params are capped at 200 characters
@@ -18,6 +18,10 @@ TITLE_CHARS = 80
 # included, serializes to about 395 characters, so 20 rows are about 7,900 of the dispatcher's 8,000
 # (server/agent/dispatch.py). The spec's general cap of 50 would cut the JSON mid-string.
 LIST_CAP = 20
+# What a search reads before it filters (tool contract v2 §6): the newest entries of its months, then q in Python.
+SEARCH_READ = 400
+# A search with no month looks this many months back, this one included.
+SEARCH_MONTHS = 12
 # A miss's candidates (audit A1 §1.4): 19, not NEWEST_CANDIDATES' 20. The miss's envelope takes 20 such rows to about
 # 8,120 characters, past the cap; 19 are about 7,725. Lowered here, never the platform's NEWEST_CANDIDATES.
 MISS_ROWS = 19
@@ -70,11 +74,11 @@ def _candidate(entry: Entry) -> dict:
     return {"id": row.pop("id"), "name": row.pop("text"), **row}
 
 
-async def _miss(ctx: AppContext) -> dict:
+async def _miss(ctx: AppContext, hint: str | None = None) -> dict:
     """An entry id that is no entry of the user's: the newest entries in any month, in journal.list's order."""
     repo = ctx.repo(Entry)
     rows = await repo.find().sort("-day", "-created_at", "-_id").limit(MISS_ROWS).to_list()
-    return not_found("entry", [_candidate(e) for e in rows], total=await repo.count())
+    return not_found("entry", [_candidate(e) for e in rows], total=await repo.count(), hint=hint)
 
 
 def _card(entry: Entry, event: str) -> dict:
@@ -116,17 +120,34 @@ async def journal_write(ctx: AppContext, text: EntryText, mood: Mood, day: date 
     "journal.list",
     "List the user's journal entries, newest first, each text cut to 200 characters. Each row has its id, which"
     " journal.get, journal.update and journal.delete need. A row with truncated true is an excerpt; journal.get has"
-    " the whole text. limit is capped at 20." + _MONTH,
+    " the whole text. limit is capped at 20." + _MONTH + " q keeps only the entries whose whole text contains it,"
+    " ignoring case and Vietnamese marks ('da lat' finds 'Di Da Lat'): use it to find the entry the user means."
+    " With q and no month it searches the last 12 months, this one included, up to 400 entries; with a month, that"
+    " month. It returns matches (at most limit, in the same order) and total, how many matched. When nothing"
+    " matches q, not_found lists the newest entries as candidates.",
     read_only=True,
 )
-async def journal_list(ctx: AppContext, month: Month | None = None, limit: int = 10) -> list[dict] | dict:
+async def journal_list(
+    ctx: AppContext, month: Month | None = None, limit: int = 10, q: SearchQuery | None = None
+) -> list[dict] | dict:
+    capped = max(1, min(limit, LIST_CAP))
     if month is None:
         today = _today(ctx)
         if today is None:
             return {"error": "timezone_unknown"}
-        month = month_of(today)
-    rows = await month_entries(ctx, month, max(1, min(limit, LIST_CAP)))
-    return [_list_row(e) for e in rows]
+        if q is None:
+            month = month_of(today)
+    if q is None:
+        return [_list_row(e) for e in await month_entries(ctx, month, capped)]
+    if month is None:
+        back = today.year * 12 + today.month - SEARCH_MONTHS
+        start, end = date(back // 12, back % 12 + 1, 1), month_range(month_of(today))[1]
+    else:
+        start, end = month_range(month)
+    found = [e for e in await entries_between(ctx, start, end, SEARCH_READ) if matches(q, e.text)]
+    if not found:
+        return await _miss(ctx, hint=SEARCH_MISS)
+    return {"matches": [_list_row(e) for e in found[:capped]], "total": len(found)}
 
 
 @tool(

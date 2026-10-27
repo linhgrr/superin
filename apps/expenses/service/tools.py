@@ -6,10 +6,13 @@ from zoneinfo import ZoneInfo
 from server.sdk import (
     CONFIRM_RULE,
     NEWEST_CANDIDATES,
+    SEARCH_MISS,
     AppContext,
     AppError,
+    SearchQuery,
     confirm_gate,
     exists,
+    matches,
     not_found,
     same_name,
     tool,
@@ -90,6 +93,8 @@ _CURRENCY = (
 )
 _DAY = " spent_on is the user's local date, YYYY-MM-DD; never a future date; leave it out for today."
 _MONTH = " month is YYYY-MM and defaults to the user's current month."
+# What a search reads before it filters (tool contract v2 §6): one month's newest expenses, then q in Python.
+SEARCH_READ = 500
 
 
 _CATEGORY = (
@@ -196,12 +201,13 @@ def _expense_candidate(expense: Expense, names: dict[str, str]) -> dict:
     return {"id": row.pop("id"), "name": row.pop("title"), **row}
 
 
-async def _expense_miss(ctx: AppContext) -> dict:
-    """An expense id that is no expense of the user's: the newest, in expenses.list's order, the title under name."""
+async def _expense_miss(ctx: AppContext, hint: str | None = None) -> dict:
+    """An expense id that is no expense of the user's, or a q that matched none: the newest, in expenses.list's order,
+    the title under name."""
     repo = ctx.repo(Expense)
     rows = await repo.find().sort("-spent_on", "-_id").limit(MISS_ROWS).to_list()
     names = await fund_names(ctx)
-    return not_found("expense", [_expense_candidate(e, names) for e in rows], total=await repo.count())
+    return not_found("expense", [_expense_candidate(e, names) for e in rows], total=await repo.count(), hint=hint)
 
 
 async def _card(ctx: AppContext, expense: Expense, event: str, category: ExpenseCategory | None) -> dict:
@@ -325,25 +331,43 @@ async def expenses_log(
     "expenses.list",
     "List the user's expenses, newest day first. Each row has its id, which expenses.update and expenses.delete"
     " need. category narrows it to one category, by its key; an unknown category answers not_found instead of a"
-    " list. limit is capped at 50." + _MONTH,
+    " list. limit is capped at 50." + _MONTH + " day (YYYY-MM-DD) narrows it to that one day instead of a month."
+    " q keeps only the expenses whose title contains it, ignoring case and Vietnamese marks ('pho' finds 'Pho bo'):"
+    " use it to find the expense the user named. It searches up to 500 of that month's (or day's) expenses and"
+    " returns matches (at most limit, in the same order) and total, how many matched. When nothing matches q,"
+    " not_found lists the newest expenses as candidates.",
     read_only=True,
 )
 async def expenses_list(
-    ctx: AppContext, month: Month | None = None, category: CategoryKey | None = None, limit: int = 20
+    ctx: AppContext,
+    month: Month | None = None,
+    category: CategoryKey | None = None,
+    limit: int = 20,
+    day: Day | None = None,
+    q: SearchQuery | None = None,
 ) -> list[dict] | dict:
-    month = _month(ctx, month)
-    if month is None:
-        return {"error": "timezone_unknown"}
-    start, end = month_range(month)
+    if day is not None:
+        start, end = day, day + timedelta(days=1)
+    else:
+        month = _month(ctx, month)
+        if month is None:
+            return {"error": "timezone_unknown"}
+        start, end = month_range(month)
     clauses = [Expense.spent_on >= start, Expense.spent_on < end]
     if category is not None:
         row, missing = await _resolve(ctx, category)
         if missing:
             return missing
         clauses.append(Expense.category == row.key)
-    rows = await ctx.repo(Expense).find(*clauses).sort("-spent_on", "-_id").limit(max(1, min(limit, 50))).to_list()
+    capped = max(1, min(limit, 50))
+    query = ctx.repo(Expense).find(*clauses).sort("-spent_on", "-_id")
     names = await fund_names(ctx)
-    return [_row(r, names) for r in rows]
+    if q is None:
+        return [_row(r, names) for r in await query.limit(capped).to_list()]
+    found = [r for r in await query.limit(SEARCH_READ).to_list() if matches(q, r.title)]
+    if not found:
+        return await _expense_miss(ctx, hint=SEARCH_MISS)
+    return {"matches": [_row(r, names) for r in found[:capped]], "total": len(found)}
 
 
 @tool(

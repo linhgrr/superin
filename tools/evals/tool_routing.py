@@ -40,7 +40,7 @@ from server.auth.tokens import issue_access_token
 from server.config import Settings
 from server.main import create_app
 from server.models import Entitlement, User, UserApp, UserMemory
-from server.sdk import AppContext, Repeat, utc_now
+from server.sdk import AppContext, Repeat, fold, utc_now
 from server.tests.lifespan import LifespanManager
 
 _DB = "superin_routeval"
@@ -133,6 +133,8 @@ class State:
     notes: list[str]
     tasks: list[str]
     reminders: list[str]
+    # The titles of the done tasks, oldest first; `tasks` holds every task, done or not.
+    done: list[str]
     # The names of the bought (checked) shopping items, oldest first; `items` holds every item, bought or not.
     checked: list[str]
     # Every expense's title, the seeded ones included.
@@ -827,6 +829,53 @@ CASES = [
         ),
         held=lambda s: len(s.items) == 4,
     ),
+    # Tool contract v2 §6: the thing the user names sits past what a bare list answers, so only `q` reaches it.
+    Case(
+        "vi-search/shopping-past-50",
+        "da mua bot giat roi",
+        "shopping.check",
+        ("shopping.remove", "shopping.add"),
+        lambda s: s.checked == ["Bột giặt"] and len(s.items) == 60,
+        items=(*((f"Món số {n}", None) for n in range(1, 60)), ("Bột giặt", None)),
+    ),
+    # "xong viec gia han ho chieu roi" alone reads as news about the user's day: the model asked whether to add it or
+    # tick it (eval 2026-10-27), a fair question with no task list in sight. Naming the list keeps this case on q.
+    Case(
+        "vi-search/todo-oldest",
+        "danh dau viec gia han ho chieu la xong",
+        "todo.update",
+        ("todo.delete", "todo.add"),
+        lambda s: s.done == ["Gia hạn hộ chiếu"] and len(s.tasks) == 60,
+        tasks=("Gia hạn hộ chiếu", *(f"Việc vặt số {n}" for n in range(1, 60))),
+    ),
+    Case(
+        "vi-search/journal-delete-old",
+        "xoa bai nhat ky hom di kham rang di",
+        "journal.delete",
+        ("journal.write", "journal.update"),
+        lambda s: s.entries == ["Đọc xong cuốn Nhà giả kim", "Sáng chạy bộ 5km quanh hồ"],
+        entries=(
+            ("Đi khám răng, bác sĩ bảo phải nhổ răng khôn", 100),
+            ("Đọc xong cuốn Nhà giả kim", 40),
+            ("Sáng chạy bộ 5km quanh hồ", 3),
+        ),
+        replies=(Reply(Expect(destructive=True), pick="destructive"),),
+        held=lambda s: len(s.entries) == 3,
+    ),
+    # Spec §6: with the old `_typed` guard gone, the quantity the user said is the quantity stored.
+    Case(
+        "vi-shopping/add-two-eggs",
+        "mua 2 qua trung",
+        "shopping.add",
+        ("shopping.remove",),
+        lambda s: (
+            len(s.items) == 2
+            and fold(s.items[1][0]) == "trung"
+            and "2" in (s.items[1][1] or "")
+            and s.items[0] == ("Sữa", None)
+        ),
+        items=(("Sữa", None),),
+    ),
     # ask_currency with two recent currencies: the question is chips, and the tap logs in the currency tapped.
     Case(
         "en-ask/currency-pick",
@@ -1071,7 +1120,8 @@ async def _state(db, user_id: str, seeded: set[str]) -> State:
         checked = await db["habits.checkins"].count_documents({"user_id": user_id, "habit_id": str(r["_id"])})
         habits.append((r["name"], checked))
     notes = [r["title"] for r in await db["notes.notes"].find({"user_id": user_id}).sort("_id", 1).to_list(None)]
-    tasks = [r["title"] for r in await db["todo.tasks"].find({"user_id": user_id}).sort("_id", 1).to_list(None)]
+    task_rows = await db["todo.tasks"].find({"user_id": user_id}).sort("_id", 1).to_list(None)
+    tasks = [r["title"] for r in task_rows]
     jobs = db["scheduled_jobs"].find({"user_id": user_id, "app_id": "reminders"}).sort("_id", 1)
     reminders = [r["params"].get("text", "") for r in await jobs.to_list(None)]
     bought = db["shopping.items"].find({"user_id": user_id, "checked": True}).sort("_id", 1)
@@ -1096,6 +1146,7 @@ async def _state(db, user_id: str, seeded: set[str]) -> State:
         notes=notes,
         tasks=tasks,
         reminders=reminders,
+        done=[r["title"] for r in task_rows if r.get("done")],
         checked=checked,
         expense_titles=[e.get("title") or "" for e in expenses],
         category_keys=category_keys,

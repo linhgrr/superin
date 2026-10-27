@@ -1,4 +1,16 @@
-from server.sdk import CONFIRM_RULE, NEWEST_CANDIDATES, AppContext, confirm_gate, exists, not_found, same_name, tool
+from server.sdk import (
+    CONFIRM_RULE,
+    NEWEST_CANDIDATES,
+    SEARCH_MISS,
+    AppContext,
+    SearchQuery,
+    confirm_gate,
+    exists,
+    matches,
+    not_found,
+    same_name,
+    tool,
+)
 
 from .items import OUTCOMES, Done, add_items, all_items, clear_checked, edit_item
 from .models import AISLES, AddItems, ItemIds, ItemName, Quantity, ShoppingItem
@@ -66,11 +78,16 @@ async def shopping_add(ctx: AppContext, items: AddItems) -> dict:
     "shopping.list",
     "List the user's shopping list by aisle: each item's id, name, quantity and checked (bought)."
     " Bought items are left out unless include_checked is true. At most 50 items; more is how many"
-    " further items were not shown.",
+    " further items were not shown. q keeps only the items whose name contains it, ignoring case and Vietnamese"
+    ' marks ("trung" finds "Trung ga"): use it to find one or a few items the user named, above all on a long list.'
+    " It searches the whole list of up to 300 items. When nothing matches q, not_found lists the newest items still"
+    " to buy as candidates.",
     read_only=True,
 )
-async def shopping_list(ctx: AppContext, include_checked: bool = False) -> dict:
-    rows = [i for i in await all_items(ctx) if include_checked or not i.checked]
+async def shopping_list(ctx: AppContext, include_checked: bool = False, q: SearchQuery | None = None) -> dict:
+    rows = [i for i in await all_items(ctx) if (include_checked or not i.checked) and (q is None or matches(q, i.name))]
+    if q is not None and not rows:
+        return await _miss(ctx, hint=SEARCH_MISS)
     # A stable sort: oldest first within an aisle, as the screen shows it.
     rows.sort(key=lambda i: AISLES.index(i.aisle))
     aisles: dict[str, list[dict]] = {}
@@ -86,10 +103,11 @@ async def _to_buy(ctx: AppContext) -> tuple[list[dict], int]:
     return [_row(i) | {"checked": False} for i in rows[::-1][:NEWEST_CANDIDATES]], len(rows)
 
 
-async def _miss(ctx: AppContext) -> dict:
-    """An item id that is no item of the user's (audit A2 §2.3): the newest items still to buy."""
+async def _miss(ctx: AppContext, hint: str | None = None) -> dict:
+    """An item id that is no item of the user's (audit A2 §2.3), or a q that matched none: the newest items still to
+    buy."""
     candidates, total = await _to_buy(ctx)
-    return not_found("item", candidates, total=total)
+    return not_found("item", candidates, total=total, hint=hint)
 
 
 @tool(

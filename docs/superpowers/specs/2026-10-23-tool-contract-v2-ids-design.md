@@ -317,6 +317,26 @@ Every search filters in Python over a bounded read, with the match `fold(q) in f
   3. a journal entry deleted by `q`;
   4. "mua 2 qua trung", which keeps quantity 2 now that `_typed` is gone.
 
+### 6.1 As built (2026-10-27)
+
+- **The match:** `server.sdk.matches(q, text)` is `fold(q) in fold(text)`. `q` is a `SearchQuery`: stripped, 1–100 characters, so a blank `q` is refused at the tool boundary.
+- **The answer's shape:**
+  - With `q`, `todo.list`, `expenses.list` and `journal.list` answer `{"matches": [...], "total": n}`. The rows are the same as without `q`, in the same order, at most `limit` of them.
+  - Without `q`, each keeps its old shape, so no client changes.
+  - `shopping.list` keeps `{"aisles", "more"}` and filters inside it.
+- **The bounds:**
+
+  | Tool | Rows read |
+  |---|---|
+  | `todo.list` | the newest 500 |
+  | `expenses.list` | 500 of the month or `day` |
+  | `journal.list` | 400 |
+  | `shopping.list` | every item, which the app caps at 300 |
+
+  With `q` and no `month`, `journal.list` reads from the first day of the month 11 months back to the end of this one.
+- **A miss:** every tool answers its app's own `not_found` with the newest rows as candidates, plus `SEARCH_MISS` as the hint.
+- **The evals:** the four cases above are `vi-search/shopping-past-50`, `vi-search/todo-oldest`, `vi-search/journal-delete-old` and `vi-shopping/add-two-eggs`. The first three seed the thing past what a bare list answers: the 60th item, the oldest of 60 tasks (todo.list answers 50 at most), and an entry 100 days back.
+
 ## 7. Tests that matter
 
 Titles are given in the style of the other specs; the plans give them in full.

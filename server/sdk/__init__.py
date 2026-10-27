@@ -5,7 +5,17 @@ from server.sdk.context import AppContext, ScopedRepo, get_app_context
 from server.sdk.context_lists import ContextHook, ContextList
 from server.sdk.datetime_utils import UtcMillis, as_utc, utc_now
 from server.sdk.manifest import AppManifest, load_manifest
-from server.sdk.resolve import HINTS, NEWEST_CANDIDATES, exists, fold, not_found, same_name
+from server.sdk.resolve import (
+    HINTS,
+    NEWEST_CANDIDATES,
+    SEARCH_MISS,
+    SearchQuery,
+    exists,
+    fold,
+    matches,
+    not_found,
+    same_name,
+)
 from server.sdk.schedules import Repeat, Schedule
 from server.sdk.tools import ToolDef, tool
 from server.sdk.triggers import TriggerEvent
@@ -18,6 +28,7 @@ __all__ = [
     "HINTS",
     "MAX_LIMIT",
     "NEWEST_CANDIDATES",
+    "SEARCH_MISS",
     "AppContext",
     "AppError",
     "AppManifest",
@@ -27,6 +38,7 @@ __all__ = [
     "Repeat",
     "Schedule",
     "ScopedRepo",
+    "SearchQuery",
     "ToolDef",
     "TriggerEvent",
     "UtcMillis",
@@ -38,6 +50,7 @@ __all__ = [
     "fold",
     "get_app_context",
     "load_manifest",
+    "matches",
     "not_found",
     "same_name",
     "tool",

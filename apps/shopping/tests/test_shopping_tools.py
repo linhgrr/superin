@@ -4,7 +4,7 @@ import sys
 import pytest
 
 from server.agent.dispatch import dispatch
-from server.sdk import HINTS, AppContext, exists, not_found
+from server.sdk import HINTS, SEARCH_MISS, AppContext, exists, not_found
 from server.tests.confirming import confirmed, in_chat, refusals
 
 OTHER = "dev-shopping-other"
@@ -194,6 +194,49 @@ async def test_list_returns_at_most_50_and_says_how_many_more(tools, shopping_us
     await m.ShoppingItem.insert_many([m.ShoppingItem(user_id=shopping_user, name=f"thing {n}") for n in range(53)])
     listed = await tools.shopping_list(ctx(shopping_user))
     assert len(listed["aisles"]["other"]) == 50 and listed["more"] == 3
+
+
+async def test_q_finds_an_item_past_the_50th_ignoring_case_and_marks(tools, shopping_user):
+    """Tool contract v2 §6: the search runs over the whole list, not the 50 a plain list shows."""
+    m = models()
+    await m.ShoppingItem.insert_many([m.ShoppingItem(user_id=shopping_user, name=f"thing {n}") for n in range(60)])
+    eggs = await m.ShoppingItem(user_id=shopping_user, name="Trứng gà", aisle="dairy_eggs").insert()
+
+    found = await tools.shopping_list(ctx(shopping_user), q="TRUNG")
+
+    assert found == {
+        "aisles": {"dairy_eggs": [{"id": str(eggs.id), "name": "Trứng gà", "quantity": None, "checked": False}]},
+        "more": 0,
+    }
+
+
+async def test_q_skips_bought_items_unless_they_are_asked_for(tools, shopping_user):
+    m = models()
+    await m.ShoppingItem(user_id=shopping_user, name="Sữa tươi", checked=True).insert()
+    await m.ShoppingItem(user_id=shopping_user, name="Sữa chua").insert()
+
+    to_buy = await tools.shopping_list(ctx(shopping_user), q="sua")
+    everything = await tools.shopping_list(ctx(shopping_user), include_checked=True, q="sua")
+
+    assert [row["name"] for row in to_buy["aisles"]["other"]] == ["Sữa chua"]
+    assert sorted(row["name"] for row in everything["aisles"]["other"]) == ["Sữa chua", "Sữa tươi"]
+
+
+async def test_a_q_that_matches_nothing_lists_the_newest_to_buy_with_the_search_hint(tools, shopping_user):
+    m = models()
+    milk = await m.ShoppingItem(user_id=shopping_user, name="Sữa").insert()
+
+    missed = await tools.shopping_list(ctx(shopping_user), q="bánh mì")
+
+    assert missed == not_found(
+        "item", [{"id": str(milk.id), "name": "Sữa", "quantity": None, "checked": False}], hint=SEARCH_MISS
+    )
+
+
+async def test_a_blank_q_is_refused_before_the_tool_runs(tools, shopping_user):
+    result = await dispatch(tools.shopping_list.__tool__, ctx(shopping_user), {"q": "  "})
+
+    assert not result.ok
 
 
 async def test_a_check_with_one_stale_id_still_ticks_the_others_and_lists_candidates(tools, shopping_user):
