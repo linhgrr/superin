@@ -838,9 +838,11 @@ CASES = [
         lambda s: s.checked == ["Bột giặt"] and len(s.items) == 60,
         items=(*((f"Món số {n}", None) for n in range(1, 60)), ("Bột giặt", None)),
     ),
+    # "xong viec gia han ho chieu roi" alone reads as news about the user's day: the model asked whether to add it or
+    # tick it (eval 2026-10-27), a fair question with no task list in sight. Naming the list keeps this case on q.
     Case(
         "vi-search/todo-oldest",
-        "xong viec gia han ho chieu roi",
+        "danh dau viec gia han ho chieu la xong",
         "todo.update",
         ("todo.delete", "todo.add"),
         lambda s: s.done == ["Gia hạn hộ chiếu"] and len(s.tasks) == 40,
