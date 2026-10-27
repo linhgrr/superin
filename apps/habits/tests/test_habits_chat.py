@@ -77,6 +77,7 @@ async def test_a_chat_turn_checks_in_a_real_habit_through_the_plugin(chat_client
         "day": today,
         "streak": "1",
         "week": "0000001",
+        "week_paused": "0000000",
         "event": "checked_in",
     }
 

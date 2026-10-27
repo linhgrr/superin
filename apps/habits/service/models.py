@@ -60,6 +60,16 @@ class HabitIn(BaseModel):
     name: HabitName
 
 
+class HabitPatch(BaseModel):
+    """PATCH's body (plan 2c): any of the three. name stays optional on its own, so an older build's HabitIn body
+    ({"name": ...}) still renames (Fable gate 2c item 9). paused=true pauses from today, paused=false resumes today,
+    and resume_on (after today) is the first day back."""
+
+    name: HabitName | None = None
+    paused: bool | None = None
+    resume_on: date | None = None
+
+
 class HabitSummary(BaseModel):
     id: str
     name: str
@@ -67,6 +77,11 @@ class HabitSummary(BaseModel):
     checked_today: bool
     # Seven days, oldest first, ending today: true where checked in.
     week: list[bool]
+    # Today is paused, and the current pause's end (the first day back), None while it is open or there is none.
+    paused: bool
+    resume_on: date | None
+    # Aligned with week: true where the day was paused. A day can be both checked and paused.
+    week_paused: list[bool]
 
 
 class HabitStats(BaseModel):

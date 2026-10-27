@@ -104,18 +104,32 @@ async def weeks(ctx: AppContext, habit_ids: list[str], anchor: date) -> dict[str
     return {hid: [(hid, start + timedelta(days=i)) in on for i in range(WEEK)] for hid in habit_ids}
 
 
+def week_paused(habit: Habit, anchor: date) -> list[bool]:
+    """Seven booleans for anchor-6 .. anchor, aligned with weeks(): true where the day was paused."""
+    merged = _merged(habit.pauses)
+    start = anchor - timedelta(days=WEEK - 1)
+    return [_covered(merged, start + timedelta(days=i), start + timedelta(days=i)) for i in range(WEEK)]
+
+
 async def summaries(ctx: AppContext, habits: list[Habit], today: date) -> list[HabitSummary]:
     bits = await weeks(ctx, [str(h.id) for h in habits], today)
-    return [
-        HabitSummary(
-            id=str(h.id),
-            name=h.name,
-            streak=streak(h, today),
-            checked_today=bits[str(h.id)][-1],
-            week=bits[str(h.id)],
+    out = []
+    for h in habits:
+        paused = week_paused(h, today)
+        current = current_pause(h.pauses, today)
+        out.append(
+            HabitSummary(
+                id=str(h.id),
+                name=h.name,
+                streak=streak(h, today),
+                checked_today=bits[str(h.id)][-1],
+                week=bits[str(h.id)],
+                paused=paused[-1],
+                resume_on=current.end if current is not None else None,
+                week_paused=paused,
+            )
         )
-        for h in habits
-    ]
+    return out
 
 
 async def summary(ctx: AppContext, habit: Habit, today: date) -> HabitSummary:

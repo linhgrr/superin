@@ -43,6 +43,7 @@ async def test_check_in_by_id_cards_the_check_in(tools, habits_user):
             "day": "2026-10-05",
             "streak": "1",
             "week": "0000001",
+            "week_paused": "0000000",
             "event": "checked_in",
         },
     }
@@ -66,6 +67,7 @@ async def test_a_past_check_in_anchors_the_card_at_that_day(tools, habits_user):
         "day": "2026-10-04",
         "streak": "1",
         "week": "0000001",
+        "week_paused": "0000000",
         "event": "checked_in",
     }
     assert out["checked_today"] is False and out["week"] == [False] * 5 + [True, False]
@@ -109,6 +111,7 @@ async def test_create_cards_a_new_habit_and_returns_an_existing_one_unchanged(to
         "day": "2026-10-05",
         "streak": "0",
         "week": "0000000",
+        "week_paused": "0000000",
         "event": "created",
     }
     again = await tools.habits_create(c, name="meditate")
@@ -271,11 +274,21 @@ async def test_update_renames_a_habit_and_keeps_its_check_ins_and_streak(tools, 
         "streak": 2,
         "checked_today": True,
         "week": [False] * 5 + [True, True],
+        "paused": False,
+        "resume_on": None,
+        "week_paused": [False] * 7,
     }
     assert card == {
         "app_id": "habits",
         "title": "Read books",
-        "params": {"habitId": habit["id"], "day": "2026-10-05", "streak": "2", "week": "0000011", "event": "renamed"},
+        "params": {
+            "habitId": habit["id"],
+            "day": "2026-10-05",
+            "streak": "2",
+            "week": "0000011",
+            "week_paused": "0000000",
+            "event": "renamed",
+        },
     }
     assert await models().CheckIn.find_all().count() == 2
     assert [h["name"] for h in await tools.habits_list(c)] == ["Read books"]
@@ -328,8 +341,119 @@ async def test_the_habit_tools_point_to_update_for_a_rename(tools, habits_client
         "not_found lists every habit as candidates",
     ):
         assert phrase in update, phrase
+    assert update.startswith("Rename, pause or resume")
+    for phrase in (
+        "paused=true pauses the habit from today: on paused days the streak neither grows nor breaks, and check-ins"
+        " still count.",
+        "resume_on (YYYY-MM-DD, after today) is the first day back: 'pause running this week' means next Monday;"
+        " work it out from today's date and name it in the reply.",
+        "Without resume_on it stays paused until the user resumes.",
+        "paused=true on an already paused habit without resume_on makes it open-ended",
+        "paused=false resumes today.",
+        "resume_on alone moves the day back.",
+        "not_paused means the habit is not paused.",
+        "invalid_resume_on means resume_on is not after today, or came with paused=false.",
+    ):
+        assert phrase in update, phrase
+    assert "To rename, pause or resume a habit the user already tracks use habits.update with its id." in (
+        tools.habits_create.__tool__.description
+    )
+    assert (
+        "If the user wants a break for a while, use habits.update with paused=true instead: it keeps the streak."
+        in tools.habits_delete.__tool__.description
+    )
+    listing = tools.habits_list.__tool__.description
+    assert "paused" in listing and "resume_on" in listing and "week_paused" in listing
     assert update.isascii()
     for name in ("habits_create", "habits_list"):
         assert "habits.update" in getattr(tools, name).__tool__.description, name
     names = {t["name"] for t in (await habits_client.get("/v1/debug/tools")).json()}
     assert "habits.update" in names
+
+
+# Pausing (plan 2c) -------------------------------------------------------------------------------------------------
+
+
+async def test_update_pauses_and_cards_it(tools, habits_user):
+    c = ctx(habits_user)
+    habit = await tools.habits_create(c, name="Run")
+    await tools.habits_check_in(c, habit_id=habit["id"], day=TODAY - timedelta(days=1))
+
+    out = await tools.habits_update(c, habit_id=habit["id"], paused=True)
+
+    card = out.pop("display")
+    assert (out["paused"], out["resume_on"], out["streak"]) == (True, None, 1)
+    assert out["week_paused"] == [False] * 6 + [True]
+    assert card["params"] == {
+        "habitId": habit["id"],
+        "day": "2026-10-05",
+        "streak": "1",
+        "week": "0000010",
+        "week_paused": "0000001",
+        "event": "paused",
+    }
+    listed = await tools.habits_list(c)
+    assert (listed[0]["paused"], listed[0]["resume_on"], listed[0]["week_paused"][-1]) == (True, None, True)
+
+
+async def test_update_pauses_until_resume_on_and_moves_it(tools, habits_user):
+    c = ctx(habits_user)
+    habit = await tools.habits_create(c, name="Run")
+    out = await tools.habits_update(c, habit_id=habit["id"], paused=True, resume_on=date(2026, 10, 12))
+    assert (out["paused"], out["resume_on"]) == (True, "2026-10-12")
+    moved = await tools.habits_update(c, habit_id=habit["id"], resume_on=date(2026, 10, 9))
+    # Still paused: the card says so.
+    assert (moved["resume_on"], moved["display"]["params"]["event"]) == ("2026-10-09", "paused")
+    opened = await tools.habits_update(c, habit_id=habit["id"], paused=True)
+    assert (opened["paused"], opened["resume_on"]) == (True, None)
+
+
+async def test_update_resumes_and_cards_it(tools, habits_user):
+    c = ctx(habits_user)
+    habit = await tools.habits_create(c, name="Run")
+    await tools.habits_update(c, habit_id=habit["id"], paused=True)
+    out = await tools.habits_update(c, habit_id=habit["id"], paused=False)
+    assert (out["paused"], out["week_paused"]) == (False, [False] * 7)
+    assert out["display"]["params"]["event"] == "resumed"
+
+
+async def test_update_answers_pause_errors_as_data_and_changes_nothing(tools, habits_user):
+    c = ctx(habits_user)
+    habit = await tools.habits_create(c, name="Run")
+    assert await tools.habits_update(c, habit_id=habit["id"], paused=False) == {"error": "not_paused"}
+    # Fable gate 2c item 10: resume_on alone with no pause.
+    assert await tools.habits_update(c, habit_id=habit["id"], resume_on=date(2026, 10, 9)) == {"error": "not_paused"}
+    for paused, resume_on in ((True, TODAY), (False, date(2026, 10, 9))):
+        out = await tools.habits_update(c, habit_id=habit["id"], name="Jog", paused=paused, resume_on=resume_on)
+        assert out == {"error": "invalid_resume_on"}
+    assert await tools.habits_update(c, habit_id=habit["id"], name="Jog", paused=False) == {"error": "not_paused"}
+    [row] = await tools.habits_list(c)
+    assert (row["name"], row["paused"]) == ("Run", False)
+    assert await tools.habits_update(ctx(habits_user, None), habit_id=habit["id"], paused=True) == {
+        "error": "timezone_unknown"
+    }
+    expected = not_found("habit", [{"id": habit["id"], "name": "Run"}])
+    assert await tools.habits_update(c, habit_id="0" * 24, paused=True) == expected
+
+
+async def test_update_renames_and_pauses_together(tools, habits_user):
+    c = ctx(habits_user)
+    habit = await tools.habits_create(c, name="Run")
+    out = await tools.habits_update(c, habit_id=habit["id"], name="Run 5k", paused=True)
+    assert (out["name"], out["paused"], out["display"]["params"]["event"]) == ("Run 5k", True, "paused")
+    assert out["display"]["title"] == "Run 5k"
+
+
+async def test_a_twin_name_with_a_pause_changes_nothing(tools, habits_user):
+    c = ctx(habits_user)
+    await tools.habits_create(c, name="Read")
+    run = await tools.habits_create(c, name="Run")
+    out = await tools.habits_update(c, habit_id=run["id"], name="read", paused=True)
+    assert out["error"] == "exists"
+    assert [(h["name"], h["paused"]) for h in await tools.habits_list(c)] == [("Read", False), ("Run", False)]
+
+
+async def test_dispatch_rejects_a_bad_resume_on(tools, habits_user):
+    args = {"habit_id": "a" * 24, "resume_on": "2026-13-01"}
+    result = await dispatch(tools.habits_update.__tool__, ctx(habits_user), args)
+    assert result.ok is False and result.error_code == "tool_invalid_arguments"

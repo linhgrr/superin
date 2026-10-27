@@ -29,7 +29,16 @@ async def check(client, habit_id: str, day: str) -> dict:
 
 async def test_a_new_habit_has_no_streak_and_the_list_is_in_creation_order(habits_client):
     read = await new_habit(habits_client, "  Read  ")
-    assert read == {"id": read["id"], "name": "Read", "streak": 0, "checked_today": False, "week": [False] * 7}
+    assert read == {
+        "id": read["id"],
+        "name": "Read",
+        "streak": 0,
+        "checked_today": False,
+        "week": [False] * 7,
+        "paused": False,
+        "resume_on": None,
+        "week_paused": [False] * 7,
+    }
     water = await new_habit(habits_client, "Drink water")
     listed = (await habits_client.get(BASE, params=TODAY)).json()
     assert [h["id"] for h in listed] == [read["id"], water["id"]]
@@ -176,6 +185,102 @@ async def test_routes_require_install(habits_client):
 async def test_the_schema_is_one_plain_model_per_shape(habits_client):
     # What codegen reads (Task 3): no -Input/-Output split, and the week is a list of booleans.
     schemas = (await habits_client.get("/openapi.json")).json()["components"]["schemas"]
-    assert {"HabitIn", "HabitSummary", "HabitStats"} <= set(schemas)
+    assert {"HabitIn", "HabitPatch", "HabitSummary", "HabitStats"} <= set(schemas)
     assert not [name for name in schemas if name.startswith("Habit") and "-" in name]
     assert schemas["HabitSummary"]["properties"]["week"]["items"] == {"type": "boolean"}
+    assert schemas["HabitSummary"]["properties"]["week_paused"]["items"] == {"type": "boolean"}
+    assert {"paused", "resume_on", "week_paused"} <= set(schemas["HabitSummary"]["required"])
+
+
+# Pausing (plan 2c) -------------------------------------------------------------------------------------------------
+
+
+async def patch(client, habit_id: str, body: dict):
+    return await client.patch(f"{BASE}/{habit_id}", json=body, params=TODAY)
+
+
+def code(resp) -> tuple[int, str]:
+    return resp.status_code, resp.json()["error"]["code"]
+
+
+async def test_patch_pauses_from_today_until_the_user_resumes(habits_client):
+    habit = await new_habit(habits_client)
+    resp = await patch(habits_client, habit["id"], {"paused": True})
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert (body["paused"], body["resume_on"], body["week_paused"]) == (True, None, [False] * 6 + [True])
+    assert (await habits_client.get(BASE, params=TODAY)).json()[0]["paused"] is True
+
+
+async def test_patch_pauses_until_resume_on_and_moves_it(habits_client):
+    habit = await new_habit(habits_client)
+    paused = (await patch(habits_client, habit["id"], {"paused": True, "resume_on": "2026-10-12"})).json()
+    assert (paused["paused"], paused["resume_on"]) == (True, "2026-10-12")
+    moved = (await patch(habits_client, habit["id"], {"resume_on": "2026-10-09"})).json()
+    assert (moved["paused"], moved["resume_on"]) == (True, "2026-10-09")
+
+
+async def test_patch_resumes(habits_client):
+    habit = await new_habit(habits_client)
+    await patch(habits_client, habit["id"], {"paused": True})
+    resumed = (await patch(habits_client, habit["id"], {"paused": False})).json()
+    assert (resumed["paused"], resumed["resume_on"], resumed["week_paused"]) == (False, None, [False] * 7)
+
+
+async def test_patch_answers_not_paused(habits_client):
+    habit = await new_habit(habits_client)
+    assert code(await patch(habits_client, habit["id"], {"paused": False})) == (422, "habits_not_paused")
+    assert code(await patch(habits_client, habit["id"], {"resume_on": "2026-10-09"})) == (422, "habits_not_paused")
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"paused": True, "resume_on": "2026-10-05"},
+        {"paused": True, "resume_on": "2026-10-01"},
+        {"paused": False, "resume_on": "2026-10-09"},
+    ],
+)
+async def test_patch_answers_invalid_resume_on(habits_client, body):
+    habit = await new_habit(habits_client)
+    await patch(habits_client, habit["id"], {"paused": True})
+    assert code(await patch(habits_client, habit["id"], body)) == (422, "habits_invalid_resume_on")
+
+
+async def test_patch_renames_and_pauses_together(habits_client):
+    habit = await new_habit(habits_client)
+    body = (await patch(habits_client, habit["id"], {"name": "Read 20 minutes", "paused": True})).json()
+    assert (body["name"], body["paused"]) == ("Read 20 minutes", True)
+
+
+async def test_a_refused_pause_leaves_the_name_as_it_was(habits_client):
+    habit = await new_habit(habits_client)
+    assert code(await patch(habits_client, habit["id"], {"name": "Write", "paused": False}))[1] == "habits_not_paused"
+    assert (await habits_client.get(BASE, params=TODAY)).json()[0]["name"] == "Read"
+
+
+async def test_patch_with_nothing_to_change(habits_client):
+    habit = await new_habit(habits_client)
+    for body in ({}, {"name": None, "paused": None, "resume_on": None}):
+        assert code(await patch(habits_client, habit["id"], body)) == (422, "habits_nothing_to_change")
+
+
+async def test_an_older_builds_name_only_body_still_renames(habits_client):
+    # Fable gate 2c item 9: store builds before 2c send HabitIn.
+    habit = await new_habit(habits_client)
+    body = (await patch(habits_client, habit["id"], {"name": "x"})).json()
+    assert (body["name"], body["paused"]) == ("x", False)
+
+
+async def test_patch_pause_on_an_unknown_habit_is_404(habits_client):
+    resp = await patch(habits_client, "0" * 24, {"paused": True})
+    assert code(resp) == (404, "habits_not_found")
+
+
+async def test_a_paused_day_keeps_the_streak_over_rest(habits_client):
+    habit = await new_habit(habits_client)
+    await check(habits_client, habit["id"], "2026-10-04")
+    await patch(habits_client, habit["id"], {"paused": True})
+    tomorrow = (await habits_client.get(BASE, params={"today": "2026-10-06"})).json()[0]
+    assert (tomorrow["streak"], tomorrow["paused"]) == (1, True)
+    assert tomorrow["week_paused"] == [False] * 5 + [True, True]
