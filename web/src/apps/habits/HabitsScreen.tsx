@@ -21,7 +21,7 @@ import { HabitEditorSheet } from "./HabitEditorSheet";
 import { HabitSheet } from "./HabitSheet";
 import { pausedLabel } from "./habitsLogic";
 import { HabitBody } from "./HabitWeek";
-import { PauseSheet } from "./PauseSheet";
+import { PauseSheet, type PauseKind } from "./PauseSheet";
 
 /** The editor's target while adding: a stored id is a Mongo ObjectId, never empty (HabitsScreen.kt NEW_HABIT). */
 const NEW_HABIT = "";
@@ -34,10 +34,18 @@ const NEW_HABIT = "";
 export type HabitEditor = { target: string; seed: string; name: string; attempted: boolean; open: boolean };
 
 /**
- * The pause sheet (HabitsScreen.kt's `pausing` and `pauseAttempted`): which habit, the first day back picked so far,
- * and whether a choice was made in it. Closing keeps it with `open` false, so the sheet slides out still showing it.
+ * The pause sheet (HabitsScreen.kt's `pausing` and `pauseAttempted`): which habit and its name (taken as it opens,
+ * so the title survives the slide-out), the first day back picked so far, and the last choice made in it (null:
+ * none yet, so a standing error is not its own). Closing keeps it with `open` false, so the sheet slides out still
+ * showing it.
  */
-export type PauseChoice = { habitId: string; backOn: string | null; attempted: boolean; open: boolean };
+export type PauseChoice = {
+  habitId: string;
+  name: string;
+  backOn: string | null;
+  chosen: PauseKind | null;
+  open: boolean;
+};
 
 /**
  * Habits' integration half (HabitsScreen.kt HabitsRoute, HabitsAppEntry.kt Content): the controller's state in,
@@ -70,7 +78,7 @@ export function HabitsRoute({ platform, params }: { platform: PlatformContext; p
   }, [c, habits]);
   // A sheet draws its own save, delete, resume or pause failure inline; the snackbar would sit behind its scrim.
   const inlineError = (editor?.open === true && editor.attempted) || (sheetOpen && sheetAttempted) ||
-    (pause?.open === true && pause.attempted);
+    (pause?.open === true && pause.chosen !== null);
   useErrorSnackbar({
     error: inlineError ? undefined : data?.error,
     reloadFailed: data?.reloadFailed === true,
@@ -126,9 +134,9 @@ export function HabitsRoute({ platform, params }: { platform: PlatformContext; p
         c.delete(id);
       }}
       // Hands over to the pause sheet, as Rename to the editor, rather than stacking a second sheet.
-      onPause={(id) => {
+      onPause={(habit) => {
         closeSheet();
-        setPause({ habitId: id, backOn: null, attempted: false, open: true });
+        setPause({ habitId: habit.id, name: habit.name, backOn: null, chosen: null, open: true });
       }}
       // In the sheet, which stays open: the button turns into Pause once it lands, or the error shows there.
       onSheetResume={(id) => {
@@ -137,12 +145,13 @@ export function HabitsRoute({ platform, params }: { platform: PlatformContext; p
       }}
       onBackOn={(day) => setPause((p) => p && { ...p, backOn: day })}
       // Closed only once the pause lands, so a refused one keeps the choices and says why.
+      // Nothing once the sheet is sliding out: a choice tapped then would pause behind the user's back.
       onPauseChoice={(resumeOn) => {
-        if (!pause) return;
-        setPause({ ...pause, attempted: true });
+        if (!pause?.open) return;
+        setPause({ ...pause, chosen: resumeOn === null ? "open" : "date" });
         c.pause(pause.habitId, resumeOn, () => closePause(true));
       }}
-      onDismissPause={() => closePause(pause?.attempted === true)}
+      onDismissPause={() => closePause(pause !== null && pause.chosen !== null)}
       onName={(name) => setEditor((e) => e && { ...e, name })}
       onSave={save}
       onDismissEditor={() => closeEditor(editor?.attempted === true)}
@@ -179,7 +188,7 @@ export function HabitsScreen({
   onAdd(): void;
   onRename(habit: Habit): void;
   onDelete(id: string): void;
-  onPause(id: string): void;
+  onPause(habit: Habit): void;
   onSheetResume(id: string): void;
   onBackOn(day: string): void;
   onPauseChoice(resumeOn: string | null): void;
@@ -232,7 +241,7 @@ export function HabitsScreen({
           today={data.value.today}
           error={sheetAttempted ? (data.error ?? null) : null}
           writing={sheetHabit !== null && isWriting(data.value, sheetHabit.id)}
-          onPause={() => sheetHabit && onPause(sheetHabit.id)}
+          onPause={() => sheetHabit && onPause(sheetHabit)}
           onResume={() => sheetHabit && onSheetResume(sheetHabit.id)}
           onRename={() => sheetHabit && onRename(sheetHabit)}
           onDelete={() => sheetHabit && onDelete(sheetHabit.id)}
@@ -242,11 +251,14 @@ export function HabitsScreen({
       {data && pause && (
         <PauseSheet
           open={pause.open}
+          name={pause.name}
           today={data.value.today}
           backOn={pause.backOn}
+          // While a write on the habit is in flight both choices wait, and the one made shows a spinner.
           writing={isWriting(data.value, pause.habitId)}
+          chosen={pause.chosen}
           // Only once a choice was made in it: before that, a standing error is not its own.
-          error={pause.attempted ? (data.error ?? null) : null}
+          error={pause.chosen !== null ? (data.error ?? null) : null}
           onBackOn={onBackOn}
           onPause={onPauseChoice}
           onDismiss={onDismissPause}
@@ -329,8 +341,9 @@ function HabitList({ content, scrollToHabitId, onOpenHabit, onToggle, onResume }
 /**
  * One habit, a row of its inset group. The row opens the habit through a button laid under its dots (ActionCard's
  * pattern: buttons never nest), and each dot is its own toggle above it. Scrolled to, it stops under the floating
- * back button rather than behind it. Paused, it dims, says when it is back under the name, and offers Resume at the
- * end of the streak; its dots stay toggleable, since a check-in on a paused day counts (Fable gate 2c item 3).
+ * back button rather than behind it. Paused, its name and streak dim, it says when it is back under the name, and
+ * offers Resume at the end of the streak; its dots stay at full strength and toggleable, since a check-in on a paused
+ * day counts (Fable gate 2c item 3).
  */
 function HabitRow({ habit, today, separator, writing, scrollRef, onOpen, onToggle, onResume }: {
   habit: Habit;

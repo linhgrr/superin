@@ -71,7 +71,7 @@ test("a paused habit reads Paused with its day back, or Paused alone, and an act
   expect(pausedLabel(habit(true, "2026-11-03"), en)).toBe("Paused · back Tue, Nov 3");
   expect(pausedLabel(habit(true, null), en)).toBe("Paused");
   expect(pausedLabel(habit(false, null), en)).toBeNull();
-  expect(pausedLabel(habit(true, "2026-11-03"), makeTranslator("vi"))).toMatch(/^Đang tạm dừng · tiếp tục .*3/);
+  expect(pausedLabel(habit(true, "2026-11-03"), makeTranslator("vi"))).toBe("Đang tạm dừng · tiếp tục Thứ 3, 3 thg 11");
 });
 
 test("a card six days old still offers Undo", () => {

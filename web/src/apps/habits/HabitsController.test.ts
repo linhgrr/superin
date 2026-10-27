@@ -351,6 +351,20 @@ test("a resume the server refuses as not paused says so", async () => {
   expect(data(c).error).toEqual({ key: "habits_not_paused" });
 });
 
+test("a pause whose day back the server refuses says to pick a day after today, and frees the habit", async () => {
+  const { backend, c } = await loaded();
+  backend.failing = new Set(["PATCH"]);
+  backend.failCode = "habits_invalid_resume_on";
+  let done = 0;
+
+  c.pause("h1", "2026-10-05", () => done++);
+  await flush();
+
+  expect(data(c).error).toEqual({ key: "habits_invalid_resume_on" });
+  expect(content(c).writing).toEqual([]);
+  expect(done).toBe(0);
+});
+
 test("the done-today count leaves paused habits out of both numbers", async () => {
   const { c } = await loaded(withListed(row("h1", 0, "0000001"), row("h2"), row("h3", 0, "0000001", "Habit h3", true)));
 

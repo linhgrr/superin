@@ -15,8 +15,9 @@ import { NOT_PAUSED, weekDays } from "./habitsLogic";
  * @param week seven booleans, oldest first, ending at `anchor`, true where checked in.
  * @param anchor the last dot's day, drawn in tint: today on the screen, the check-in day on a card.
  * @param weekPaused aligned with `week`, true where the day was paused: drawn as a dash unless checked.
- * @param pausedLabel non-null while the habit is paused (the screen only): the name, streak and dots dim, the streak
- *   takes a pause glyph, and this reads under the name.
+ * @param pausedLabel non-null while the habit is paused (the screen only): the name and the streak dim, the streak
+ *   takes a pause glyph, and this reads under the name. The dots stay at full strength: they are the check-in
+ *   control, and a check-in on a paused day counts.
  * @param onResume with `pausedLabel`, a trailing Resume on the streak line; `resumeDisabled` while a write is in flight.
  * @param onToggle omitted draws the dots read-only (the chat card); otherwise each dot toggles its own day.
  * @param nameId the name's element id, for a caller that describes its own controls by it (the card's action).
@@ -59,7 +60,7 @@ export function HabitBody({
         onResume={paused ? onResume : undefined}
         resumeDisabled={resumeDisabled}
       />
-      <motion.div {...dim} className="flex w-full pt-2">
+      <div className="flex w-full pt-2">
         {weekDays(anchor).map((day, i) => (
           <DayDot
             key={day}
@@ -71,17 +72,17 @@ export function HabitBody({
             onToggle={onToggle && ((on) => onToggle(day, on))}
           />
         ))}
-      </motion.div>
+      </div>
     </div>
   );
 }
 
-/** A paused row's name, streak and dots (plan 2c ruling 9). */
+/** A paused row's name and streak (plan 2c ruling 9). */
 const PAUSED_OPACITY = 0.6;
 
 /**
- * Spread onto what a pause dims: the name, the streak and the dots, never the subtitle or Resume, which are what a
- * paused row is about. Eased (animateFloatAsState on Android); no fade on mount.
+ * Spread onto what a pause dims: the name and the streak, never the subtitle or Resume, which are what a paused row
+ * is about, nor the dots, the check-in control. Eased (animateFloatAsState on Android); no fade on mount.
  */
 const dimMotion = (paused: boolean) =>
   ({ animate: { opacity: paused ? PAUSED_OPACITY : 1 }, initial: false, transition: fast }) as const;
@@ -200,7 +201,7 @@ function DotFace({ checked, dash, anchor }: { checked: boolean; dash: boolean; a
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.5 }}
             transition={fast}
-            className="col-start-1 row-start-1 h-[3px] w-3.5 rounded-full bg-label2"
+            className="col-start-1 row-start-1 h-[3px] w-3.5 rounded-full bg-label"
           />
         )}
         {checked && (
