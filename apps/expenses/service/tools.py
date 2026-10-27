@@ -88,8 +88,10 @@ _CURRENCY = (
     " currency is the ISO 4217 code of the money the user means. Judge it from the conversation, the user's own"
     ' words ("$14", "20 trieu yen", "50k dong"), what they said about where they live or get paid, and the'
     " currencies line in 'Your data' (how many of their last 20 expenses were in each). When the user did not name"
-    " it, name the currency in the reply. When you truly cannot tell, call chat.ask with one option per likely"
-    " currency (label and value the ISO code, such as VND or JPY), then call this."
+    " it, name the currency in the reply. The amount must make sense in that currency for what it paid for: a lunch"
+    " for 14 dong does not. When it would not, or you truly cannot tell, do not call this yet: call chat.ask with"
+    " one option per likely currency (label and value the ISO code, such as VND or JPY), then call this with the"
+    " answer."
 )
 _CURRENCY_FIX = " A wrong currency is fixed with expenses.update."
 _DAY = " spent_on is the user's local date, YYYY-MM-DD; never a future date; leave it out for today."

@@ -52,6 +52,14 @@ So a user who logs mostly VND and sometimes USD is asked "VND or USD?" on every 
 - **Where it sits.** The block sits right before the time line, which changes every turn anyway, so a changed count costs only the block's own tokens.
 - **Accepted.** The eval's usage print confirms this does not drop cache hits noticeably.
 
+### 1.1 As built (2026-10-27)
+
+- **`expenses.account_create`** also lost its ask path. This section missed it: the tool called `_currency_or_ask` too. Its `currency` now comes right after `balance`.
+- **`goal_create` with `account_id`** also requires `currency`. The model reads the account's currency from 'Your data', and a mismatch is refused (`goal_account`).
+- **The plausibility sentence.** The first eval run logged "14 VND" for a lunch on two of the five bare-"14" cases. The model even remarked that 14 dong was odd. `_CURRENCY` now says: "The amount must make sense in that currency for what it paid for: a lunch for 14 dong does not. When it would not, or you truly cannot tell, do not call this yet: call chat.ask..."
+  - **Rerun:** 4 of the 5 bare-"14" cases ask first.
+  - **Still failing:** `vi-expenses/tra-sua-14-currency` logged 14 VND once more, named it, and offered to fix it.
+
 ## 2. Missing times (B9)
 
 **Today.**
