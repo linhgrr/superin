@@ -29,6 +29,14 @@ _ADD = (
     "interval means every N of those; weekdays (0=Mon..6=Sun) only with week; month_day "
     "(1-31, a shorter month uses its last day) only with month; date is then the first "
     "day it may fire (default today). Returns next_fire_local so you can confirm it."
+    # Capture smarts spec §2 and §3: the model judges; these sentences only say what the choices mean.
+    " When the user gave a day but no time, use 09:00 and say in the reply that it is set for 09:00 and they can"
+    " ask for another time. A bare hour that could be morning or evening ('5h', 'at 7'): judge it from what the"
+    " reminder is and the conversation; ask with chat.ask only when you cannot tell. A reminder is a ping at a"
+    " moment with nothing to tick off (take medicine, call mom, pick up the kids), and anything that repeats."
+    " Something to get done and tick off (submit the report, pay Nam back) is a task: use todo.add when it is"
+    " installed. The word 'remind' ('nhac') alone does not decide it; judge by what the thing is, and say in the"
+    " reply where you put it."
 )
 
 

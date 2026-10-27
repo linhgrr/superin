@@ -177,7 +177,7 @@ def test_the_ask_tool_follows_the_contract():
     output = ask_output()
     assert (output.name, output.max_retries) == ("chat__ask", 2)
     for phrase in (
-        "ask_currency",
+        "a currency you cannot tell",
         "not_found",
         "confirm_needed",
         "ends your turn",

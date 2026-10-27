@@ -103,7 +103,7 @@ _HONESTY = (
 _ASK = (
     "Ask the user to pick from a few known answers, shown as options they tap under your question. Calling it ends"
     " your turn: write nothing else, and the user's pick comes back as their next message. Use it for a currency"
-    " from ask_currency's used, the right row from not_found candidates, whether a number is in all or more, and the"
+    " you cannot tell, the right row from not_found candidates, whether a number is in all or more, and the"
     " yes or no a confirm_needed asks for. question is what the user reads, 1-300 characters in the user's language,"
     " for example 'Ghi 14 bang tien nao?'. options are 2-6, each with a label of 1-40 characters the user taps and a"
     " value of 1-128 characters you get back: an id or key from a tool result wherever one exists (a confirm token,"
@@ -114,7 +114,7 @@ _ASK = (
     " A bad call comes back with the reason: fix it and call again."
 )
 ASK_RULE = (
-    "Questions with a few known answers: when the user must pick one (a currency from ask_currency's used, the right"
+    "Questions with a few known answers: when the user must pick one (a currency you cannot tell, the right"
     " one from not_found candidates, whether a number is in all or more, yes or no before a delete), call chat.ask"
     " instead of writing the question in your reply. Its option values are ids or keys from tool results wherever one"
     " exists. The user's tap comes back as their message followed by [chose: <values>]: act on those values. In"

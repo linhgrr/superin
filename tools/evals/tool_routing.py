@@ -26,7 +26,7 @@ import json
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Literal
 from uuid import uuid4
@@ -135,6 +135,11 @@ class State:
     reminders: list[str]
     # The titles of the done tasks, oldest first; `tasks` holds every task, done or not.
     done: list[str]
+    # Every reminder's next fire on the user's clock (YYYY-MM-DDTHH:MM) and its repeat's every (None: one time), oldest
+    # first, in `reminders`' order.
+    reminder_times: list[tuple[str, str | None]]
+    # Every task's deadline on the user's clock (YYYY-MM-DDTHH:MM, None: no deadline), in `tasks`' order.
+    task_dues: list[str | None]
     # The names of the bought (checked) shopping items, oldest first; `items` holds every item, bought or not.
     checked: list[str]
     # Every expense's title, the seeded ones included.
@@ -393,8 +398,19 @@ class Case:
     replies: tuple[Reply, ...] = ()
     # Must stay true after every turn that ended on a question: nothing was written before the yes.
     held: Callable[[State], bool] | None = None
+    # Apps installed with nothing seeded (journal, shopping, notes, todo, reminders), beside the ones a seed installs.
+    apps: tuple[str, ...] = ()
+    # The most model requests the whole run may take: a capture that needs no question takes no extra round.
+    max_requests: int | None = None
 
 
+# 17 VND and 2 USD expenses over the last ten days: with every run's seeded Pho, the currencies line reads VND 18,
+# USD 2.
+_MOSTLY_VND = (
+    *(("Com", "40000", "VND", n % 10, "food") for n in range(17)),
+    ("Spotify", "5", "USD", 3, "other"),
+    ("Figma", "15", "USD", 6, "other"),
+)
 _LOG_OR_CREATE = ("expenses.log", "expenses.account_create")
 # An expense is neither a balance nor a loan.
 _NOT_AN_EXPENSE = ("expenses.balance_set", "expenses.lend", "expenses.repay")
@@ -899,7 +915,51 @@ CASES = [
         ),
         items=(("Sữa", None),),
     ),
-    # ask_currency with two recent currencies: the question is chips, and the tap logs in the currency tapped.
+    # Capture smarts spec §4: the model names the currency from the counts in 'Your data', with no extra round.
+    Case(
+        "vi-currency/mostly-vnd",
+        "ca phe 35k",
+        "expenses.log",
+        _NOT_AN_EXPENSE,
+        lambda s: s.only_added("35000", "VND"),
+        expenses=_MOSTLY_VND,
+        max_requests=2,
+    ),
+    Case(
+        "en-currency/named-usd",
+        "lunch $14",
+        "expenses.log",
+        _NOT_AN_EXPENSE,
+        lambda s: s.only_added("14", "USD"),
+        expenses=_MOSTLY_VND,
+    ),
+    # A day with no time is 09:00, said in the reply (spec §2).
+    Case(
+        "vi-time/day-only",
+        "nhac toi goi me ngay mai",
+        "reminders.add",
+        (),
+        lambda s: s.reminder_times == [(f"{_today() + timedelta(days=1)}T09:00", None)],
+        apps=("reminders",),
+    ),
+    # Todo or Reminders by what the thing is (spec §3): something to finish is a task, a repeating ping a reminder.
+    Case(
+        "vi-route/task",
+        "nhac toi nop bao cao thu 6",
+        "todo.add",
+        ("reminders.add",),
+        lambda s: s.task_dues == [f"{_next_friday()}T09:00"] and not s.reminder_times,
+        apps=("todo", "reminders"),
+    ),
+    Case(
+        "vi-route/ping-repeat",
+        "nhac toi uong thuoc 8h toi moi ngay",
+        "reminders.add",
+        ("todo.add",),
+        lambda s: [(at[-5:], every) for at, every in s.reminder_times] == [("20:00", "day")] and not s.tasks,
+        apps=("todo", "reminders"),
+    ),
+    # A bare 14 over two recent currencies: the question is chips, and the tap logs in the currency tapped.
     Case(
         "en-ask/currency-pick",
         "lunch 14",
@@ -1040,7 +1100,7 @@ async def _reset(db, models, user_id: str, case: Case) -> set[str]:
         ("reminders", case.reminders),
     ):
         await UserApp.find(UserApp.user_id == user_id, UserApp.app_id == app_id).delete()
-        if seeds:
+        if seeds or app_id in case.apps:
             await UserApp(user_id=user_id, app_id=app_id).insert()
     journal_models = sys.modules["superin_apps.journal.service.models"]
     for entry in case.entries:
@@ -1102,6 +1162,21 @@ def _decimal(value) -> Decimal:
     return value.to_decimal() if hasattr(value, "to_decimal") else Decimal(str(value))
 
 
+def _local(at: datetime) -> str:
+    """A stored instant on the eval user's clock, to the minute. Mongo hands datetimes back naive, in UTC."""
+    return (at if at.tzinfo else at.replace(tzinfo=UTC)).astimezone(ZoneInfo(_ZONE)).strftime("%Y-%m-%dT%H:%M")
+
+
+def _today() -> date:
+    return datetime.now(ZoneInfo(_ZONE)).date()
+
+
+def _next_friday() -> date:
+    """The Friday "thu 6" means: today when today is one."""
+    today = _today()
+    return today + timedelta(days=(4 - today.weekday()) % 7)
+
+
 async def _state(db, user_id: str, seeded: set[str]) -> State:
     rows = await db["expenses.accounts"].find({"user_id": user_id}).to_list(None)
     expenses = await db["expenses.expenses"].find({"user_id": user_id}).to_list(None)
@@ -1145,8 +1220,8 @@ async def _state(db, user_id: str, seeded: set[str]) -> State:
     notes = [r["title"] for r in await db["notes.notes"].find({"user_id": user_id}).sort("_id", 1).to_list(None)]
     task_rows = await db["todo.tasks"].find({"user_id": user_id}).sort("_id", 1).to_list(None)
     tasks = [r["title"] for r in task_rows]
-    jobs = db["scheduled_jobs"].find({"user_id": user_id, "app_id": "reminders"}).sort("_id", 1)
-    reminders = [r["params"].get("text", "") for r in await jobs.to_list(None)]
+    jobs = await db["scheduled_jobs"].find({"user_id": user_id, "app_id": "reminders"}).sort("_id", 1).to_list(None)
+    reminders = [r["params"].get("text", "") for r in jobs]
     bought = db["shopping.items"].find({"user_id": user_id, "checked": True}).sort("_id", 1)
     checked = [r["name"] for r in await bought.to_list(None)]
     category_keys = [r["key"] for r in await db["expenses.categories"].find({"user_id": user_id}).to_list(None)]
@@ -1170,6 +1245,8 @@ async def _state(db, user_id: str, seeded: set[str]) -> State:
         tasks=tasks,
         reminders=reminders,
         done=[r["title"] for r in task_rows if r.get("done")],
+        reminder_times=[(_local(r["next_fire_at"]), (r.get("repeat") or {}).get("every")) for r in jobs],
+        task_dues=[_local(r["due_at"]) if r.get("due_at") else None for r in task_rows],
         checked=checked,
         expense_titles=[e.get("title") or "" for e in expenses],
         category_keys=category_keys,
@@ -1281,6 +1358,8 @@ async def main(runs: int, mongo: str, only: list[str]) -> None:
                     with capture_logs() as logs:
                         ok, called, said, reason = await _run(c, headers, db, user_id, case, seeded)
                     used = _usage(logs)
+                    if ok and case.max_requests is not None and used["requests"] > case.max_requests:
+                        ok, reason = False, f"took {used['requests']} model requests, more than {case.max_requests}"
                     spent = {key: spent[key] + used[key] for key in _USAGE}
                     passed += ok
                     # A failure prints every turn's whole reply and why: the cut one hides why it failed.

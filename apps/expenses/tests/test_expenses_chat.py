@@ -48,7 +48,7 @@ async def chat_client(clean_db):
         # Absent tool (lapsed test): just answer rather than asking for a tool nobody offered.
         if answered or wire_name("expenses.log") not in names:
             return ModelResponse(parts=[TextPart("Logged.")])
-        # A model that names no currency for "50k": the server answers ask_currency and writes nothing.
+        # A model that names no currency for "50k": currency is required, so the call is refused and writes nothing.
         unnamed = {k: v for k, v in ARGS.items() if k != "currency"} | {"amount": "50"}
         args = unnamed if "50k" in str(messages) else ARGS
         return ModelResponse(parts=[ToolCallPart(wire_name("expenses.log"), args)])

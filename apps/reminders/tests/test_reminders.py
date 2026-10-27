@@ -225,3 +225,16 @@ async def test_the_tool_asks_before_deleting_and_refuses_a_bad_token(reminders_a
     refused = await refusals(tools.reminders_delete, _ctx(), reminder_id=added["id"])
     assert [r["error"] for r in refused] == ["confirm_needed"] * 2
     assert [r["id"] for r in await tools.reminders_list(_ctx())] == [added["id"]]
+
+
+async def test_reminders_add_says_the_default_time_and_when_a_task_fits_better(reminders_client):
+    """Capture smarts spec §2 and §3: descriptions only, the model judges."""
+    d = _tools().reminders_add.__tool__.description
+    for phrase in (
+        "use 09:00 and say in the reply",
+        "ask with chat.ask only when you cannot tell",
+        "use todo.add when it is installed",
+        "judge by what the thing is",
+    ):
+        assert phrase in d, phrase
+    assert d.isascii()
