@@ -557,8 +557,40 @@ async def test_update_refuses_until_where_it_does_not_fit(reminders_app):
     assert once_clear == {"error": "invalid_schedule", "fields": ["clear_until"]}
     one_time = await tools.reminders_update(_ctx(), reminder_id=one_shot["id"], until=until)
     assert one_time == {"error": "invalid_schedule", "fields": ["every"]}
+    # Not "every": a one-time reminder has no end to clear, and must not be turned into a repeat to clear one.
+    one_time_clear = await tools.reminders_update(_ctx(), reminder_id=one_shot["id"], clear_until=True)
+    assert one_time_clear == {"error": "invalid_schedule", "fields": ["clear_until"]}
     unchanged = {r["id"]: (r["repeat"], r["next_fire_at"]) for r in await tools.reminders_list(_ctx())}
     assert unchanged == {r["id"]: (r["repeat"], r["next_fire_at"]) for r in (daily, one_shot)}
+
+
+async def test_update_moving_the_first_day_past_the_stored_end_names_until(reminders_app):
+    tools = _tools()
+    until = _today() + timedelta(days=3)
+    daily = await tools.reminders_add(_ctx(), text="x", time="07:00", every="day", until=until)
+
+    out = await tools.reminders_update(_ctx(), reminder_id=daily["id"], date=_today() + timedelta(days=5))
+
+    assert out == {"error": "invalid_schedule", "fields": ["until"]}
+    [kept] = await tools.reminders_list(_ctx())
+    assert kept["repeat"] == daily["repeat"]
+
+
+async def test_update_makes_a_one_time_reminder_a_repeat_with_an_end(reminders_app):
+    tools = _tools()
+    tomorrow = _tomorrow()
+    until = tomorrow + timedelta(days=4)
+    one_shot = await tools.reminders_add(_ctx(), text="Uống thuốc", time="20:00", date=tomorrow)
+
+    out = await tools.reminders_update(_ctx(), reminder_id=one_shot["id"], every="day", until=until)
+
+    assert (out["id"], out["at"]) == (one_shot["id"], None)
+    assert (out["repeat"]["every"], out["repeat"]["start"], out["repeat"]["until"]) == (
+        "day",
+        tomorrow.isoformat(),
+        until.isoformat(),
+    )
+    assert out["display"]["params"]["until"] == until.isoformat()
 
 
 async def test_update_to_an_until_that_has_passed_is_schedule_ended(reminders_app):

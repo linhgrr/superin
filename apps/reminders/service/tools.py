@@ -80,9 +80,10 @@ _UPDATE = (
     + " Returns the reminder as reminders.list shows it, with next_fire_local: name that time in the reply."
     " nothing_to_change means no field was sent: send the field the user asked to change. time_in_past means the"
     " new moment of a one-time reminder has already gone: ask for a later one. invalid_schedule lists the fields"
-    " that do not fit together (fields every: interval, weekdays, month_day, until or clear_until on a one-time"
-    " reminder need every; with every once, they are named as fields; until and clear_until only with a repeat,"
-    " and not together). schedule_ended means until leaves no day for it to fire: ask for a later end."
+    " that do not fit together (fields every: interval, weekdays, month_day or until on a one-time reminder need"
+    " every; fields clear_until: a one-time reminder has no end to clear; with every once, they are named as"
+    " fields; until and clear_until only with a repeat, and not together (fields clear_until))."
+    " schedule_ended means until leaves no day for it to fire: ask for a later end."
     " schedule_ended after a changed every means the kept until leaves no day: give a later until or"
     " clear_until=true."
     " timezone_unknown means the user's timezone is not known. The result not_found lists the reminders as"
@@ -268,8 +269,12 @@ async def reminders_update(
             if clear_until:
                 changes["until"] = None
             repeat = Repeat.model_validate({**stored.model_dump(), **changes, "tz": ctx.timezone})
-        elif stored is None and any(value is not None for value in {**repeat_fields, **end_fields}.values()):
+        elif stored is None and any(value is not None for value in {**repeat_fields, "until": until}.values()):
             return {"error": "invalid_schedule", "fields": ["every"]}
+        elif stored is None and clear_until:
+            # A one-time reminder has no end to clear. Not "every": that would invite the model to make it a repeat
+            # just to clear an end it never had.
+            return {"error": "invalid_schedule", "fields": ["clear_until"]}
         elif stored is None and time is None and date is None:
             at = schedule.at
             # A text-only edit of a one-time reminder whose moment has just passed: the same answer as a new time
