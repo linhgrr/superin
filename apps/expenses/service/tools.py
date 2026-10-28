@@ -57,16 +57,18 @@ from .goals import (
     to_goal_out,
     user_goals,
 )
-from .incomes import create_income, delete_income, edit_income, month_incomes, to_income_out
+from .incomes import create_income, delete_income, edit_income, income_totals, month_incomes, to_income_out
 from .ledger import (
     CurrencyNet,
     figures_of,
     month_budgets,
     month_of,
     month_range,
+    month_totals,
     net_worth,
     previous_month,
     totals,
+    totals_between,
 )
 from .loans import create_loan, delete_loan, edit_loan, order_loans, remaining, repay, to_loan_out, user_loans
 from .models import (
@@ -436,13 +438,24 @@ async def expenses_list(
 
 @tool(
     "expenses.summary",
-    "The user's spending totals for a month: per currency, the month total and the total per category, plus"
-    " the previous month's totals to compare with. figures gives each currency's income, spent, into_funds, left and"
-    " fund_spent for the month. figures.spent leaves out what was paid from funds (fund_spent); totals keep it. For"
-    " 'how much is left this month' ('thang nay con lai bao nhieu') answer figures.left." + _MONTH,
+    "The user's spending totals: per currency, the total and the total per category. With month (the default) it"
+    " also gives the previous month's totals to compare with, and figures: each currency's income, spent,"
+    " into_funds, left and fund_spent for the month. figures.spent leaves out what was paid from funds"
+    " (fund_spent); totals keep it. For 'how much is left this month' ('thang nay con lai bao nhieu') answer"
+    " figures.left." + _MONTH + " For any other span (a week, a trip, the year so far) give from_day/to_day"
+    " instead: the answer is from_day, to_day, totals, income (the money received, per currency) and, when the span"
+    " touches more than one calendar month, months (the total per month and currency, oldest first). A span has no"
+    " figures and no previous period; for 'how much is left' use month. month and from_day/to_day together answer"
+    " invalid_range." + RANGE,
     read_only=True,
 )
-async def expenses_summary(ctx: AppContext, month: Month | None = None) -> dict:
+async def expenses_summary(
+    ctx: AppContext, month: Month | None = None, from_day: Day | None = None, to_day: Day | None = None
+) -> dict:
+    if refused := one_period(month, from_day or to_day):
+        return refused
+    if from_day is not None or to_day is not None:
+        return await _summary_between(ctx, from_day, to_day)
     month = _month(ctx, month)
     if month is None:
         return {"error": "timezone_unknown"}
@@ -455,6 +468,26 @@ async def expenses_summary(ctx: AppContext, month: Month | None = None) -> dict:
         # Phase 4 spec §5.1: the four figures per currency, fund_spent included, as the month read answers them.
         "figures": [f.model_dump(mode="json") for f in await figures_of(ctx, month)],
     }
+
+
+async def _summary_between(ctx: AppContext, from_day: date | None, to_day: date | None) -> dict:
+    """Range-reads spec §2.2: the totals, the income and the months of an inclusive span of days."""
+    today = _today(ctx)
+    if today is None:
+        return {"error": "timezone_unknown"}
+    window = day_range(today, from_day, to_day)
+    if isinstance(window, dict):
+        return window
+    start, end = window
+    income = await income_totals(ctx, start, end)
+    out = {
+        **span(start, end),
+        "totals": [t.model_dump(mode="json") for t in await totals_between(ctx, start, end)],
+        "income": [{"currency": c, "amount": str(a)} for c, a in sorted(income.items())],
+    }
+    if month_of(start) != month_of(end - timedelta(days=1)):
+        out["months"] = await month_totals(ctx, start, end)
+    return out
 
 
 @tool(

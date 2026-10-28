@@ -129,3 +129,54 @@ async def test_default_period_is_this_month_in_the_new_shape(expenses_client, ex
 
     assert list(out) == ["from_day", "to_day", "expenses", "total", "sums"]
     assert out["from_day"].endswith("-01") and out["expenses"] == [] and out["total"] == 0 and out["sums"] == []
+
+
+async def test_summary_over_two_months_has_exact_totals_months_and_income(expenses_client, expenses_user):
+    t = tools()
+    c = ctx(expenses_user)
+    await t.expenses_log(c, Decimal("100"), "A", "food", "VND", date(2026, 9, 10))
+    await t.expenses_log(c, Decimal("200"), "B", "food", "VND", date(2026, 9, 30))
+    await t.expenses_log(c, Decimal("300"), "C", "transport", "VND", date(2026, 10, 1))
+    await t.expenses_log(c, Decimal("4.50"), "D", "food", "USD", date(2026, 10, 2))
+    await t.expenses_log(c, Decimal("999"), "Outside", "food", "VND", date(2026, 8, 31))
+    await t.expenses_income(c, Decimal("5000"), "Salary", "VND", date(2026, 10, 1))
+    await t.expenses_income(c, Decimal("20"), "Gift", "USD", date(2026, 9, 15))
+
+    out = await t.expenses_summary(c, from_day=date(2026, 9, 1), to_day=date(2026, 10, 5))
+
+    assert (out["from_day"], out["to_day"]) == ("2026-09-01", "2026-10-05")
+    assert [(x["currency"], x["total"]) for x in out["totals"]] == [("USD", "4.50"), ("VND", "600")]
+    assert out["income"] == [{"currency": "USD", "amount": "20"}, {"currency": "VND", "amount": "5000"}]
+    assert out["months"] == [
+        {"month": "2026-09", "currency": "VND", "total": "300"},
+        {"month": "2026-10", "currency": "USD", "total": "4.50"},
+        {"month": "2026-10", "currency": "VND", "total": "300"},
+    ]
+    assert "figures" not in out and "previous_month" not in out
+
+
+async def test_summary_over_one_month_has_no_months(expenses_client, expenses_user):
+    t = tools()
+    c = ctx(expenses_user)
+    await t.expenses_log(c, Decimal("100"), "A", "food", "VND", date(2026, 10, 2))
+
+    out = await t.expenses_summary(c, from_day=date(2026, 10, 1), to_day=date(2026, 10, 31))
+
+    assert "months" not in out and out["income"] == []
+    assert out["totals"][0]["total"] == "100"
+
+
+async def test_summary_month_path_is_unchanged_and_ranges_are_checked(expenses_client, expenses_user):
+    t = tools()
+    c = ctx(expenses_user)
+    month = await t.expenses_summary(c, month="2026-10")
+    assert list(month) == ["month", "totals", "previous_month", "previous_totals", "figures"]
+
+    both = await t.expenses_summary(c, month="2026-10", from_day=date(2026, 10, 1))
+    alone = await t.expenses_summary(c, to_day=date(2026, 10, 1))
+    long = await t.expenses_summary(c, from_day=date(2025, 1, 1), to_day=date(2026, 10, 1))
+    no_zone = await t.expenses_summary(ctx(expenses_user, None), from_day=date(2026, 10, 1))
+
+    assert both["error"] == "invalid_range" and alone["error"] == "invalid_range"
+    assert long["reason"] == "longer than 366 days; split it"
+    assert no_zone == {"error": "timezone_unknown"}
