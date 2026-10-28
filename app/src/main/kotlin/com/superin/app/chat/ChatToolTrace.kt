@@ -35,9 +35,12 @@ import androidx.compose.ui.unit.dp
 import com.superin.app.AppTile
 import com.superin.app.R
 import com.superin.app.doneStepText
+import com.superin.platform.sdk.AppAccent
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.generated.StoreAppOut
 import com.superin.platform.sdk.ui.AgentAvatar
+import com.superin.platform.sdk.ui.AppIcon
+import com.superin.platform.sdk.ui.AppTile
 import com.superin.platform.sdk.ui.colors
 import com.superin.platform.sdk.ui.theme.Motion
 import com.superin.platform.sdk.ui.theme.Spacing
@@ -148,8 +151,13 @@ private fun AppsRow(
     ) {
         // Its default description, Superin, is TalkBack's speaker attribution for the turn.
         AgentAvatar(thinking = avatarThinking, size = TraceAvatarSize)
-        subjects.filter { it in appIds }.take(MAX_TILES).forEach { id ->
-            AppTile(id, bundled, apps, TraceChipSize)
+        subjects.filter { it in appIds || it == TRASH_SUBJECT }.take(MAX_TILES).forEach { id ->
+            if (id == TRASH_SUBJECT) {
+                // No app owns the trash: the standard delete glyph on the default accent an unbundled app wears.
+                AppTile(AppIcon.Drawable(SdkR.drawable.superin_ic_delete), AppAccent.Iris, TraceChipSize)
+            } else {
+                AppTile(id, bundled, apps, TraceChipSize)
+            }
         }
         Text(
             stringResource(R.string.chat_apps_used, names.joinToString(" · ")),

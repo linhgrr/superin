@@ -74,6 +74,9 @@
     <string name="chat_step_failed">Couldn\'t finish · %1$s</string>
     <string name="chat_step_waiting">Waiting for you · %1$s</string>
     <string name="chat_step_asked">Asked you · %1$s</string>
+    <string name="chat_subject_trash">Trash</string>
+    <string name="chat_step_trash_list">Looked in the trash</string>
+    <string name="chat_step_trash_restore">Restored from the trash</string>
     <string name="chat_ask_other">Other…</string>
     <string name="chat_ask_send">Send</string>
     <string name="cd_superin_thinking">Superin is thinking</string>

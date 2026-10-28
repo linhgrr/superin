@@ -169,7 +169,8 @@ async def todo_update(
 @tool(
     "todo.delete",
     "Delete a task by its id (from todo.list), only when the user asks. To finish a task, use todo.update with done"
-    " instead. Returns the deleted id. " + CONFIRM_RULE + _MISS,
+    " instead. Returns the deleted id."
+    " It stays in the trash for 30 days: trash.restore puts it back. " + CONFIRM_RULE + _MISS,
 )
 async def todo_delete(ctx: AppContext, task_id: str, confirm: str | None = None) -> dict:
     task = await ctx.repo(TodoTask).get(task_id)

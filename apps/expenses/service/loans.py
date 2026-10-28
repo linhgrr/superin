@@ -1,7 +1,7 @@
 """Money lent and borrowed (spec §1.3, §2): a loan keeps its repayments, and what remains is derived from them, never
 edited. Nothing here moves an account's balance: a loan is its own row in the net worth."""
 
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
 from pydantic import ValidationError
@@ -173,9 +173,14 @@ async def restore_loan(ctx: AppContext, loan_id: str, body: LoanDeleted) -> Expe
         )
     except ValidationError:
         raise _not_found() from None
+    return await put_back_loan(ctx, loan_id, fields, body.created_at)
+
+
+async def put_back_loan(ctx: AppContext, loan_id: str, fields: LoanIn, created_at: datetime) -> ExpenseLoan:
+    """The restore past its body checks: the REST Undo and the trash (trash spec §2.1) both end here."""
     check_loan(fields)
     # ScopedRepo.restore brings back only a loan this user deleted, once (wave-2 §1.4).
-    row = await ctx.repo(ExpenseLoan).restore(loan_id, **_fields(fields), created_at=body.created_at)
+    row = await ctx.repo(ExpenseLoan).restore(loan_id, **_fields(fields), created_at=created_at)
     if row is None:
         raise _not_found()
     return row

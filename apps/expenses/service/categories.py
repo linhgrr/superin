@@ -2,6 +2,7 @@
 
 import secrets
 from contextlib import suppress
+from datetime import datetime
 from decimal import Decimal
 
 from beanie import PydanticObjectId
@@ -9,7 +10,7 @@ from beanie.operators import In, Set
 from pydantic import ValidationError
 from pymongo.errors import DuplicateKeyError
 
-from server.sdk import AppContext, AppError
+from server.sdk import AppContext, AppError, add_to_trash_extra
 
 from .budgets import plain_amount, versions
 from .models import (
@@ -19,6 +20,7 @@ from .models import (
     Expense,
     ExpenseBudget,
     ExpenseCategory,
+    ExpenseIn,
     MovedLimit,
     to_mongo,
 )
@@ -127,27 +129,32 @@ async def update_category(ctx: AppContext, key: str, body: CategoryIn) -> Expens
     return updated
 
 
-async def _fold_limits(ctx: AppContext, key: str) -> list[MovedLimit]:
+async def _fold_limits(ctx: AppContext, key: str, category_id: str) -> list[MovedLimit]:
     """A deleted category's limit joins Other's in every version that has it, past months included: their
     expenses moved to Other too, so every month's total stays what it was (spec §2.3)."""
-    repo, moved = ctx.repo(ExpenseBudget), []
-    for v in await versions(ctx):
-        if v.limits is None or key not in v.limits:
-            continue
+    repo = ctx.repo(ExpenseBudget)
+    held = [v for v in await versions(ctx) if v.limits is not None and key in v.limits]
+    moved = [MovedLimit(currency=v.currency, from_month=v.from_month, amount=v.limits[key]) for v in held]
+    # In the trash before the first fold (trash spec §2.1), so a fold that fails partway still leaves restore all of
+    # them: it moves back only a version that no longer has the key.
+    await add_to_trash_extra(
+        ctx, "expenses.categories", category_id, {"moved_limits": [m.model_dump(mode="json") for m in moved]}
+    )
+    for v in held:
         amount = v.limits.pop(key)
         v.limits[OTHER] = plain_amount(v.limits.get(OTHER, Decimal(0)) + amount)
         await repo.update(str(v.id), to_mongo({"limits": v.limits}))
-        moved.append(MovedLimit(currency=v.currency, from_month=v.from_month, amount=amount))
     return moved
 
 
 async def _unfold_limits(ctx: AppContext, key: str, moved: list[MovedLimit]) -> None:
-    """Undo of _fold_limits, for each version that still exists; Other never drops below 0."""
+    """Undo of _fold_limits, for each version that still exists; Other never drops below 0. A version that has the key
+    again was moved back already (a trash restore tried a second time): it is left as it is."""
     repo = ctx.repo(ExpenseBudget)
     by_version = {(v.currency, v.from_month): v for v in await versions(ctx)}
     for m in moved:
         v = by_version.get((m.currency, m.from_month))
-        if v is None or v.limits is None:
+        if v is None or v.limits is None or key in v.limits:
             continue
         v.limits[OTHER] = plain_amount(max(Decimal(0), v.limits.get(OTHER, Decimal(0)) - m.amount))
         v.limits[key] = plain_amount(m.amount)
@@ -167,18 +174,44 @@ async def delete_category(ctx: AppContext, key: str) -> CategoryDeleted:
     # ponytail: every moved id goes back to the client for Undo (spec §1.3); a server-side undo
     # token if someone's history makes this heavy.
     moved = [e.id for e in await expenses.find(Expense.category == key).to_list()]
+    moved_ids = [str(i) for i in moved]
+    # What the delete moves, for the trash's restore (trash spec §2.1): the same body the REST Undo takes. It is in the
+    # trash before the move, so a delete that fails partway still lets restore move them back (only those in Other).
+    await add_to_trash_extra(ctx, "expenses.categories", str(gone.id), {"moved_expense_ids": moved_ids})
     if moved:
         await expenses.find(In(Expense.id, moved)).update(Set({Expense.category: OTHER}))
     return CategoryDeleted(
         id=str(gone.id),
         position=gone.position,
         category=to_category_out(gone),
-        moved_expense_ids=[str(i) for i in moved],
-        moved_limits=await _fold_limits(ctx, key),
+        moved_expense_ids=moved_ids,
+        moved_limits=await _fold_limits(ctx, key, str(gone.id)),
     )
 
 
-async def restore_category(ctx: AppContext, key: str, body: CategoryDeleted) -> ExpenseCategory:
+async def put_back_expense(
+    ctx: AppContext, expense_id: str, body: ExpenseIn, created_at: datetime | None = None
+) -> Expense:
+    """The one-time Undo of an expense, for the REST route and the trash (trash spec §2.1)."""
+    # Only an expense this user deleted can come back under its id (ScopedRepo.restore); any
+    # other id is the same 404, so restore can neither probe nor squat ids.
+    fields = body.model_dump()
+    # The category may have been deleted since; its expenses live in Other now, and so does this one.
+    if fields["category"] not in await category_keys(ctx):
+        fields["category"] = OTHER
+    # The trash keeps the original created_at; the REST body carries none.
+    if created_at is not None:
+        fields["created_at"] = created_at
+    # `fund` comes back as DELETE answered it, unchecked (ruling 3): a deleted goal's expense stays out of the budget.
+    expense = await ctx.repo(Expense).restore(expense_id, **fields)
+    if expense is None:
+        raise AppError("expenses_not_found", status_code=404)
+    return expense
+
+
+async def restore_category(
+    ctx: AppContext, key: str, body: CategoryDeleted, created_at: datetime | None = None
+) -> ExpenseCategory:
     if body.category.key != key:
         raise _not_found()
     # The body is the client's word: check all of it before restore() claims the one-time marker.
@@ -195,8 +228,10 @@ async def restore_category(ctx: AppContext, key: str, body: CategoryDeleted) -> 
     if len(live) >= CATEGORY_CAP:
         raise AppError("expenses_category_limit", status_code=409)
     # ScopedRepo.restore brings back only a document this user deleted, once (wave-2 §1.4).
+    # The trash keeps the original created_at; the REST body carries none.
+    kept = {} if created_at is None else {"created_at": created_at}
     row = await ctx.repo(ExpenseCategory).restore(
-        body.id, key=key, name=fields.name, emoji=fields.emoji, position=body.position
+        body.id, key=key, name=fields.name, emoji=fields.emoji, position=body.position, **kept
     )
     if row is None:
         raise _not_found()

@@ -39,6 +39,11 @@ HINTS: dict[str, str] = {
     "entry": f"No journal entry has that id. {_ASK}",
     "note": f"No note has that id. {_ASK}",
     "reminder": f"No reminder has that id. {_ASK}",
+    # trash.restore's miss (trash spec §3): the candidates are the trash's newest rows, not the app's live ones.
+    "trash": (
+        "Nothing in the trash has that id. Pick the right one from candidates and call again with its id; if none is"
+        " what the user meant, tell them it is not in the trash."
+    ),
 }
 # The one hint besides an entity's own (spec §1.1): a search whose q matched no row (spec §6).
 SEARCH_MISS = "Nothing matches q; widen q or the date range, or ask the user."

@@ -7,7 +7,9 @@ from pathlib import Path
 from fastapi import APIRouter
 
 from server.logging_config import get_logger
-from server.sdk import AppManifest, ContextHook, ToolDef, load_manifest
+from server.sdk import AppManifest, ContextHook, ToolDef, TrashKind, load_manifest
+from server.sdk import trash as trash_registry
+from server.sdk.trash import SCHEDULED_JOBS
 
 logger = get_logger(__name__)
 
@@ -21,6 +23,8 @@ class LoadedApp:
     triggers: list
     # The lists this app preloads into every chat turn (tool contract v2 §5); None when it preloads nothing.
     context: ContextHook | None = None
+    # What this app can put back from the trash (trash spec §2); discover_apps registers them.
+    trash: list[TrashKind] = field(default_factory=list)
 
 
 @dataclass
@@ -110,6 +114,25 @@ def _context(app_id: str, module) -> ContextHook | None:
     return hook
 
 
+def _trash(app_id: str, module, collections: Iterable[str]) -> list[TrashKind]:
+    kinds = list(getattr(module, "TRASH", []))
+    # Its own collections, or the platform's schedule rows a reminder lives in (trash spec §2): a kind on another
+    # app's collection would put that app's rows back with this app's code.
+    allowed = {*collections, SCHEDULED_JOBS}
+    seen: set[str] = set()
+    for kind in kinds:
+        if not isinstance(kind, TrashKind):
+            raise TypeError(f"{app_id}: TRASH entry {kind!r} is not a TrashKind")
+        if kind.collection not in allowed:
+            raise TypeError(f"{app_id}: TRASH kind {kind.kind!r} names {kind.collection!r}, not one of its collections")
+        if kind.collection in seen:
+            raise TypeError(f"{app_id}: TRASH names {kind.collection!r} twice")
+        if not (callable(kind.name) and callable(kind.restore)):
+            raise TypeError(f"{app_id}: TRASH kind {kind.kind!r} needs a callable name and restore")
+        seen.add(kind.collection)
+    return kinds
+
+
 def _load_app(app_dir: Path) -> LoadedApp:
     # No separate "duplicate app id" check here: discover_apps() iterates
     # apps_dir.iterdir(), whose entries are necessarily distinct directory
@@ -128,6 +151,7 @@ def _load_app(app_dir: Path) -> LoadedApp:
         documents=_documents(manifest.id, module),
         triggers=_triggers(manifest.id, module),
         context=_context(manifest.id, module),
+        trash=_trash(manifest.id, module, manifest.collections),
     )
     if loaded.triggers and not manifest.notifications:
         raise TypeError(f"{manifest.id}: exports TRIGGERS, so app.toml must set notifications = true")
@@ -173,6 +197,8 @@ def discover_apps(apps_dir: Path, disabled: Iterable[str] = ()) -> AppRegistry:
         except Exception as e:
             raise RuntimeError(f"failed to load app at {app_dir}") from e
         registry.apps[loaded.manifest.id] = loaded
+    # The registry ScopedRepo.delete reads (trash spec §2): replaced whole, so an app disabled since keeps no kind.
+    trash_registry.load({app_id: loaded.trash for app_id, loaded in registry.apps.items()})
     # Whatever is left named nothing. Same reasoning as unknown_dotenv_keys: a
     # typo'd kill switch reads as "the app is fine" and is invisible otherwise.
     if disabled:

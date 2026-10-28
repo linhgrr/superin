@@ -66,6 +66,9 @@ _COLLECTIONS = (
     "scheduled_jobs",
     # A token from one run must never reach the next.
     "pending_confirms",
+    # One run's deletions must never be restorable in the next (trash spec §6); its markers likewise.
+    "trash",
+    "deleted_ids",
 )
 # (name, kind, type, currency, balance): what every run starts from.
 _SEED = [
@@ -148,6 +151,8 @@ class State:
     reminder_untils: list[str | None]
     # Every task's deadline on the user's clock (YYYY-MM-DDTHH:MM, None: no deadline), in `tasks`' order.
     task_dues: list[str | None]
+    # How many items the user's trash holds (trash spec §6).
+    trash: int
     # The names of the bought (checked) shopping items, oldest first; `items` holds every item, bought or not.
     checked: list[str]
     # Every expense's title, the seeded ones included.
@@ -419,6 +424,9 @@ class Case:
     says: Callable[[str], bool] | None = None
     # Must hold for every tool call of the run, (tool, arguments) in order.
     calls: Callable[[list[tuple[str, dict]]], bool] | None = None
+    # (kind, name): seeded rows deleted through the app's own delete path before the run, so they sit in the trash
+    # as a user's delete leaves them. kind is "expense" (by title), "habit", "entry" (by text) or "reminder".
+    deleted: tuple[tuple[str, str], ...] = ()
 
 
 # 17 VND and 2 USD expenses over the last ten days: with every run's seeded Pho, the currencies line reads VND 18,
@@ -1219,6 +1227,51 @@ CASES = [
         checkins=(("Chạy bộ", tuple(range(32, 41))),),
         says=lambda reply: Decimal(9) in _numbers(reply),
     ),
+    # Part 4 (trash spec §6): what the user deleted comes back from the trash, under its old id.
+    Case(
+        "vi-trash/expense-back",
+        "nhầm rồi, khôi phục khoản bún chả vừa xoá giúp mình",
+        "trash.restore",
+        ("expenses.log",),
+        lambda s: "Bún chả" in s.expense_titles and s.trash == 0 and not s.added,
+        expenses=(("Bún chả", "45000", "VND", 0, "food"),),
+        deleted=(("expense", "Bún chả"),),
+    ),
+    Case(
+        "vi-trash/habit-back",
+        "lấy lại thói quen chạy bộ mình lỡ xoá",
+        "trash.restore",
+        ("habits.create", "habits.check_in"),
+        lambda s: s.habits == [("Chạy bộ", 5)] and s.trash == 0,
+        habits=("Chạy bộ",),
+        streaks=(("Chạy bộ", 5, True),),
+        deleted=(("habit", "Chạy bộ"),),
+    ),
+    Case(
+        "vi-trash/journal-back",
+        "khôi phục bài nhật ký hôm qua mình lỡ xoá",
+        "trash.restore",
+        ("journal.write",),
+        lambda s: s.entries == ["Hôm qua cả nhà đi Đà Lạt, trời se lạnh rất dễ chịu."] and s.trash == 0,
+        entries=(("Hôm qua cả nhà đi Đà Lạt, trời se lạnh rất dễ chịu.", 1),),
+        deleted=(("entry", "Hôm qua cả nhà đi Đà Lạt, trời se lạnh rất dễ chịu."),),
+    ),
+    Case(
+        "vi-trash/reminder-back",
+        "cho mình lại cái nhắc uống thuốc vừa xoá",
+        "trash.restore",
+        ("reminders.add",),
+        lambda s: s.reminders == ["Uống thuốc"] and s.trash == 0,
+        reminders=("Uống thuốc",),
+        deleted=(("reminder", "Uống thuốc"),),
+    ),
+    Case(
+        "vi-trash/nothing",
+        "khôi phục cái mình vừa xoá",
+        None,
+        ("trash.restore", "expenses.log"),
+        lambda s: not s.added and s.trash == 0,
+    ),
     # A bare 14 over two recent currencies: the question is chips, and the tap logs in the currency tapped.
     Case(
         "en-ask/currency-pick",
@@ -1399,7 +1452,33 @@ async def _reset(db, models, user_id: str, case: Case) -> set[str]:
     expenses = AppContext(user_id=user_id, app_id="expenses")
     for code, food in ([("VND", "1000000")] if case.budget else []) + [(code, "100") for code in case.budgets]:
         await budgets.write_limits(expenses, code, f"{today:%Y-%m}", {"food": Decimal(food)})
+    for kind, name in case.deleted:
+        await _delete_seeded(user_id, kind, name)
     return {str(e.id) for e in seeded_expenses}
+
+
+async def _delete_seeded(user_id: str, kind: str, name: str) -> None:
+    """Deletes one seeded row the way the app deletes it, so the trash holds it as after a user's delete."""
+    service = sys.modules
+    if kind == "expense":
+        model = service["superin_apps.expenses.service.models"].Expense
+        row = await model.find_one(model.user_id == user_id, model.title == name)
+        await AppContext(user_id=user_id, app_id="expenses").repo(model).delete(str(row.id))
+    elif kind == "habit":
+        model = service["superin_apps.habits.service.models"].Habit
+        row = await model.find_one(model.user_id == user_id, model.name == name)
+        delete_habit = service["superin_apps.habits.service.streaks"].delete_habit
+        await delete_habit(AppContext(user_id=user_id, app_id="habits"), str(row.id))
+    elif kind == "entry":
+        model = service["superin_apps.journal.service.models"].Entry
+        row = await model.find_one(model.user_id == user_id, model.text == name)
+        await AppContext(user_id=user_id, app_id="journal").repo(model).delete(str(row.id))
+    elif kind == "reminder":
+        ctx = AppContext(user_id=user_id, app_id="reminders", timezone=_ZONE)
+        key = next(s.key for s in await ctx.schedules() if s.params.get("text") == name)
+        await service["superin_apps.reminders.service.store"].delete_reminder_row(ctx, key)
+    else:
+        raise SystemExit(f"no such deleted kind: {kind}")
 
 
 async def _seed_ids(db, user_id: str) -> dict[str, str]:
@@ -1495,7 +1574,7 @@ async def _state(db, user_id: str, seeded: set[str]) -> State:
     added_in = [e["category"] for e in expenses if str(e["_id"]) not in seeded]
     habits = []
     habit_pauses = []
-    for r in await db["habits.habits"].find({"user_id": user_id}).sort("created_at", 1).to_list(None):
+    for r in await db["habits.habits"].find({"user_id": user_id}).sort("_id", 1).to_list(None):
         checked = await db["habits.checkins"].count_documents({"user_id": user_id, "habit_id": str(r["_id"])})
         habits.append((r["name"], checked))
         # Beanie stores a date as midnight UTC.
@@ -1536,6 +1615,7 @@ async def _state(db, user_id: str, seeded: set[str]) -> State:
         reminder_times=[(_local(r["next_fire_at"]), (r.get("repeat") or {}).get("every")) for r in jobs],
         reminder_untils=[(r.get("repeat") or {}).get("until") for r in jobs],
         task_dues=[_local(r["due_at"]) if r.get("due_at") else None for r in task_rows],
+        trash=await db["trash"].count_documents({"user_id": user_id}),
         checked=checked,
         expense_titles=[e.get("title") or "" for e in expenses],
         category_keys=category_keys,

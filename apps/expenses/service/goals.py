@@ -3,6 +3,7 @@ money the user recorded into it. Progress, ratio, pace and reached are derived w
 whether the link still holds. Nothing here moves an account's balance or the net worth: a goal earmarks money the net
 worth already counts."""
 
+import json
 from datetime import UTC, date, datetime
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 
@@ -45,6 +46,12 @@ def resolve_account(goal, accounts: list):
         (a for a in accounts if str(a.id) == goal.account_id and a.kind == "asset" and a.currency == goal.currency),
         None,
     )
+
+
+def contributions_mark(goal) -> str:
+    """A fund's contributions as one comparable string, money exact: the account trash compares the one taken when the
+    tool's delete unlinked the fund with the one at restore, to tell whether money went in meanwhile."""
+    return json.dumps([c.model_dump(mode="json") for c in goal.contributions])
 
 
 def contributed(goal) -> Decimal:
@@ -303,6 +310,11 @@ async def restore_goal(ctx: AppContext, goal_id: str, body: GoalDeleted) -> Expe
         )
     except ValidationError:
         raise _not_found() from None
+    return await put_back_goal(ctx, goal_id, fields, body.created_at)
+
+
+async def put_back_goal(ctx: AppContext, goal_id: str, fields: GoalIn, created_at: datetime) -> ExpenseGoal:
+    """The restore past its body checks: the REST Undo and the trash (trash spec §2.1) both end here."""
     accounts = await user_accounts(ctx)
     # A link whose account has gone since the delete comes back unlinked: the Undo is the fund's (deviation 6).
     if fields.account_id is not None and resolve_account(fields, accounts) is None:
@@ -311,7 +323,7 @@ async def restore_goal(ctx: AppContext, goal_id: str, body: GoalDeleted) -> Expe
     if await ctx.repo(ExpenseGoal).count() >= GOAL_CAP:
         raise AppError("expenses_goal_limit", status_code=409)
     # ScopedRepo.restore brings back only a goal this user deleted, once (wave-2 §1.4).
-    row = await ctx.repo(ExpenseGoal).restore(goal_id, **_fields(fields), created_at=body.created_at)
+    row = await ctx.repo(ExpenseGoal).restore(goal_id, **_fields(fields), created_at=created_at)
     if row is None:
         raise _not_found()
     return row

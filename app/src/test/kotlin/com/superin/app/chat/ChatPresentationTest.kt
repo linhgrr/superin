@@ -1,6 +1,7 @@
 package com.superin.app.chat
 
 import androidx.compose.runtime.Composable
+import com.superin.app.R
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.AppPrompt
 import com.superin.platform.sdk.PlatformContext
@@ -102,6 +103,20 @@ class ChatPresentationTest {
         assertEquals(StepLabel.UsedApp("todo"), stepLabel("todo.archive", bundled, emptyList()))
         assertEquals(StepLabel.UsedApp("calendar"), stepLabel("calendar.add", bundled, listOf("calendar")))
         assertEquals(StepLabel.Raw("web_search"), stepLabel("web_search", bundled, listOf("calendar")))
+    }
+
+    @Test fun `the trash tools read as platform steps before any app lookup`() {
+        val list = stepLabel("trash__list", emptyMap(), listOf("trash"))
+        assertEquals(StepLabel.Known(R.string.chat_step_trash_list), list)
+        val restore = stepLabel("trash.restore", emptyMap(), emptyList())
+        assertEquals(StepLabel.Known(R.string.chat_step_trash_restore), restore)
+    }
+
+    @Test fun `the trash is one named subject for every one of its tools`() {
+        assertEquals("trash", appIdOfTool("trash__restore", listOf("todo")))
+        assertEquals("trash", appIdOfTool("trash.list", emptyList()))
+        val steps = listOf(ToolStep("trash.list"), ToolStep("todo.add"), ToolStep("trash.restore"))
+        assertEquals(listOf("trash", "todo"), appsUsed(steps, listOf("todo")))
     }
 
     @Test fun `apps used are distinct and in order of first use`() {

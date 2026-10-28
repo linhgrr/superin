@@ -2,6 +2,7 @@ package com.superin.app.chat
 
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Immutable
+import com.superin.app.R
 import com.superin.platform.sdk.AppEntry
 import com.superin.platform.sdk.AppPrompt
 import com.superin.platform.sdk.generated.StoreAppOut
@@ -76,6 +77,9 @@ fun askStates(messages: List<ChatMessage>): Map<String, AskState> = buildMap {
     }
 }
 
+/** The platform's trash tools read as one named subject, like an app: no app owns them (ChatChrome.kt appLabel). */
+const val TRASH_SUBJECT = "trash"
+
 /**
  * The app a tool belongs to: the longest id the tool is prefixed by, in either the readable
  * (`todo.add`) or the wire (`todo__add`) spelling -- both reach the client. Longest, because
@@ -84,6 +88,7 @@ fun askStates(messages: List<ChatMessage>): Map<String, AskState> = buildMap {
  */
 fun appIdOfTool(tool: String, appIds: Collection<String>): String? {
     val name = readableToolName(tool)
+    if (name.startsWith("$TRASH_SUBJECT.")) return TRASH_SUBJECT
     return appIds.filter { name.startsWith("$it.") }.maxByOrNull { it.length }
 }
 
@@ -103,7 +108,14 @@ sealed interface StepLabel {
     data class Raw(val tool: String) : StepLabel
 }
 
+/** The platform's own tools: no app owns them, so their labels come before the app lookup. */
+private val PLATFORM_STEP_LABELS = mapOf(
+    "trash.list" to R.string.chat_step_trash_list,
+    "trash.restore" to R.string.chat_step_trash_restore,
+)
+
 fun stepLabel(tool: String, bundled: Map<String, AppEntry>, catalogueIds: Collection<String>): StepLabel {
+    PLATFORM_STEP_LABELS[readableToolName(tool)]?.let { return StepLabel.Known(it) }
     val appId = appIdOfTool(tool, bundled.keys + catalogueIds) ?: return StepLabel.Raw(tool)
     val res = bundled[appId]?.toolLabel(readableToolName(tool))
     return if (res != null) StepLabel.Known(res) else StepLabel.UsedApp(appId)

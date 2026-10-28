@@ -65,6 +65,11 @@ async def todo_miss(ctx: AppContext, task_id: str) -> dict:
     return {"error": "not_found", "entity": "task", "candidates": [], "hint": "Ask the user."}
 
 
+@tool("trash.restore", "puts a deleted item back")
+async def trash_restore_stub(ctx: AppContext) -> dict:
+    return {"restored": [{"id": "1", "app": "todo", "kind": "task", "name": "Mua sua"}]}
+
+
 @pytest.fixture
 async def agent_db(clean_db):
     client = AsyncIOMotorClient(Settings().mongodb_uri)
@@ -1050,6 +1055,19 @@ async def test_reads_and_failures_are_not_activity(agent_db):
             model=model,
         )
     )
+    assert await CTX.repo(AgentAction).find().count() == 0
+
+
+async def test_a_trash_restore_is_a_step_and_not_activity(agent_db):
+    # "trash" is no app the Activity screen can name; the restore keeps its trace step and leaves no row.
+    model = _replies(
+        ModelResponse(parts=[ToolCallPart(wire_name("trash.restore"), {})]),
+        ModelResponse(parts=[TextPart("ok")]),
+    )
+    events = await _collect(
+        run_turn(CTX, ChatRequest(message="x"), [trash_restore_stub.__tool__], Settings(), NoopMemory(), model=model)
+    )
+    assert [(e.tool, e.ok) for e in events if e.type == "tool_finished"] == [("trash.restore", True)]
     assert await CTX.repo(AgentAction).find().count() == 0
 
 

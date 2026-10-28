@@ -202,6 +202,14 @@ internal fun Modifier.chatNotice(): Modifier =
 /** The plugin's own [AppEntry.titleRes] when bundled, else the app's catalogue name, else null when nothing claims [appId]. */
 @Composable
 internal fun appLabel(appId: String, bundled: Map<String, AppEntry>, apps: List<StoreAppOut>): String? =
+    if (appId == TRASH_SUBJECT) {
+        stringResource(R.string.chat_subject_trash)
+    } else {
+        appLabelOfApp(appId, bundled, apps)
+    }
+
+@Composable
+private fun appLabelOfApp(appId: String, bundled: Map<String, AppEntry>, apps: List<StoreAppOut>): String? =
     bundled[appId]?.let { stringResource(it.titleRes) } ?: apps.firstOrNull { it.id == appId }?.name
 
 @Composable

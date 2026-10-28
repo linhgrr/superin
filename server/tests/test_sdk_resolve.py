@@ -20,6 +20,7 @@ ENTITIES = {
     "note",
     "reminder",
     "app",
+    "trash",
 }
 
 

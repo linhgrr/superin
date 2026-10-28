@@ -194,7 +194,14 @@ async def rename_habit(ctx: AppContext, habit_id: str, name: str) -> Habit | Non
 
 async def delete_habit(ctx: AppContext, habit_id: str) -> Habit | None:
     """The deleted habit, its check-ins gone too; None if there was no such habit."""
-    habit = await ctx.repo(Habit).delete(habit_id)
+    # The check-in days go into the trash beside the habit (trash spec §2.1); read before they are deleted.
+    stored = await ctx.repo(Habit).get(habit_id)
+    days = (
+        [c.day.isoformat() for c in await ctx.repo(CheckIn).find(CheckIn.habit_id == str(stored.id)).to_list()]
+        if stored is not None
+        else []
+    )
+    habit = await ctx.repo(Habit).delete(habit_id, extra={"days": sorted(days)})
     if habit is not None:
         # The stored id, not whatever spelling the caller sent.
         await ctx.repo(CheckIn).find(CheckIn.habit_id == str(habit.id)).delete()

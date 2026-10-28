@@ -3,9 +3,10 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Depends, Path, Response
 
-from server.sdk import AppContext, AppError, Schedule, get_app_context
+from server.sdk import AppContext, AppError, drop_from_trash, get_app_context
 
-from .models import REMINDER_TYPE, ReminderIn, ReminderList, ReminderOut, to_out
+from .models import ReminderIn, ReminderList, ReminderOut, to_out
+from .store import delete_reminder_row, save
 
 router = APIRouter()
 # Identity only: the platform gates every route here on install at the mount, and
@@ -13,13 +14,6 @@ router = APIRouter()
 Ctx = Depends(get_app_context)
 # What create and the tools mint: uuid4().hex.
 ReminderId = Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")]
-
-
-async def save(ctx: AppContext, reminder_id: str, body: ReminderIn) -> Schedule:
-    """The one write of a whole reminder under its id: create, PUT, restore and the reminders.update tool."""
-    return await ctx.schedule(
-        reminder_id, type=REMINDER_TYPE, params={"text": body.text}, at=body.at, repeat=body.repeat
-    )
 
 
 async def _save(ctx: AppContext, reminder_id: str, body: ReminderIn) -> ReminderOut:
@@ -50,11 +44,14 @@ async def restore_reminder(reminder_id: ReminderId, body: ReminderIn, ctx: AppCo
     # Undo of a delete: back under its own id, so a chat card or list row that names it stays
     # right. No stale-id check, unlike PUT -- re-creating it is the point. Keys are per user
     # and app, so this can only ever write the caller's own reminder.
-    return await _save(ctx, reminder_id, body)
+    out = await _save(ctx, reminder_id, body)
+    # Back is back, whichever way it came (trash spec §1.2).
+    await drop_from_trash(ctx, "scheduled_jobs", reminder_id)
+    return out
 
 
 @router.delete("/reminders/{reminder_id}", status_code=204)
 async def delete_reminder(reminder_id: str, ctx: AppContext = Ctx) -> Response:
-    if not await ctx.unschedule(reminder_id):
+    if not await delete_reminder_row(ctx, reminder_id):
         raise AppError("reminders_not_found", status_code=404)
     return Response(status_code=204)

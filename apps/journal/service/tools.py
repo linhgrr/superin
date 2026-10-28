@@ -316,7 +316,8 @@ async def journal_replace(ctx: AppContext, entry_id: str, old: Passage, new: Rep
 @tool(
     "journal.delete",
     "Delete a journal entry for good, by its id (from journal.list), only when the user asks. Returns the deleted"
-    " id. "
+    " id."
+    " It stays in the trash for 30 days: trash.restore puts it back. "
     + CONFIRM_RULE
     + " not_found lists the newest entries as candidates: pick the one the user meant and call again with its id, or"
     " ask them.",

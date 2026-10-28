@@ -304,9 +304,8 @@ async def notes_replace(ctx: AppContext, note_id: str, old: Passage, new: Replac
 
 @tool(
     "notes.delete",
-    "Delete a note by its id (from notes.list or notes.search). Only when the user asks. Returns the deleted id. "
-    + CONFIRM_RULE
-    + _MISS,
+    "Delete a note by its id (from notes.list or notes.search). Only when the user asks. Returns the deleted id."
+    " It stays in the trash for 30 days: trash.restore puts it back. " + CONFIRM_RULE + _MISS,
 )
 async def notes_delete(ctx: AppContext, note_id: str, confirm: str | None = None) -> dict:
     note = await ctx.repo(Note).get(note_id)

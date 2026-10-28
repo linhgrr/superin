@@ -8,14 +8,14 @@ import { AgentAvatar } from "@/platform/ui/Mascot";
 import { fast, rowMotion } from "@/platform/ui/motion";
 import type { StoreAppOut } from "../store/storeApi";
 import type { ToolStep } from "./chatLogic";
-import { appIdOfTool, appsUsed, doneStepText } from "./presentation";
+import { TRASH_SUBJECT, appIdOfTool, appsUsed, doneStepText } from "./presentation";
 
 /** Every id a tool can belong to: the bundled set's and the catalogue's. */
 const appIdsOf = (apps: readonly StoreAppOut[]) => [...Object.keys(BUNDLED_BY_ID), ...apps.map((a) => a.id)];
 
 /** The plugin's own title when bundled, else the catalogue's name, else null when nothing claims `appId` (ChatChrome.kt appLabel). */
 const appLabel = (t: Translator, appId: string, apps: readonly StoreAppOut[]): string | null =>
-  Object.hasOwn(BUNDLED_BY_ID, appId) ? t.t(BUNDLED_BY_ID[appId].titleKey) : (apps.find((a) => a.id === appId)?.name ?? null);
+  appId === TRASH_SUBJECT ? t.t("chat_subject_trash") : Object.hasOwn(BUNDLED_BY_ID, appId) ? t.t(BUNDLED_BY_ID[appId].titleKey) : (apps.find((a) => a.id === appId)?.name ?? null);
 
 /** An app's name, else `subject` itself (a raw tool). */
 const nameOf = (t: Translator, subject: string, apps: readonly StoreAppOut[]): string => appLabel(t, subject, apps) ?? subject;
