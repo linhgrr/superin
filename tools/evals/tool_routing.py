@@ -1574,7 +1574,7 @@ async def _state(db, user_id: str, seeded: set[str]) -> State:
     added_in = [e["category"] for e in expenses if str(e["_id"]) not in seeded]
     habits = []
     habit_pauses = []
-    for r in await db["habits.habits"].find({"user_id": user_id}).sort("created_at", 1).to_list(None):
+    for r in await db["habits.habits"].find({"user_id": user_id}).sort("_id", 1).to_list(None):
         checked = await db["habits.checkins"].count_documents({"user_id": user_id, "habit_id": str(r["_id"])})
         habits.append((r["name"], checked))
         # Beanie stores a date as midnight UTC.
