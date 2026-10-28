@@ -91,6 +91,13 @@ test("the trash tools read as platform steps before any app lookup", () => {
   expect(doneStepText("trash.restore", {}, [], t)).toBe("Restored from the trash");
 });
 
+test("the trash is one named subject for every one of its tools", () => {
+  expect(appIdOfTool("trash__restore", ["todo"])).toBe("trash");
+  expect(appIdOfTool("trash.list", [])).toBe("trash");
+  const steps = [{ tool: "trash.list" }, { tool: "todo.add" }, { tool: "trash.restore" }] as ChatMessage["steps"];
+  expect(appsUsed(steps, ["todo"])).toEqual(["trash", "todo"]);
+});
+
 test("apps used are distinct and in order of first use", () => {
   const steps = ["reminders.add", "todo.add", "reminders.list", "web_search"].map((tool) => ({ tool, ok: null }));
   expect(appsUsed(steps, ["todo", "reminders"])).toEqual(["reminders", "todo", "web_search"]);

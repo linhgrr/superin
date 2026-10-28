@@ -77,6 +77,9 @@ fun askStates(messages: List<ChatMessage>): Map<String, AskState> = buildMap {
     }
 }
 
+/** The platform's trash tools read as one named subject, like an app: no app owns them (ChatChrome.kt appLabel). */
+const val TRASH_SUBJECT = "trash"
+
 /**
  * The app a tool belongs to: the longest id the tool is prefixed by, in either the readable
  * (`todo.add`) or the wire (`todo__add`) spelling -- both reach the client. Longest, because
@@ -85,6 +88,7 @@ fun askStates(messages: List<ChatMessage>): Map<String, AskState> = buildMap {
  */
 fun appIdOfTool(tool: String, appIds: Collection<String>): String? {
     val name = readableToolName(tool)
+    if (name.startsWith("$TRASH_SUBJECT.")) return TRASH_SUBJECT
     return appIds.filter { name.startsWith("$it.") }.maxByOrNull { it.length }
 }
 

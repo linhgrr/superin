@@ -29,9 +29,13 @@ export function chatStatus(state: ChatUiState): ChatStatus {
 /** `todo__add` -> `todo.add`; a name with a dot is already readable and returned as is. */
 export const readableToolName = (tool: string): string => (tool.includes(".") ? tool : tool.replaceAll("__", "."));
 
+/** The platform's trash tools read as one named subject, like an app: no app owns them (ChatToolTrace.tsx appLabel). */
+export const TRASH_SUBJECT = "trash";
+
 /** The longest app id the tool is prefixed by (`my.notes` beats `my`); `todolist.add` is not `todo`'s. */
 export function appIdOfTool(tool: string, appIds: Iterable<string>): string | null {
   const name = readableToolName(tool);
+  if (name.startsWith(`${TRASH_SUBJECT}.`)) return TRASH_SUBJECT;
   let best: string | null = null;
   for (const id of appIds) if (name.startsWith(`${id}.`) && (best === null || id.length > best.length)) best = id;
   return best;

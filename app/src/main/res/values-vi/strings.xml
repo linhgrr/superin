@@ -69,6 +69,7 @@
     <string name="chat_apps_used">Đã dùng %1$s</string>
     <string name="chat_step_failed">Chưa hoàn tất · %1$s</string>
     <string name="chat_step_waiting">Đang chờ bạn · %1$s</string>
+    <string name="chat_subject_trash">Thùng rác</string>
     <string name="chat_step_trash_list">Đã xem thùng rác</string>
     <string name="chat_step_trash_restore">Đã khôi phục từ thùng rác</string>
     <string name="chat_step_asked">Đã hỏi bạn · %1$s</string>

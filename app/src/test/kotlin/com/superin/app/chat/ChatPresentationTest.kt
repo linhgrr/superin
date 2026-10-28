@@ -112,6 +112,13 @@ class ChatPresentationTest {
         assertEquals(StepLabel.Known(R.string.chat_step_trash_restore), restore)
     }
 
+    @Test fun `the trash is one named subject for every one of its tools`() {
+        assertEquals("trash", appIdOfTool("trash__restore", listOf("todo")))
+        assertEquals("trash", appIdOfTool("trash.list", emptyList()))
+        val steps = listOf(ToolStep("trash.list"), ToolStep("todo.add"), ToolStep("trash.restore"))
+        assertEquals(listOf("trash", "todo"), appsUsed(steps, listOf("todo")))
+    }
+
     @Test fun `apps used are distinct and in order of first use`() {
         val steps =
             listOf(ToolStep("reminders.add"), ToolStep("todo.add"), ToolStep("reminders.list"), ToolStep("web_search"))
