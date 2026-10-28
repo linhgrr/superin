@@ -20,8 +20,8 @@ from server.sdk import (
     utc_now,
 )
 
-from .api import save
 from .models import REMINDER_TYPE, ReminderIn, ReminderText, to_out
+from .store import delete_reminder_row, save
 
 # The format sentences reminders.add and reminders.update share, so the two never describe a field differently.
 _TIME = "time is HH:MM (24h) in the user's timezone."
@@ -324,7 +324,7 @@ async def reminders_delete(ctx: AppContext, reminder_id: str, confirm: str | Non
     )
     if asked is not None:
         return asked
-    if not await ctx.unschedule(schedule.key):
+    if not await delete_reminder_row(ctx, schedule.key):
         return await _miss(ctx)
     return {"deleted": schedule.key}
 

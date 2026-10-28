@@ -88,9 +88,12 @@ async def edit_item(ctx: AppContext, item_id: str, fields: dict) -> ShoppingItem
 
 async def clear_checked(ctx: AppContext, only: list[str] | None = None) -> int:
     """Deletes the bought items, or only those of them that `only` names (a chat's confirmed clear, chat-ask spec
-    §3.3); how many. No restore markers: there is no Undo, the screen and the chat both ask first."""
+    §3.3); how many. Row by row, so each one has its restore marker and its place in the trash (trash spec §2.1);
+    the screen has no Undo for it, the chat's trash.restore is the way back."""
     query: dict = {"checked": True}
     if only is not None:
         query["_id"] = {"$in": [PydanticObjectId(i) for i in only]}
-    result = await ctx.repo(ShoppingItem).find(query).delete()
-    return result.deleted_count if result is not None else 0
+    repo = ctx.repo(ShoppingItem)
+    rows = await repo.find(query).to_list()
+    # delete() answers None for a row someone removed since the read, so only this call's deletes are counted.
+    return sum([await repo.delete(str(row.id)) is not None for row in rows])
