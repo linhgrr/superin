@@ -5,6 +5,7 @@ from server.sdk.context import AppContext, ScopedRepo, get_app_context
 from server.sdk.context_lists import ContextHook, ContextList
 from server.sdk.datetime_utils import UtcMillis, as_utc, utc_now
 from server.sdk.manifest import AppManifest, load_manifest
+from server.sdk.ranges import MAX_RANGE_DAYS, RANGE, day_range, one_period, span
 from server.sdk.resolve import (
     HINTS,
     NEWEST_CANDIDATES,
@@ -28,7 +29,9 @@ __all__ = [
     "DEFAULT_LIMIT",
     "HINTS",
     "MAX_LIMIT",
+    "MAX_RANGE_DAYS",
     "NEWEST_CANDIDATES",
+    "RANGE",
     "SEARCH_MISS",
     "AppContext",
     "AppError",
@@ -45,6 +48,7 @@ __all__ = [
     "UtcMillis",
     "as_utc",
     "confirm_gate",
+    "day_range",
     "decode_cursor",
     "encode_cursor",
     "exists",
@@ -54,7 +58,9 @@ __all__ = [
     "locate",
     "matches",
     "not_found",
+    "one_period",
     "same_name",
+    "span",
     "tool",
     "utc_now",
 ]

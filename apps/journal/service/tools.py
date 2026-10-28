@@ -1,23 +1,27 @@
 import unicodedata
 from datetime import UTC, date, datetime, timedelta
-from typing import Annotated
+from typing import Annotated, get_args
 from zoneinfo import ZoneInfo
 
 from pydantic import StringConstraints, TypeAdapter, ValidationError
 
 from server.sdk import (
     CONFIRM_RULE,
+    RANGE,
     SEARCH_MISS,
     AppContext,
     SearchQuery,
     confirm_gate,
+    day_range,
     locate,
     matches,
     not_found,
+    one_period,
+    span,
     tool,
 )
 
-from .entries import entries_between, insert_entry, month_entries, month_of, month_range, update_entry
+from .entries import entries_between, insert_entry, month_of, month_range, mood_counts, update_entry
 from .models import ENTRY_CHARS, Entry, EntryText, Month, Mood, to_out
 
 # A list row's and a card's share of a long entry. ChatCard params are capped at 200 characters
@@ -27,11 +31,13 @@ EXCERPT_CHARS = 200
 # The card's title, what an older client's DefaultChatCard shows: the excerpt's first line.
 TITLE_CHARS = 80
 # Measured (test_a_full_list_and_a_full_miss_fit_the_dispatchers_cap): one row at every field's cap, truncated
-# included, serializes to about 395 characters, so 20 rows are about 7,900 of the dispatcher's 8,000
-# (server/agent/dispatch.py). The spec's general cap of 50 would cut the JSON mid-string.
-LIST_CAP = 20
-# What a search reads before it filters (tool contract v2 §6): the newest entries of its months, then q in Python.
-SEARCH_READ = 400
+# included, serializes to about 395 characters, and the envelope (days, total, moods, days_written) about 230, so
+# 20 rows pass the dispatcher's 8,000 (server/agent/dispatch.py) and 19 are about 7,750 (range-reads spec §3).
+# The spec's general cap of 50 would cut the JSON mid-string.
+LIST_CAP = 19
+# What a search reads before it filters (tool contract v2 §6, range-reads spec §3): the newest entries of its
+# period, then q in Python; complete is false when the read stopped here.
+SCAN_CAP = 1000
 # A search with no month looks this many months back, this one included.
 SEARCH_MONTHS = 12
 # A miss's candidates (audit A1 §1.4): 19, not NEWEST_CANDIDATES' 20. The miss's envelope takes 20 such rows to about
@@ -140,38 +146,69 @@ async def journal_write(ctx: AppContext, text: EntryText, mood: Mood, day: date 
 
 @tool(
     "journal.list",
-    "List the user's journal entries, newest first, each text cut to 200 characters. Each row has its id, which"
-    " journal.get, journal.update, journal.replace and journal.delete need. A row with truncated true is an"
-    " excerpt; journal.get has the whole text. limit is capped at 20."
+    "List the user's journal entries, newest first, each text cut to 200 characters. Every answer has from_day and"
+    " to_day (the days it covered, YYYY-MM-DD, both included), entries (the rows, at most limit), total (how many"
+    " entries matched), moods (how many entries had each of great, good, okay, low and bad) and days_written (on"
+    " how many different days the user wrote). moods and days_written count every entry in the period: use them"
+    " for 'how was my week/month'; read the rows to quote or explain. Each row has its id, which journal.get,"
+    " journal.update, journal.replace and journal.delete need. A row with truncated true is an excerpt;"
+    " journal.get has the whole text. limit is capped at "
+    + str(LIST_CAP)
+    + "."
     + _MONTH
+    + " For a week or any other span give from_day/to_day instead; month and from_day/to_day together answer"
+    " invalid_range."
+    + RANGE
     + " q keeps only the entries whose whole text contains it, ignoring case and Vietnamese marks ('da lat' finds"
-    " 'Di Da Lat'): use it to find the entry the user means. With q and no month it searches the last 12 months,"
-    " this one included, up to 400 entries; with a month, that month. It returns matches (at most limit, in the"
-    " same order) and total, how many matched. When nothing matches q, not_found lists the newest entries as"
-    " candidates.",
+    " 'Di Da Lat'): use it to find the entry the user means. With q and no period it searches the last 12 months,"
+    " this one included (from_day and to_day say which); it reads up to 1000 entries of the period, total, moods"
+    " and days_written then count the matches, and complete is false when the search stopped at that cap. When"
+    " nothing matches q, not_found lists the newest entries as candidates.",
     read_only=True,
 )
 async def journal_list(
-    ctx: AppContext, month: Month | None = None, limit: int = 10, q: SearchQuery | None = None
-) -> list[dict] | dict:
+    ctx: AppContext,
+    month: Month | None = None,
+    limit: int = 10,
+    q: SearchQuery | None = None,
+    from_day: date | None = None,
+    to_day: date | None = None,
+) -> dict:
+    # Range-reads spec §3: one shape; the server counts moods and days over every match, not over the rows shown.
+    if refused := one_period(month, from_day or to_day):
+        return refused
     capped = max(1, min(limit, LIST_CAP))
-    if month is None:
-        today = _today(ctx)
-        if today is None:
-            return {"error": "timezone_unknown"}
-        if q is None:
-            month = month_of(today)
-    if q is None:
-        return [_list_row(e) for e in await month_entries(ctx, month, capped)]
-    if month is None:
+    today = _today(ctx)
+    if from_day is not None or to_day is not None:
+        window = day_range(today, from_day, to_day)
+        if isinstance(window, dict):
+            return window
+        start, end = window
+    elif month is not None:
+        start, end = month_range(month)
+    elif today is None:
+        return {"error": "timezone_unknown"}
+    elif q is None:
+        start, end = month_range(month_of(today))
+    else:
         back = today.year * 12 + today.month - SEARCH_MONTHS
         start, end = date(back // 12, back % 12 + 1, 1), month_range(month_of(today))[1]
+    out = span(start, end)
+    if q is None:
+        rows = await entries_between(ctx, start, end, capped)
+        moods, days = await mood_counts(ctx, start, end)
+        total = sum(moods.values())
     else:
-        start, end = month_range(month)
-    found = [e for e in await entries_between(ctx, start, end, SEARCH_READ) if matches(q, e.text)]
-    if not found:
-        return await _miss(ctx, hint=SEARCH_MISS)
-    return {"matches": [_list_row(e) for e in found[:capped]], "total": len(found)}
+        scanned = await entries_between(ctx, start, end, SCAN_CAP + 1)
+        if len(scanned) > SCAN_CAP:
+            out["complete"] = False
+            scanned = scanned[:SCAN_CAP]
+        found = [e for e in scanned if matches(q, e.text)]
+        if not found:
+            return await _miss(ctx, hint=SEARCH_MISS)
+        rows, total, days = found[:capped], len(found), len({e.day for e in found})
+        moods = {mood: sum(e.mood == mood for e in found) for mood in get_args(Mood)}
+    return {**out, "entries": [_list_row(e) for e in rows], "total": total, "moods": moods, "days_written": days}
 
 
 @tool(

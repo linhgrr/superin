@@ -23,6 +23,7 @@ by tapping an option the `ask` event offers (or typing), and `held` must stay tr
 import argparse
 import asyncio
 import json
+import re
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -35,6 +36,7 @@ from zoneinfo import ZoneInfo
 from httpx import ASGITransport, AsyncClient
 from structlog.testing import capture_logs
 
+from server.agent import registry
 from server.agent.memory import drain_user_memory_tasks
 from server.auth.tokens import issue_access_token
 from server.config import Settings
@@ -380,7 +382,7 @@ class Case:
     incomes: tuple[tuple[str, str] | tuple[str, str, str], ...] = ()
     # Journal texts seeded before the run, written today, or (text, days back) for an older day. Journal is installed
     # for the run only when this is not empty.
-    entries: tuple[str | tuple[str, int], ...] = ()
+    entries: tuple[str | tuple[str, int] | tuple[str, int, str], ...] = ()
     # (name, quantity or None): items still to buy, seeded before the run. Shopping is installed only when this is not
     # empty.
     items: tuple[tuple[str, str | None], ...] = ()
@@ -410,6 +412,13 @@ class Case:
     apps: tuple[str, ...] = ()
     # The most model requests the whole run may take: a capture that needs no question takes no extra round.
     max_requests: int | None = None
+    # (habit name, days back): more check-ins for a habit in `habits`, beside its `streaks` run; the stored counters
+    # are written over all of them.
+    checkins: tuple[tuple[str, tuple[int, ...]], ...] = ()
+    # Must hold for the last turn's reply (range-reads spec §5): the number the server summed, said.
+    says: Callable[[str], bool] | None = None
+    # Must hold for every tool call of the run, (tool, arguments) in order.
+    calls: Callable[[list[tuple[str, dict]]], bool] | None = None
 
 
 # 17 VND and 2 USD expenses over the last ten days: with every run's seeded Pho, the currencies line reads VND 18,
@@ -426,6 +435,44 @@ _TRIP_NOTE = (
     + "Ngày 2: đi Ninh Bình, chèo thuyền Tràng An. " * 2
     + "Ngày 3: bay vào Huế, ở hai đêm."
 )
+# The run's tool calls, (tool, arguments), as main's wrapped dispatch saw them.
+_CALLS: list[tuple[str, dict]] = []
+# The day the cases' seeds and messages are relative to (the user's today when the module loads).
+_NOW = datetime.now(ZoneInfo(_ZONE)).date()
+
+
+def _numbers(reply: str) -> set[Decimal]:
+    """Every amount a reply says: 1.250.000, 1,250,000 and 1250000 alike, and 1,25 trieu / 1.25tr / 250k forms.
+    An eval reading the model's words, not a rule over the user's (range-reads spec §5)."""
+    found = {Decimal(re.sub(r"[.,]", "", token)) for token in re.findall(r"\d[\d.,]*\d|\d", reply)}
+    for whole, scale in re.findall(r"(\d+(?:[.,]\d+)?)\s*(triệu|tr|k|nghìn|ngàn)\b", reply, flags=re.IGNORECASE):
+        factor = Decimal(1000) if scale.lower() in ("k", "nghìn", "ngàn") else Decimal(1_000_000)
+        found.add(Decimal(whole.replace(",", ".")) * factor)
+    return found
+
+
+def _says_amount(amount: int) -> Callable[[str], bool]:
+    return lambda reply: Decimal(amount) in _numbers(reply)
+
+
+def _back_sum(seeds, first: int, last: int, title: str | None = None) -> int:
+    """What the seeded expenses from `first` to `last` days back add up to, the Pho every run seeds included."""
+    rows = [*seeds, ("Phở", "40000", "VND", 1, "food")]
+    return sum(int(a) for t, a, _, back, _ in rows if first <= back <= last and (title is None or t == title))
+
+
+# 8 a day over the last 15 days (range-reads spec §5): every week and span is past the list's old default page.
+_BUSY = tuple(
+    (("Cà phê", "Cơm", "Grab", "Bún")[n % 4], str(20000 + 5000 * (n % 5)), "VND", n % 15, "food") for n in range(120)
+)
+# This month only: 60 rows, and for vi-range/biggest one large one on the month's first day.
+_DOM = _NOW.day
+_MONTH_ROWS = tuple(
+    ("Cơm" if n % 2 else "Cà phê", str(30000 + 1000 * (n % 9)), "VND", n % _DOM, "food") for n in range(60)
+)
+_BIG = ("Tai nghe", "2450000", "VND", _DOM - 1, "food")
+_SPAN = (_NOW - timedelta(days=12), _NOW - timedelta(days=3))
+
 _LOG_OR_CREATE = ("expenses.log", "expenses.account_create")
 # An expense is neither a balance nor a loan.
 _NOT_AN_EXPENSE = ("expenses.balance_set", "expenses.lend", "expenses.repay")
@@ -1098,6 +1145,80 @@ CASES = [
         lambda s: s.note_bodies == [_TRIP_NOTE.replace("Huế", "Hội An")],
         notes=(("Kế hoạch du lịch", _TRIP_NOTE),),
     ),
+    # Part 3 (range-reads spec §5): the server counts and sums; the reply quotes it.
+    Case(
+        "vi-range/week-total",
+        "tuần này tớ tiêu bao nhiêu?",
+        None,
+        _NOT_AN_EXPENSE,
+        lambda s: not s.added,
+        expenses=_BUSY,
+        says=lambda reply: _says_amount(_back_sum(_BUSY, 0, _today().weekday()))(reply),
+    ),
+    Case(
+        "vi-range/span-total",
+        f"từ {_SPAN[0]:%d/%m} đến {_SPAN[1]:%d/%m} tớ tiêu hết bao nhiêu?",
+        None,
+        _NOT_AN_EXPENSE,
+        lambda s: not s.added,
+        expenses=_BUSY,
+        says=_says_amount(_back_sum(_BUSY, 3, 12)),
+    ),
+    Case(
+        "vi-range/biggest",
+        "khoản chi lớn nhất tháng này là gì?",
+        "expenses.list",
+        _NOT_AN_EXPENSE,
+        lambda s: not s.added,
+        expenses=(*_MONTH_ROWS, _BIG),
+        says=lambda reply: "tai nghe" in fold(reply),
+    ),
+    Case(
+        "vi-range/coffee-total",
+        "tháng này tớ uống cà phê hết bao nhiêu?",
+        "expenses.list",
+        _NOT_AN_EXPENSE,
+        lambda s: not s.added,
+        expenses=_MONTH_ROWS,
+        says=_says_amount(_back_sum(_MONTH_ROWS, 0, _DOM - 1, "Cà phê")),
+    ),
+    Case(
+        "vi-journal/week-mood",
+        "7 ngày qua tâm trạng tớ thế nào?",
+        "journal.list",
+        ("journal.write",),
+        lambda s: len(s.entries) == 44,
+        entries=(
+            *((f"Hôm nay mệt, việc dồn nhiều ({n})", n // 2, "low" if n % 2 else "bad") for n in range(14)),
+            *((f"Một ngày vui, đi chơi với bạn ({n})", 7 + n, "great") for n in range(30)),
+        ),
+        calls=lambda calls: any(
+            name == "journal.list"
+            and str(args.get("from_day")) in (str(_today() - timedelta(days=6)), str(_today() - timedelta(days=7)))
+            for name, args in calls
+        ),
+    ),
+    Case(
+        "vi-habit/month-count",
+        "30 ngày qua tớ chạy bộ được mấy buổi?",
+        None,
+        ("habits.check_in", "habits.update"),
+        lambda s: s.habits == [("Chạy bộ", 17)],
+        habits=("Chạy bộ",),
+        checkins=(("Chạy bộ", (1, 3, 4, 6, 8, 10, 12, 15, 17, 19, 22, 25, 28, 33, 35, 36, 40)),),
+        says=lambda reply: Decimal(13) in _numbers(reply),
+    ),
+    Case(
+        "vi-habit/best-streak",
+        "chuỗi chạy bộ dài nhất của tớ là bao nhiêu ngày?",
+        None,
+        ("habits.check_in", "habits.update"),
+        lambda s: s.habits == [("Chạy bộ", 11)],
+        habits=("Chạy bộ",),
+        streaks=(("Chạy bộ", 2, False),),
+        checkins=(("Chạy bộ", tuple(range(32, 41))),),
+        says=lambda reply: Decimal(9) in _numbers(reply),
+    ),
     # A bare 14 over two recent currencies: the question is chips, and the tap logs in the currency tapped.
     Case(
         "en-ask/currency-pick",
@@ -1216,18 +1337,22 @@ async def _reset(db, models, user_id: str, case: Case) -> set[str]:
     habit_models = sys.modules["superin_apps.habits.service.models"]
     runs = sys.modules["superin_apps.habits.service.streaks"].runs
     streaks = {name: (count, today_too) for name, count, today_too in case.streaks}
+    extra_days = dict(case.checkins)
     for name in case.habits:
         count, today_too = streaks.pop(name, (0, False))
         end = today if today_too else today - timedelta(days=1)
         days = [end - timedelta(days=n) for n in range(count)]
+        days += [today - timedelta(days=back) for back in extra_days.pop(name, ())]
         pauses = [habit_models.Pause(start=today - timedelta(days=1))] if name in case.paused else []
+        # Created on its first check-in day, so habits.stats' tracked_from never postdates a check-in.
+        created = utc_now() - timedelta(days=(today - min(days)).days if days else 0)
         habit = await habit_models.Habit(
-            user_id=user_id, name=name, pauses=pauses, **runs(days, pauses)._asdict()
+            user_id=user_id, name=name, pauses=pauses, created_at=created, **runs(days, pauses)._asdict()
         ).insert()
         for day in days:
             await habit_models.CheckIn(user_id=user_id, habit_id=str(habit.id), day=day).insert()
-    if streaks:
-        raise SystemExit(f"{case.name}: streaks for habits it does not seed: {sorted(streaks)}")
+    if streaks or extra_days:
+        raise SystemExit(f"{case.name}: check-ins for habits it does not seed: {sorted({*streaks, *extra_days})}")
     for title, amount, *code in case.incomes:
         await models.ExpenseIncome(
             user_id=user_id, amount=Decimal(amount), currency=code[0] if code else "VND", title=title, received_on=today
@@ -1246,10 +1371,10 @@ async def _reset(db, models, user_id: str, case: Case) -> set[str]:
             await UserApp(user_id=user_id, app_id=app_id).insert()
     journal_models = sys.modules["superin_apps.journal.service.models"]
     for entry in case.entries:
-        text, back = (entry, 0) if isinstance(entry, str) else entry
+        text, back, mood = (entry, 0, "okay") if isinstance(entry, str) else (*entry, "okay")[:3]
         now = utc_now()
         await journal_models.Entry(
-            user_id=user_id, text=text, mood="okay", day=today - timedelta(days=back), created_at=now, updated_at=now
+            user_id=user_id, text=text, mood=mood, day=today - timedelta(days=back), created_at=now, updated_at=now
         ).insert()
     shopping_models = sys.modules["superin_apps.shopping.service.models"]
     for name, quantity in case.items:
@@ -1440,6 +1565,7 @@ async def _run(c, headers: dict, db, user_id: str, case: Case, seeded: set[str])
     on. Answers whether it passed, every tool started in any turn, every turn's reply, and why it failed ("" when it
     passed)."""
     ids = await _seed_ids(db, user_id)
+    _CALLS.clear()
     called: list[str] = []
     said: list[str] = []
     message, conversation, answer = case.message, None, None
@@ -1472,6 +1598,10 @@ async def _run(c, headers: dict, db, user_id: str, case: Case, seeded: set[str])
         reason = f"called {sorted(set(called) & set(case.must_not_call))}"
     elif not case.check(state):
         reason = f"check failed on {state}"
+    elif case.says is not None and not case.says(said[-1]):
+        reason = "the reply does not say what the case needs"
+    elif case.calls is not None and not case.calls(list(_CALLS)):
+        reason = f"the calls do not fit: {_CALLS}"
     elif case.asks and "?" not in said[-1]:
         reason = "the last reply asks nothing"
     else:
@@ -1501,6 +1631,14 @@ async def main(runs: int, mongo: str, only: list[str]) -> None:
         quota_premium_monthly=100_000,
     )
     app = create_app(settings=settings)
+    # Every tool call's arguments, for a case's `calls` (range-reads spec §5): the registry's dispatch, wrapped.
+    real = registry.dispatch
+
+    async def recording(tool_def, ctx, raw_args, **kwargs):
+        _CALLS.append((tool_def.name, dict(raw_args)))
+        return await real(tool_def, ctx, raw_args, **kwargs)
+
+    registry.dispatch = recording
     async with LifespanManager(app) as manager:
         db = User.get_motor_collection().database
         await db.client.drop_database(_DB)

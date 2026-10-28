@@ -48,7 +48,13 @@ _BUDGET_AMOUNT = {"$cond": [{"$eq": [{"$ifNull": ["$fund", None]}, None]}, "$amo
 
 
 async def totals(ctx: AppContext, month: str, *, budgeted: bool = False) -> list[CurrencyTotal]:
-    """Per currency: the month's total and its total per category, largest category first.
+    """Per currency: the month's total and its total per category, largest category first."""
+    start, end = month_range(month)
+    return await totals_between(ctx, start, end, budgeted=budgeted)
+
+
+async def totals_between(ctx: AppContext, start: date, end: date, *, budgeted: bool = False) -> list[CurrencyTotal]:
+    """`totals` over [start, end): any span of days (range-reads spec §2.2).
 
     One $group through the scoped repo. find(...).aggregate() puts the user_id + date
     filter in front as $match, so this stays per-user and stays correct past the
@@ -57,7 +63,6 @@ async def totals(ctx: AppContext, month: str, *, budgeted: bool = False) -> list
     `budgeted` gives the budget's figures (spec §4.5, ruling 6): an expense paid from a fund counts 0, while every
     currency and category the month has spending in stays listed, so the currency chips do not change.
     """
-    start, end = month_range(month)
     amount = _BUDGET_AMOUNT if budgeted else "$amount"
     rows = (
         await ctx.repo(Expense)
@@ -76,6 +81,22 @@ async def totals(ctx: AppContext, month: str, *, budgeted: bool = False) -> list
             by_category=sorted(cats, key=lambda c: c.total, reverse=True),
         )
         for currency, cats in sorted(by_currency.items())
+    ]
+
+
+async def month_totals(ctx: AppContext, start: date, end: date) -> list[dict]:
+    """[start, end)'s spending per calendar month and currency, oldest month first (range-reads spec §2.2)."""
+    key = {"currency": "$currency", "month": {"$dateToString": {"format": "%Y-%m", "date": "$spent_on"}}}
+    rows = (
+        await ctx.repo(Expense)
+        .find(Expense.spent_on >= start, Expense.spent_on < end)
+        .aggregate([{"$group": {"_id": key, "total": {"$sum": "$amount"}}}])
+        .to_list()
+    )
+    rows.sort(key=lambda r: (r["_id"]["month"], r["_id"]["currency"]))
+    return [
+        {"month": r["_id"]["month"], "currency": r["_id"]["currency"], "total": str(Decimal(str(r["total"])))}
+        for r in rows
     ]
 
 

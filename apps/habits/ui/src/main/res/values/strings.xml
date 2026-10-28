@@ -11,6 +11,7 @@
     <string name="habits_data_habits">The habits you track and the days you check in</string>
     <!-- One label per tool in service/tools.py; AppEntryConformanceTest checks the pair. -->
     <string name="habits_tool_list">Checked your habits</string>
+    <string name="habits_tool_stats">Looked at a habit\'s history</string>
     <string name="habits_tool_create">Started tracking a habit</string>
     <string name="habits_tool_update">Updated a habit</string>
     <string name="habits_tool_check_in">Logged a check-in</string>

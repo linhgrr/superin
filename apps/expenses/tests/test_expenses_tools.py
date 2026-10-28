@@ -76,9 +76,9 @@ async def test_list_is_scoped_to_a_month_and_a_category_and_capped(expenses_clie
         await t.expenses_log(c, Decimal("1"), f"Bus {i}", "transport", "USD", date(2026, 10, 2 + i))
     await t.expenses_log(c, Decimal("9"), "Dinner", "food", "USD", date(2026, 10, 1))
     await t.expenses_log(c, Decimal("9"), "Old dinner", "food", "USD", date(2026, 9, 9))
-    rows = await t.expenses_list(c, month="2026-10", category="transport", limit=2)
-    assert [r["title"] for r in rows] == ["Bus 2", "Bus 1"]
-    assert len(await t.expenses_list(c, month="2026-10", limit=500)) == 4
+    out = await t.expenses_list(c, month="2026-10", category="transport", limit=2)
+    assert [r["title"] for r in out["expenses"]] == ["Bus 2", "Bus 1"] and out["total"] == 3
+    assert len((await t.expenses_list(c, month="2026-10", limit=500))["expenses"]) == 4
 
 
 async def test_summary_has_totals_and_the_previous_month(expenses_client, expenses_user):
@@ -120,7 +120,7 @@ async def test_an_expense_miss_lists_the_newest_expenses_with_a_total(expenses_c
     first = out["candidates"][0]
     extras = ["amount", "currency", "category", "spent_on", "created_at", "fund", "fund_name"]
     assert list(first) == ["id", "name", *extras]
-    assert len(await t.expenses_list(c, month="2026-09", limit=50)) == 17
+    assert len((await t.expenses_list(c, month="2026-09", limit=50))["expenses"]) == 17
     for fn in (t.expenses_update, t.expenses_delete):
         assert "not_found lists the newest expenses" in fn.__tool__.description
 
@@ -131,7 +131,7 @@ async def test_another_users_tools_cannot_touch_my_expense(expenses_client, expe
     other = ctx("someone-else")
     assert await t.expenses_update(other, logged["id"], title="x") == not_found("expense", [])
     assert await t.expenses_delete(other, logged["id"]) == not_found("expense", [])
-    assert await t.expenses_list(other, month="2026-10") == []
+    assert (await t.expenses_list(other, month="2026-10"))["expenses"] == []
 
 
 async def test_delete_removes(expenses_client, expenses_user):
@@ -139,7 +139,7 @@ async def test_delete_removes(expenses_client, expenses_user):
     c = ctx(expenses_user)
     logged = await t.expenses_log(c, Decimal("14"), "Lunch", "food", "USD", date(2026, 10, 5))
     assert await confirmed(t.expenses_delete, c, logged["id"]) == {"deleted": logged["id"]}
-    assert await t.expenses_list(c, month="2026-10") == []
+    assert (await t.expenses_list(c, month="2026-10"))["expenses"] == []
 
 
 @pytest.mark.parametrize(
@@ -211,7 +211,7 @@ async def test_every_money_tool_needs_the_models_currency_and_writes_nothing_wit
         result = await dispatch(fn.__tool__, c, args)
         assert result.ok is False and result.error_code == "tool_invalid_arguments", fn.__tool__.name
         assert "currency" in result.serialized
-    assert await t.expenses_list(c) == []
+    assert (await t.expenses_list(c))["expenses"] == []
     assert (await t.expenses_accounts(c))["accounts"] == []
 
 
@@ -317,7 +317,7 @@ async def test_a_category_resolves_by_key_only_and_a_renamed_default_no_longer_a
         ],
     )
     assert await t.expenses_list(c, month="2026-10", category="xe") == miss
-    assert len(await t.expenses_list(c, month="2026-10")) == 2
+    assert len((await t.expenses_list(c, month="2026-10"))["expenses"]) == 2
 
 
 async def test_an_unknown_category_key_lists_every_category_and_writes_nothing(expenses_client, expenses_user):
@@ -326,7 +326,7 @@ async def test_an_unknown_category_key_lists_every_category_and_writes_nothing(e
     assert (out["error"], out["entity"], out["hint"]) == ("not_found", "category", HINTS["category"])
     assert [c["id"] for c in out["candidates"]] == ALL
     assert out["candidates"][0] == {"id": "food", "name": "Food", "emoji": None}
-    assert await t.expenses_list(ctx(expenses_user), month="2026-10") == []
+    assert (await t.expenses_list(ctx(expenses_user), month="2026-10"))["expenses"] == []
 
 
 async def test_category_tools_create_rename_and_delete_by_key(expenses_client, expenses_user, monkeypatch):
@@ -1205,7 +1205,7 @@ async def test_a_fund_miss_lists_every_fund_in_any_currency_and_writes_nothing(
     assert await t.expenses_goal_add(c, "quỹ Tết", Decimal("1")) == expected
     assert await t.expenses_goal_update(c, "0" * 24, target=Decimal("1")) == expected
     assert await t.expenses_log(c, Decimal("1"), "Kẹo", "shopping", "VND", day, fund_id="Tết") == expected
-    assert await t.expenses_list(c, month="2026-10") == []
+    assert (await t.expenses_list(c, month="2026-10"))["expenses"] == []
     assert [g["progress"] for g in (await t.expenses_goals(c))["goals"]] == ["0", "0"]
 
 
@@ -1660,7 +1660,7 @@ async def test_goal_delete_asks_first_naming_its_expenses_and_keeps_them_out_of_
     assert await confirmed(t.expenses_goal_delete, c, tet) == {"deleted": tet}
     assert await t.expenses_goals(c) == {"goals": []}
     # The expense stays, paid from a fund that has no name now, and the budget still leaves it out.
-    [row] = await t.expenses_list(c, month="2026-10")
+    [row] = (await t.expenses_list(c, month="2026-10"))["expenses"]
     assert (row["id"], row["fund"], row["fund_name"]) == (paid["id"], tet, None)
     [vnd] = (await t.expenses_summary(c, month="2026-10"))["figures"]
     assert (vnd["spent"], vnd["fund_spent"]) == ("0", "500000")
@@ -1847,7 +1847,7 @@ async def test_a_fund_in_another_currency_answers_bad_fund_and_logs_nothing(
     # Its id resolves, then the REST create's own check refuses it (tool contract v2 §2.3): a dict, never a raise.
     usd = await t.expenses_log(c, Decimal("1"), "x", "shopping", "VND", day, fund_id=trip["id"])
     assert usd == {"error": "bad_fund"}
-    assert await t.expenses_list(c, month="2026-10") == []
+    assert (await t.expenses_list(c, month="2026-10"))["expenses"] == []
     by_id = await t.expenses_log(c, Decimal("1"), "x", "shopping", "VND", day, fund_id=second)
     assert by_id["fund"] == second
 
@@ -2220,7 +2220,7 @@ async def test_every_expenses_delete_asks_first_and_names_its_target(expenses_cl
     # Other answers before any token: there is nothing to say yes to (plan ruling 15).
     assert await t.expenses_category_delete(in_chat(c, "t1"), "other") == {"error": "category_locked"}
     # Nothing was deleted or switched off.
-    assert len(await t.expenses_list(c, month="2026-10")) == 1
+    assert len((await t.expenses_list(c, month="2026-10"))["expenses"]) == 1
     assert len((await t.expenses_incomes(c, month="2026-10"))["incomes"]) == 1
     assert made["key"] in [r["key"] for r in await t.expenses_categories(c)]
     assert budgets_module().active_limits(await budgets_module().versions(c), "VND", "2026-10") is not None
@@ -2237,9 +2237,9 @@ async def test_q_finds_the_months_expenses_by_title_with_a_total(expenses_client
 
     found = await t.expenses_list(c, month="2026-10", q="pho", limit=1)
 
-    assert [r["id"] for r in found["matches"]] == [late["id"]] and found["total"] == 2
+    assert [r["id"] for r in found["expenses"]] == [late["id"]] and found["total"] == 2
     every = await t.expenses_list(c, month="2026-10", q="pho")
-    assert [r["id"] for r in every["matches"]] == [late["id"], early["id"]]
+    assert [r["id"] for r in every["expenses"]] == [late["id"], early["id"]]
 
 
 async def test_day_narrows_the_list_to_one_day(expenses_client, expenses_user):
@@ -2250,7 +2250,7 @@ async def test_day_narrows_the_list_to_one_day(expenses_client, expenses_user):
 
     listed = await t.expenses_list(c, day=date(2026, 10, 4))
 
-    assert [r["id"] for r in listed] == [lunch["id"]]
+    assert [r["id"] for r in listed["expenses"]] == [lunch["id"]]
 
 
 async def test_a_q_that_matches_nothing_lists_the_newest_expenses_with_the_search_hint(expenses_client, expenses_user):

@@ -1,9 +1,19 @@
-from datetime import date, datetime
+from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from server.sdk import CONFIRM_RULE, AppContext, confirm_gate, exists, not_found, tool
+from server.sdk import (
+    CONFIRM_RULE,
+    RANGE,
+    AppContext,
+    confirm_gate,
+    day_range,
+    exists,
+    not_found,
+    span,
+    tool,
+)
 
-from .models import Habit, HabitName
+from .models import CheckIn, Habit, HabitName
 from .streaks import (
     add_day,
     all_habits,
@@ -11,8 +21,10 @@ from .streaks import (
     delete_habit,
     in_window,
     named,
+    paused_on,
     remove_day,
     rename_habit,
+    runs,
     set_pause,
     streak,
     summaries,
@@ -21,6 +33,10 @@ from .streaks import (
     weeks,
 )
 
+# The longest range habits.stats lists check-in days for: 92 dates are about 1,000 characters, 366 would pass 5,000.
+DAYS_LISTED = 92
+# The range habits.stats answers when none is given: the last 30 days, today included.
+DEFAULT_DAYS = 30
 _DAY = " day is the user's local date, YYYY-MM-DD, today or up to 6 days back; leave it out for today."
 _RENAME = " To rename, pause or resume a habit the user already tracks use habits.update with its id."
 _RENAME_TWIN = (
@@ -74,14 +90,90 @@ async def _miss(ctx: AppContext) -> dict:
     " still alive when the last check-in was yesterday or every day since is paused), checked_today, week (the last"
     " 7 days, oldest first, true where checked in), paused (today is paused), resume_on (YYYY-MM-DD, the first day"
     " back; null while paused until the user resumes, or when not paused) and week_paused (aligned with week, true"
-    " where the day was paused)." + _RENAME,
+    " where the day was paused), best (the longest run of days ever) and total (all check-ins ever). For a count"
+    " over a period, the longest streak in a range or 'how did I do in September' use habits.stats instead." + _RENAME,
     read_only=True,
 )
 async def habits_list(ctx: AppContext) -> list[dict] | dict:
     today = _today(ctx)
     if today is None:
         return {"error": "timezone_unknown"}
-    return [s.model_dump(mode="json") for s in await summaries(ctx, await all_habits(ctx), today)]
+    habits = await all_habits(ctx)
+    # Range-reads spec §4.1: the stored counters, added to the tool's rows only; the REST summary is unchanged.
+    return [
+        s.model_dump(mode="json") | {"best": h.best, "total": h.total}
+        for h, s in zip(habits, await summaries(ctx, habits, today), strict=True)
+    ]
+
+
+def _months(start: date, end: date) -> list[str]:
+    """Every calendar month YYYY-MM from start's through the last day before end, oldest first."""
+    out, month = [], date(start.year, start.month, 1)
+    while month < end:
+        out.append(f"{month:%Y-%m}")
+        month = date(month.year + (month.month == 12), month.month % 12 + 1, 1)
+    return out
+
+
+@tool(
+    "habits.stats",
+    "How a habit went over a period: use it for 'how many times this month' ('thang nay chay may buoi'), 'my longest"
+    " streak' and 'how did I do in September'. habit_id is the id from 'Your data' (or habits.list). With no"
+    " from_day and to_day it covers the last 30 days ending today." + RANGE + " Returns id, name, from_day and"
+    " to_day (the days covered, both included), count (check-ins on those days), days_in_range (the range's days up"
+    " to today), paused_days (days"
+    " in the range the habit was paused), tracked_from (YYYY-MM-DD, the day the habit was created: days before it"
+    " have nothing to count), streak (the current run, as habits.list), best (the longest run ever, across all"
+    " history, counting pauses) and total (all check-ins ever), months (count per calendar month of the range,"
+    " oldest first, months with none included) and, when the range is at most 92 days, days (the checked days,"
+    " YYYY-MM-DD). The numbers are counted over every check-in: quote them. The result not_found lists every habit"
+    " as candidates: pick the one the user meant and call again with its id, or ask them. timezone_unknown means"
+    " the user's timezone is not known; invalid_range gives a reason.",
+    read_only=True,
+)
+async def habits_stats(
+    ctx: AppContext, habit_id: str, from_day: date | None = None, to_day: date | None = None
+) -> dict:
+    # Range-reads spec §4.2: the server counts every check-in, the model quotes.
+    today = _today(ctx)
+    if today is None:
+        return {"error": "timezone_unknown"}
+    if from_day is None and to_day is None:
+        start, end = today - timedelta(days=DEFAULT_DAYS - 1), today + timedelta(days=1)
+    else:
+        window = day_range(today, from_day, to_day)
+        if isinstance(window, dict):
+            return window
+        start, end = window
+    habit = await ctx.repo(Habit).get(habit_id)
+    if habit is None:
+        return await _miss(ctx)
+    # Bounded by the habit's age, as streaks._recompute reads it: best and total come fresh from every check-in.
+    every = sorted(c.day for c in await ctx.repo(CheckIn).find(CheckIn.habit_id == str(habit.id)).to_list())
+    inside = [d for d in every if start <= d < end]
+    created = habit.created_at if habit.created_at.tzinfo else habit.created_at.replace(tzinfo=UTC)
+    counted = runs(every, habit.pauses)
+    by_month = {m: 0 for m in _months(start, end)}
+    # The range's days that have come, so a to_day ahead of today counts no paused day yet (final review finding 5).
+    lived = max(0, (min(end, today + timedelta(days=1)) - start).days)
+    for d in inside:
+        by_month[f"{d:%Y-%m}"] += 1
+    out = {
+        "id": str(habit.id),
+        "name": habit.name,
+        **span(start, end),
+        "count": len(inside),
+        "days_in_range": lived,
+        "paused_days": sum(paused_on(habit.pauses, start + timedelta(days=i)) for i in range(lived)),
+        "tracked_from": created.astimezone(ZoneInfo(ctx.timezone)).date().isoformat(),
+        "streak": streak(habit, today),
+        "best": counted.best,
+        "total": counted.total,
+        "months": [{"month": m, "count": n} for m, n in by_month.items()],
+    }
+    if (end - start).days <= DAYS_LISTED:
+        out["days"] = [d.isoformat() for d in inside]
+    return out
 
 
 @tool(
@@ -237,4 +329,4 @@ async def habits_delete(ctx: AppContext, habit_id: str, confirm: str | None = No
     return {"deleted": target["id"]}
 
 
-TOOLS = [habits_list, habits_create, habits_update, habits_check_in, habits_undo_check_in, habits_delete]
+TOOLS = [habits_list, habits_stats, habits_create, habits_update, habits_check_in, habits_undo_check_in, habits_delete]

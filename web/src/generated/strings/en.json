@@ -524,6 +524,7 @@
   "habits_prompt_start": "I want to start a daily habit:",
   "habits_data_habits": "The habits you track and the days you check in",
   "habits_tool_list": "Checked your habits",
+  "habits_tool_stats": "Looked at a habit's history",
   "habits_tool_create": "Started tracking a habit",
   "habits_tool_update": "Updated a habit",
   "habits_tool_check_in": "Logged a check-in",

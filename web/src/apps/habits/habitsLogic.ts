@@ -121,6 +121,7 @@ export const habitCardKey = (c: HabitCard): string => `habits-card:${c.cardId ??
 export function habitsToolLabel(tool: string): string | null {
   switch (tool) {
     case "habits.list": return "habits_tool_list";
+    case "habits.stats": return "habits_tool_stats";
     case "habits.create": return "habits_tool_create";
     case "habits.update": return "habits_tool_update";
     case "habits.check_in": return "habits_tool_check_in";

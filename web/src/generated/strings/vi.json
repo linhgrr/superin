@@ -518,6 +518,7 @@
   "habits_prompt_start": "Mình muốn bắt đầu một thói quen hằng ngày:",
   "habits_data_habits": "Các thói quen bạn theo dõi và những ngày bạn điểm danh",
   "habits_tool_list": "Đã xem các thói quen",
+  "habits_tool_stats": "Đã xem lịch sử thói quen",
   "habits_tool_create": "Đã bắt đầu theo dõi một thói quen",
   "habits_tool_update": "Đã cập nhật thói quen",
   "habits_tool_check_in": "Đã điểm danh",
