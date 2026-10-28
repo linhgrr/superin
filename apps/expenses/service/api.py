@@ -17,11 +17,10 @@ from .accounts import (
 )
 from .budgets import active_limits, check_limits, versions, write_limits
 from .categories import (
-    OTHER,
-    category_keys,
     create_category,
     custom_categories_on,
     delete_category,
+    put_back_expense,
     require_key,
     restore_category,
     to_category_out,
@@ -217,17 +216,7 @@ async def delete_expense(expense_id: str, ctx: AppContext = Ctx) -> ExpenseOut:
 
 @router.post("/expenses/{expense_id}/restore", response_model=ExpenseOut)
 async def restore_expense(expense_id: ExpenseId, body: ExpenseIn, ctx: AppContext = Ctx) -> ExpenseOut:
-    # Only an expense this user deleted can come back under its id (ScopedRepo.restore); any
-    # other id is the same 404, so restore can neither probe nor squat ids.
-    fields = body.model_dump()
-    # The category may have been deleted since; its expenses live in Other now, and so does this one.
-    if fields["category"] not in await category_keys(ctx):
-        fields["category"] = OTHER
-    # `fund` comes back as DELETE answered it, unchecked (ruling 3): a deleted goal's expense stays out of the budget.
-    expense = await ctx.repo(Expense).restore(expense_id, **fields)
-    if expense is None:
-        raise AppError("expenses_not_found", status_code=404)
-    return to_out(expense, await fund_names(ctx))
+    return to_out(await put_back_expense(ctx, expense_id, body), await fund_names(ctx))
 
 
 @router.get("/assets", response_model=AssetsOut)

@@ -169,7 +169,13 @@ async def delete_account(ctx: AppContext, account_id: str) -> AccountDeleted:
         SnapshotRow(date=row.balance_date, balance=row.balance)
     ]
     out = AccountDeleted(id=str(row.id), account=to_account_out(row), created_at=row.created_at, snapshots=history)
-    if await ctx.repo(ExpenseAccount).delete(account_id) is None:
+    # The history rides in the trash item (trash spec §2.1): the same rows a REST Undo's body carries.
+    if (
+        await ctx.repo(ExpenseAccount).delete(
+            account_id, extra={"snapshots": [r.model_dump(mode="json") for r in history]}
+        )
+        is None
+    ):
         raise _not_found()  # deleted meanwhile
     await snapshots.find(AccountSnapshot.account_id == account_id).delete()
     return out

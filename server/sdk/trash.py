@@ -173,3 +173,12 @@ async def drop_from_trash(ctx: "AppContext", collection: str, item_id: str) -> b
         {"user_id": ctx.user_id, "collection": collection, "item_id": item_id}
     )
     return result.deleted_count > 0
+
+
+async def add_to_trash_extra(ctx: "AppContext", collection: str, item_id: str, extra: dict) -> None:
+    """Add keys to an item's `extra` after its delete wrote it, for what the delete only learns afterwards (the rows it
+    moved, the links it cleared). Plain BSON values only. A no-op when the item is not in the trash."""
+    await TrashItem.get_motor_collection().update_many(
+        {"user_id": ctx.user_id, "collection": collection, "item_id": item_id},
+        {"$set": {f"extra.{k}": v for k, v in extra.items()}},
+    )

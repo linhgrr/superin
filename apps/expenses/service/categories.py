@@ -2,6 +2,7 @@
 
 import secrets
 from contextlib import suppress
+from datetime import datetime
 from decimal import Decimal
 
 from beanie import PydanticObjectId
@@ -9,7 +10,7 @@ from beanie.operators import In, Set
 from pydantic import ValidationError
 from pymongo.errors import DuplicateKeyError
 
-from server.sdk import AppContext, AppError
+from server.sdk import AppContext, AppError, add_to_trash_extra
 
 from .budgets import plain_amount, versions
 from .models import (
@@ -19,6 +20,7 @@ from .models import (
     Expense,
     ExpenseBudget,
     ExpenseCategory,
+    ExpenseIn,
     MovedLimit,
     to_mongo,
 )
@@ -169,16 +171,49 @@ async def delete_category(ctx: AppContext, key: str) -> CategoryDeleted:
     moved = [e.id for e in await expenses.find(Expense.category == key).to_list()]
     if moved:
         await expenses.find(In(Expense.id, moved)).update(Set({Expense.category: OTHER}))
-    return CategoryDeleted(
+    out = CategoryDeleted(
         id=str(gone.id),
         position=gone.position,
         category=to_category_out(gone),
         moved_expense_ids=[str(i) for i in moved],
         moved_limits=await _fold_limits(ctx, key),
     )
+    # What the delete moved, for the trash's restore (trash spec §2.1): the same body the REST Undo takes.
+    await add_to_trash_extra(
+        ctx,
+        "expenses.categories",
+        out.id,
+        {
+            "moved_expense_ids": out.moved_expense_ids,
+            "moved_limits": [m.model_dump(mode="json") for m in out.moved_limits],
+        },
+    )
+    return out
 
 
-async def restore_category(ctx: AppContext, key: str, body: CategoryDeleted) -> ExpenseCategory:
+async def put_back_expense(
+    ctx: AppContext, expense_id: str, body: ExpenseIn, created_at: datetime | None = None
+) -> Expense:
+    """The one-time Undo of an expense, for the REST route and the trash (trash spec §2.1)."""
+    # Only an expense this user deleted can come back under its id (ScopedRepo.restore); any
+    # other id is the same 404, so restore can neither probe nor squat ids.
+    fields = body.model_dump()
+    # The category may have been deleted since; its expenses live in Other now, and so does this one.
+    if fields["category"] not in await category_keys(ctx):
+        fields["category"] = OTHER
+    # The trash keeps the original created_at; the REST body carries none.
+    if created_at is not None:
+        fields["created_at"] = created_at
+    # `fund` comes back as DELETE answered it, unchecked (ruling 3): a deleted goal's expense stays out of the budget.
+    expense = await ctx.repo(Expense).restore(expense_id, **fields)
+    if expense is None:
+        raise AppError("expenses_not_found", status_code=404)
+    return expense
+
+
+async def restore_category(
+    ctx: AppContext, key: str, body: CategoryDeleted, created_at: datetime | None = None
+) -> ExpenseCategory:
     if body.category.key != key:
         raise _not_found()
     # The body is the client's word: check all of it before restore() claims the one-time marker.
@@ -195,8 +230,10 @@ async def restore_category(ctx: AppContext, key: str, body: CategoryDeleted) -> 
     if len(live) >= CATEGORY_CAP:
         raise AppError("expenses_category_limit", status_code=409)
     # ScopedRepo.restore brings back only a document this user deleted, once (wave-2 §1.4).
+    # The trash keeps the original created_at; the REST body carries none.
+    kept = {} if created_at is None else {"created_at": created_at}
     row = await ctx.repo(ExpenseCategory).restore(
-        body.id, key=key, name=fields.name, emoji=fields.emoji, position=body.position
+        body.id, key=key, name=fields.name, emoji=fields.emoji, position=body.position, **kept
     )
     if row is None:
         raise _not_found()

@@ -12,6 +12,7 @@ from server.sdk import (
     AppContext,
     AppError,
     SearchQuery,
+    add_to_trash_extra,
     confirm_gate,
     day_range,
     exists,
@@ -1085,9 +1086,13 @@ async def expenses_account_delete(ctx: AppContext, account_id: str, confirm: str
         return await _account_miss(ctx)
     # The tool has no Undo to restore a link for (the REST delete keeps it for its Undo): clear it, so the fund reads
     # unlinked and a later goal_update does not fail with goal_account.
+    unlinked: list[str] = []
     for fund in await user_goals(ctx):
         if fund.account_id == target["id"]:
             await ctx.repo(ExpenseGoal).update(str(fund.id), {"account_id": None})
+            unlinked.append(str(fund.id))
+    # The funds it unlinked, so the trash's restore can link them again (trash spec §2.1).
+    await add_to_trash_extra(ctx, "expenses.accounts", target["id"], {"linked_goals": unlinked})
     return {"deleted": target["id"], "funds_following": following}
 
 

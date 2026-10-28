@@ -20,7 +20,7 @@ from server.sdk.resolve import (
 )
 from server.sdk.schedules import Repeat, Schedule
 from server.sdk.tools import ToolDef, tool
-from server.sdk.trash import TrashItem, TrashKind, drop_from_trash, put_in_trash
+from server.sdk.trash import TrashItem, TrashKind, add_to_trash_extra, drop_from_trash, put_in_trash
 from server.sdk.triggers import TriggerEvent
 
 __all__ = [
@@ -49,6 +49,7 @@ __all__ = [
     "TrashKind",
     "TriggerEvent",
     "UtcMillis",
+    "add_to_trash_extra",
     "as_utc",
     "confirm_gate",
     "day_range",

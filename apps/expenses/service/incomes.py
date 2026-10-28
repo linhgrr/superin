@@ -1,7 +1,7 @@
 """Income-lite (Phase 4 spec §1, §3): money the user received, a dated amount with a title. Nothing here moves an
 account's balance or the net worth, and an income never enters a CurrencyTotal: ledger.month_figures reads it."""
 
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
 from server.sdk import AppContext, AppError
@@ -73,12 +73,16 @@ async def delete_income(ctx: AppContext, income_id: str) -> IncomeOut:
     return to_income_out(row)
 
 
-async def restore_income(ctx: AppContext, income_id: str, body: IncomeIn) -> ExpenseIncome:
+async def restore_income(
+    ctx: AppContext, income_id: str, body: IncomeIn, created_at: datetime | None = None
+) -> ExpenseIncome:
     # The body is the client's word: checked before restore() claims the one-time marker, so a refused body leaves the
     # Undo usable (ruling 11). ScopedRepo.restore brings back only an income this user deleted, once; a live id,
     # another user's, an expired marker and a never-existing id are all the same 404.
     check_day(body.received_on)
-    row = await ctx.repo(ExpenseIncome).restore(income_id, **_fields(body))
+    # The trash keeps the original created_at (trash spec §2.1); the REST body carries none.
+    kept = {} if created_at is None else {"created_at": created_at}
+    row = await ctx.repo(ExpenseIncome).restore(income_id, **_fields(body), **kept)
     if row is None:
         raise _not_found()
     return row

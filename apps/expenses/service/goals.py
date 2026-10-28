@@ -303,6 +303,11 @@ async def restore_goal(ctx: AppContext, goal_id: str, body: GoalDeleted) -> Expe
         )
     except ValidationError:
         raise _not_found() from None
+    return await put_back_goal(ctx, goal_id, fields, body.created_at)
+
+
+async def put_back_goal(ctx: AppContext, goal_id: str, fields: GoalIn, created_at: datetime) -> ExpenseGoal:
+    """The restore past its body checks: the REST Undo and the trash (trash spec §2.1) both end here."""
     accounts = await user_accounts(ctx)
     # A link whose account has gone since the delete comes back unlinked: the Undo is the fund's (deviation 6).
     if fields.account_id is not None and resolve_account(fields, accounts) is None:
@@ -311,7 +316,7 @@ async def restore_goal(ctx: AppContext, goal_id: str, body: GoalDeleted) -> Expe
     if await ctx.repo(ExpenseGoal).count() >= GOAL_CAP:
         raise AppError("expenses_goal_limit", status_code=409)
     # ScopedRepo.restore brings back only a goal this user deleted, once (wave-2 §1.4).
-    row = await ctx.repo(ExpenseGoal).restore(goal_id, **_fields(fields), created_at=body.created_at)
+    row = await ctx.repo(ExpenseGoal).restore(goal_id, **_fields(fields), created_at=created_at)
     if row is None:
         raise _not_found()
     return row
