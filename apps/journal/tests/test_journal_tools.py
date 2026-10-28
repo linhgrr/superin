@@ -42,7 +42,7 @@ async def test_the_text_is_stored_byte_for_byte(journal_client, journal_user):
     t, c = tools(), ctx(journal_user)
     out = await t.journal_write(c, VIETNAMESE, "good", date(2026, 10, 5))
     assert out["text"].encode("utf-8") == VIETNAMESE.encode("utf-8")
-    listed = await t.journal_list(c, month="2026-10")
+    listed = (await t.journal_list(c, month="2026-10"))["entries"]
     assert listed[0]["text"].encode("utf-8") == VIETNAMESE.encode("utf-8")
 
 
@@ -73,8 +73,8 @@ async def test_today_is_the_zones_date_and_the_entry_lands_in_that_month(journal
     monkeypatch.setattr(t, "datetime", Frozen)
     c = ctx(journal_user)
     assert (await t.journal_write(c, RUN, "good"))["day"] == "2026-11-01"
-    assert await t.journal_list(c, month="2026-10") == []
-    assert [e["day"] for e in await t.journal_list(c)] == ["2026-11-01"]
+    assert (await t.journal_list(c, month="2026-10"))["entries"] == []
+    assert [e["day"] for e in (await t.journal_list(c))["entries"]] == ["2026-11-01"]
 
 
 async def test_without_a_zone_a_day_must_be_given(journal_client, journal_user):
@@ -83,7 +83,7 @@ async def test_without_a_zone_a_day_must_be_given(journal_client, journal_user):
     assert await t.journal_write(no_zone, RUN, "good") == {"error": "timezone_unknown"}
     assert await t.journal_list(no_zone) == {"error": "timezone_unknown"}
     assert (await t.journal_write(no_zone, RUN, "good", date(2026, 10, 2)))["day"] == "2026-10-02"
-    assert len(await t.journal_list(no_zone, month="2026-10")) == 1
+    assert len((await t.journal_list(no_zone, month="2026-10"))["entries"]) == 1
 
 
 async def test_tools_refuse_a_future_date_against_the_users_today(journal_client, journal_user, monkeypatch):
@@ -97,8 +97,8 @@ async def test_tools_refuse_a_future_date_against_the_users_today(journal_client
     assert (await t.journal_update(c, ok["id"], day=date(2026, 10, 4)))["day"] == "2026-10-04"
     # Moving an entry across months takes it out of the old month's list and into the new one.
     assert (await t.journal_update(c, ok["id"], day=date(2026, 9, 30)))["day"] == "2026-09-30"
-    assert await t.journal_list(c, month="2026-10") == []
-    assert [r["id"] for r in await t.journal_list(c, month="2026-09")] == [ok["id"]]
+    assert (await t.journal_list(c, month="2026-10"))["entries"] == []
+    assert [r["id"] for r in (await t.journal_list(c, month="2026-09"))["entries"]] == [ok["id"]]
 
 
 async def test_without_a_zone_the_bound_is_utc_today_plus_one(journal_client, journal_user, monkeypatch):
@@ -122,10 +122,14 @@ async def test_list_is_newest_first_scoped_to_a_month_and_capped(journal_client,
     for i in range(1, 26):
         await t.journal_write(c, f"day {i}", "okay", date(2026, 9, i))
     await t.journal_write(c, "august", "okay", date(2026, 8, 31))
-    assert [r["text"] for r in await t.journal_list(c, month="2026-09", limit=3)] == ["day 25", "day 24", "day 23"]
-    assert len(await t.journal_list(c, month="2026-09")) == 10
-    assert len(await t.journal_list(c, month="2026-09", limit=500)) == 20
-    assert [r["text"] for r in await t.journal_list(c, month="2026-08")] == ["august"]
+    assert [r["text"] for r in (await t.journal_list(c, month="2026-09", limit=3))["entries"]] == [
+        "day 25",
+        "day 24",
+        "day 23",
+    ]
+    assert len((await t.journal_list(c, month="2026-09"))["entries"]) == 10
+    assert len((await t.journal_list(c, month="2026-09", limit=500))["entries"]) == t.LIST_CAP
+    assert [r["text"] for r in (await t.journal_list(c, month="2026-08"))["entries"]] == ["august"]
 
 
 async def test_long_text_is_excerpted_in_the_list_and_on_the_card(journal_client, journal_user):
@@ -138,10 +142,10 @@ async def test_long_text_is_excerpted_in_the_list_and_on_the_card(journal_client
     assert len(excerpt) == 200 and excerpt.endswith("…") and long.startswith(excerpt[:-1])
     title = out["display"]["title"]
     assert len(title) == 80 and title == "x" * 79 + "…"
-    row = (await t.journal_list(c, month="2026-10"))[0]
+    row = (await t.journal_list(c, month="2026-10"))["entries"][0]
     assert row["text"] == excerpt and row["truncated"] is True
     short = await t.journal_write(c, "y" * 200, "low", date(2026, 10, 4))
-    assert (await t.journal_list(c, month="2026-10"))[1]["truncated"] is False
+    assert (await t.journal_list(c, month="2026-10"))["entries"][1]["truncated"] is False
     assert short["display"]["params"]["excerpt"] == "y" * 200
 
 
@@ -183,7 +187,7 @@ async def test_another_users_tools_cannot_touch_my_entry(journal_client, journal
     other = ctx("someone-else")
     assert await t.journal_update(other, saved["id"], mood="bad") == not_found("entry", [])
     assert await t.journal_delete(other, saved["id"]) == not_found("entry", [])
-    assert await t.journal_list(other, month="2026-10") == []
+    assert (await t.journal_list(other, month="2026-10"))["entries"] == []
 
 
 async def test_delete_removes_and_answers_the_stored_id(journal_client, journal_user):
@@ -191,7 +195,7 @@ async def test_delete_removes_and_answers_the_stored_id(journal_client, journal_
     c = ctx(journal_user)
     saved = await t.journal_write(c, RUN, "good", date(2026, 10, 5))
     assert await confirmed(t.journal_delete, c, saved["id"].upper()) == {"deleted": saved["id"]}
-    assert await t.journal_list(c, month="2026-10") == []
+    assert (await t.journal_list(c, month="2026-10"))["entries"] == []
 
 
 @pytest.mark.parametrize(
@@ -248,7 +252,7 @@ async def test_get_reads_the_whole_entry_and_a_miss_lists_candidates(journal_cli
 async def test_sending_the_lists_excerpt_back_writes_nothing(journal_client, journal_user):
     t, c = tools(), ctx(journal_user)
     saved = await t.journal_write(c, LONG, "good", date(2026, 10, 5))
-    row = (await t.journal_list(c, month="2026-10"))[0]
+    row = (await t.journal_list(c, month="2026-10"))["entries"][0]
     assert row["truncated"] is True
     assert await t.journal_update(c, saved["id"], text=row["text"]) == {"error": "excerpt_sent", "hint": EXCERPT_SENT}
     assert (await t.journal_get(c, saved["id"]))["text"] == LONG
@@ -282,7 +286,7 @@ async def test_update_checks_run_in_the_specs_order(journal_client, journal_user
     monkeypatch.setattr(t, "_today", lambda c: date(2026, 10, 5))
     c = ctx(journal_user)
     saved = await t.journal_write(c, LONG, "good", date(2026, 10, 5))
-    excerpt = (await t.journal_list(c, month="2026-10"))[0]["text"]
+    excerpt = (await t.journal_list(c, month="2026-10"))["entries"][0]["text"]
     tomorrow = date(2026, 10, 6)
     # future_date, then text_and_append, then the miss, then excerpt_sent (audit A1 §1.2).
     assert await t.journal_update(c, "0" * 24, text="a", append="b", day=tomorrow) == {"error": "future_date"}
@@ -300,18 +304,18 @@ async def test_a_full_list_and_a_full_miss_fit_the_dispatchers_cap(journal_clien
     longest_mood = max(get_args(m.Mood), key=len)
     await m.Entry.insert_many(
         [
-            m.Entry(user_id=journal_user, text="x" * text_cap, mood=longest_mood, day=date(2026, 9, d))
+            m.Entry(user_id=journal_user, text="ệ" * text_cap, mood=longest_mood, day=date(2026, 9, d))
             for d in range(1, 26)
         ]
     )
     c = ctx(journal_user)
     listed = await dispatch(t.journal_list.__tool__, c, {"month": "2026-09", "limit": t.LIST_CAP})
-    assert len(listed.payload) == t.LIST_CAP, "the page must be full, or this measures nothing"
+    assert len(listed.payload["entries"]) == t.LIST_CAP, "the page must be full, or this measures nothing"
     assert listed.ok and not listed.truncated and len(listed.serialized) <= DEFAULT_MAX_RESULT_CHARS
     miss = await dispatch(t.journal_update.__tool__, c, {"entry_id": "0" * 24, "mood": "bad"})
     assert miss.error_code == "not_found" and len(miss.payload["candidates"]) == t.MISS_ROWS
     assert miss.payload["total"] == 25 and not miss.truncated
-    whole = await dispatch(t.journal_get.__tool__, c, {"entry_id": listed.payload[0]["id"]})
+    whole = await dispatch(t.journal_get.__tool__, c, {"entry_id": listed.payload["entries"][0]["id"]})
     assert len(whole.payload["text"]) == text_cap and not whole.truncated
 
 
@@ -361,7 +365,7 @@ async def test_delete_asks_first_with_the_entry_and_refuses_a_bad_token(journal_
     assert (asked["error"], asked["target"]["id"], asked["target"]["name"]) == ("confirm_needed", saved["id"], RUN)
     assert asked["hint"] == CONFIRM_HINT
     assert [r["error"] for r in await refusals(t.journal_delete, c, saved["id"])] == ["confirm_needed"] * 2
-    assert len(await t.journal_list(c, month="2026-10")) == 1
+    assert len((await t.journal_list(c, month="2026-10"))["entries"]) == 1
 
 
 async def test_q_searches_the_last_12_months_by_default_with_a_total(journal_client, journal_user, monkeypatch):
@@ -375,9 +379,9 @@ async def test_q_searches_the_last_12_months_by_default_with_a_total(journal_cli
 
     found = await t.journal_list(c, q="da lat")
 
-    assert [e["id"] for e in found["matches"]] == [recent["id"], edge["id"]] and found["total"] == 2
+    assert [e["id"] for e in found["entries"]] == [recent["id"], edge["id"]] and found["total"] == 2
     one = await t.journal_list(c, q="da lat", limit=1)
-    assert [e["id"] for e in one["matches"]] == [recent["id"]] and one["total"] == 2
+    assert [e["id"] for e in one["entries"]] == [recent["id"]] and one["total"] == 2
 
 
 async def test_q_with_a_month_searches_only_that_month(journal_client, journal_user):
@@ -387,7 +391,7 @@ async def test_q_with_a_month_searches_only_that_month(journal_client, journal_u
 
     found = await t.journal_list(c, month="2026-10", q="chay")
 
-    assert [e["id"] for e in found["matches"]] == [october["id"]] and found["total"] == 1
+    assert [e["id"] for e in found["entries"]] == [october["id"]] and found["total"] == 1
 
 
 async def test_q_matches_past_the_list_excerpt(journal_client, journal_user):
@@ -396,7 +400,7 @@ async def test_q_matches_past_the_list_excerpt(journal_client, journal_user):
 
     found = await t.journal_list(c, month="2026-10", q="hoa sen")
 
-    assert [(e["id"], e["truncated"]) for e in found["matches"]] == [(long["id"], True)]
+    assert [(e["id"], e["truncated"]) for e in found["entries"]] == [(long["id"], True)]
 
 
 async def test_a_q_that_matches_nothing_lists_the_newest_entries_with_the_search_hint(journal_client, journal_user):
@@ -504,3 +508,72 @@ async def test_replace_refuses_a_result_past_the_cap_before_building_it(journal_
     # The one-pass build keeps the text between the matches.
     many = await t.journal_write(c, "x-y-z", "okay", date(2026, 10, 5))
     assert (await t.journal_replace(c, many["id"], old="-", new=" + ", all=True))["text"] == "x + y + z"
+
+
+async def test_a_range_counts_moods_and_days_over_every_entry_not_only_the_rows(journal_client, journal_user):
+    # Range-reads spec §3: 30 entries over 10 days, rows capped, the counts cover all of them.
+    t, c = tools(), ctx(journal_user)
+    for i in range(30):
+        await t.journal_write(c, f"entry {i}", "good" if i % 3 else "low", date(2026, 10, 1 + i % 10))
+    await t.journal_write(c, "outside", "bad", date(2026, 10, 20))
+
+    out = await t.journal_list(c, from_day=date(2026, 10, 1), to_day=date(2026, 10, 10), limit=5)
+
+    assert (out["from_day"], out["to_day"]) == ("2026-10-01", "2026-10-10")
+    assert len(out["entries"]) == 5 and out["total"] == 30 and out["days_written"] == 10
+    assert out["moods"] == {"great": 0, "good": 20, "okay": 0, "low": 10, "bad": 0}
+    assert "complete" not in out
+
+
+async def test_an_empty_range_answers_zeros_not_a_miss(journal_client, journal_user):
+    out = await tools().journal_list(ctx(journal_user), from_day=date(2026, 1, 1), to_day=date(2026, 1, 7))
+    assert out["entries"] == [] and out["total"] == 0 and out["days_written"] == 0
+    assert out["moods"] == {"great": 0, "good": 0, "okay": 0, "low": 0, "bad": 0}
+
+
+async def test_a_month_answers_its_days_and_the_default_is_this_month(journal_client, journal_user, monkeypatch):
+    t, c = tools(), ctx(journal_user)
+    monkeypatch.setattr(t, "_today", lambda ctx: date(2026, 10, 27))
+    await t.journal_write(c, "a", "great", date(2026, 10, 5))
+    await t.journal_write(c, "b", "okay", date(2026, 9, 5))
+
+    out = await t.journal_list(c)
+
+    assert (out["from_day"], out["to_day"], out["total"]) == ("2026-10-01", "2026-10-31", 1)
+    assert out["moods"]["great"] == 1 and out["days_written"] == 1
+
+
+async def test_a_bad_period_is_refused(journal_client, journal_user):
+    t, c = tools(), ctx(journal_user)
+    both = await t.journal_list(c, month="2026-10", from_day=date(2026, 10, 1))
+    assert both["error"] == "invalid_range"
+    assert (await t.journal_list(c, to_day=date(2026, 10, 1)))["error"] == "invalid_range"
+    assert (await t.journal_list(c, from_day=date(2026, 10, 2), to_day=date(2026, 10, 1)))["error"] == "invalid_range"
+    no_zone = ctx(journal_user, None)
+    assert await t.journal_list(no_zone, from_day=date(2026, 10, 1)) == {"error": "timezone_unknown"}
+
+
+async def test_q_with_a_range_counts_only_the_matches_and_names_the_search_span(
+    journal_client, journal_user, monkeypatch
+):
+    t, c = tools(), ctx(journal_user)
+    monkeypatch.setattr(t, "_today", lambda ctx: date(2026, 10, 27))
+    await t.journal_write(c, "Đi Đà Lạt", "great", date(2026, 10, 5))
+    await t.journal_write(c, "Lại Đà Lạt", "great", date(2026, 10, 5))
+    await t.journal_write(c, "Ở nhà", "low", date(2026, 10, 6))
+
+    ranged = await t.journal_list(c, q="da lat", from_day=date(2026, 10, 1), to_day=date(2026, 10, 7))
+    assert (ranged["total"], ranged["days_written"], ranged["moods"]["great"], ranged["moods"]["low"]) == (2, 1, 2, 0)
+    unbounded = await t.journal_list(c, q="da lat")
+    assert (unbounded["from_day"], unbounded["to_day"]) == ("2025-11-01", "2026-10-31")
+
+
+async def test_a_q_scan_that_hits_the_cap_says_it_is_incomplete(journal_client, journal_user, monkeypatch):
+    t, c = tools(), ctx(journal_user)
+    monkeypatch.setattr(t, "SCAN_CAP", 2)
+    for d in (1, 2, 3):
+        await t.journal_write(c, "walk", "good", date(2026, 10, d))
+
+    out = await t.journal_list(c, month="2026-10", q="walk")
+
+    assert out["total"] == 2 and out["complete"] is False

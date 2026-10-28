@@ -1,8 +1,9 @@
 from datetime import date
+from typing import get_args
 
 from server.sdk import AppContext, utc_now
 
-from .models import Entry, to_mongo
+from .models import Entry, Mood, to_mongo
 
 
 def month_range(month: str) -> tuple[date, date]:
@@ -29,6 +30,23 @@ async def entries_between(ctx: AppContext, start: date, end: date, limit: int) -
         .limit(limit)
         .to_list()
     )
+
+
+async def mood_counts(ctx: AppContext, start: date, end: date) -> tuple[dict[str, int], int]:
+    """Every Mood's entry count (0 when none) and the number of distinct days, over all entries on [start, end)."""
+    repo = ctx.repo(Entry)
+    grouped = (
+        await repo.find(Entry.day >= start, Entry.day < end)
+        .aggregate([{"$group": {"_id": "$mood", "n": {"$sum": 1}}}])
+        .to_list()
+    )
+    days = (
+        await repo.find(Entry.day >= start, Entry.day < end)
+        .aggregate([{"$group": {"_id": "$day"}}, {"$count": "n"}])
+        .to_list()
+    )
+    counts = {g["_id"]: g["n"] for g in grouped}
+    return {mood: counts.get(mood, 0) for mood in get_args(Mood)}, days[0]["n"] if days else 0
 
 
 async def insert_entry(ctx: AppContext, **fields) -> Entry:
