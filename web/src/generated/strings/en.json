@@ -102,6 +102,8 @@
   "chat_step_failed": "Couldn't finish · %1$s",
   "chat_step_waiting": "Waiting for you · %1$s",
   "chat_step_asked": "Asked you · %1$s",
+  "chat_step_trash_list": "Looked in the trash",
+  "chat_step_trash_restore": "Restored from the trash",
   "chat_ask_other": "Other…",
   "chat_ask_send": "Send",
   "cd_superin_thinking": "Superin is thinking",

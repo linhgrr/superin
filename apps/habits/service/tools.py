@@ -309,7 +309,8 @@ async def habits_undo_check_in(ctx: AppContext, habit_id: str, day: date | None 
     "habits.delete",
     "Delete a habit and its whole check-in history, by its id (from 'Your data' or habits.list). Only when the user"
     " asks to stop"
-    " tracking it: this cannot be undone. Returns the deleted id. " + CONFIRM_RULE + " The result not_found lists"
+    " tracking it. Returns the deleted id."
+    " It stays in the trash for 30 days: trash.restore puts it back. " + CONFIRM_RULE + " The result not_found lists"
     " every habit as candidates: pick the one the user meant, or ask them. To take back one day's check-in use"
     " habits.undo_check_in instead. If the user wants a break for a while, use habits.update with paused=true"
     " instead: it keeps the streak.",

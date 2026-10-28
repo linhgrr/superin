@@ -65,6 +65,7 @@ from server.agent.platform_tools import (
 )
 from server.agent.protocol import ChatEvent, ChatRequest
 from server.agent.registry import build_toolset, wire_name
+from server.agent.trash_tools import RESTORE_TOOL
 from server.config import Settings
 from server.errors import AppError
 from server.logging_config import get_logger
@@ -489,8 +490,10 @@ async def run_turn(
                     call_card = event.card
                 elif event.type == "tool_finished":
                     tool_def = defs.get(event.tool or "")
-                    # What the agent *did* (spec §5): reads and failures change nothing.
-                    if event.ok and tool_def is not None and not tool_def.read_only:
+                    # What the agent *did* (spec §5): reads and failures change nothing. A restore brings back
+                    # what an app already logged as deleted, and "trash" is no app the Activity screen can name,
+                    # so it keeps its trace step and leaves no row (trash plan, task 5).
+                    if event.ok and tool_def is not None and not tool_def.read_only and tool_def.name != RESTORE_TOOL:
                         actions.append((tool_def.name, call_card))
                     call_card = None
                 elif event.type == "app_suggestion" and event.app_id and event.app_id not in suggested:

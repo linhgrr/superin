@@ -190,7 +190,8 @@ async def shopping_check(ctx: AppContext, item_ids: ItemIds, checked: bool = Tru
     "shopping.remove",
     "Delete items from the shopping list for good, by their ids (from shopping.list), when the user no longer wants"
     " them; use shopping.check for items bought. A bought item's id is in shopping.list with include_checked=true."
-    " Returns removed; removed lists only the items this call deleted. "
+    " Returns removed; removed lists only the items this call deleted."
+    " They stay in the trash for 30 days: trash.restore puts them back. "
     + CONFIRM_RULE
     + " One token covers every id in the call, and confirm_needed's target lists the items. When any id matches no"
     " item, nothing changed: the result is the not_found error with candidates (the newest items still to buy) and"
@@ -226,7 +227,8 @@ async def shopping_remove(ctx: AppContext, item_ids: ItemIds, confirm: str | Non
 @tool(
     "shopping.clear_checked",
     "Remove every bought (checked) item from the shopping list, only when the user asks. Returns removed, how many;"
-    " removed 0 means nothing was bought and nothing was asked. "
+    " removed 0 means nothing was bought and nothing was asked."
+    " They stay in the trash for 30 days: trash.restore puts them back. "
     + CONFIRM_RULE
     + " confirm_needed's target has count and the bought items; if the list changed since, the call asks again.",
 )

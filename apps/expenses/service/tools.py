@@ -536,7 +536,8 @@ async def expenses_update(
 
 @tool(
     "expenses.delete",
-    "Remove one logged expense by its id (from expenses.list), only when the user asks. Returns the deleted id. "
+    "Remove one logged expense by its id (from expenses.list), only when the user asks. Returns the deleted id."
+    + " It stays in the trash for 30 days: trash.restore puts it back. "
     + CONFIRM_RULE
     + _EXPENSE_MISS
     + _NOT_AN_INCOME_EDIT,
@@ -600,7 +601,8 @@ async def expenses_category_update(
     "expenses.category_delete",
     "Delete a category by its key (from 'Your data' or expenses.categories), only when the user asks; its expenses"
     " move to Other."
-    " Other itself cannot be deleted: category_locked. Returns deleted (the key) and moved_expenses, how many moved. "
+    " Other itself cannot be deleted: category_locked. Returns deleted (the key) and moved_expenses, how many moved."
+    + " It stays in the trash for 30 days: trash.restore puts it back. "
     + CONFIRM_RULE
     + " An unknown key answers not_found with the user's categories as candidates; each candidate's id is a key.",
 )
@@ -1064,7 +1066,10 @@ async def expenses_account_update(
     " user asks to remove it. Its balance history is deleted with it, and it leaves the net worth. Expenses and loans"
     " do not change." + _FOLLOWING + " Each such fund is kept and reads unlinked afterwards: its progress is then the"
     " money put into it less what was spent from it; tell the user. funds_following is in the confirm target and in"
-    " the result. Returns deleted (its id) and funds_following. " + CONFIRM_RULE + _ACCOUNT_MISS,
+    " the result. Returns deleted (its id) and funds_following."
+    + " It stays in the trash for 30 days: trash.restore puts it back. "
+    + CONFIRM_RULE
+    + _ACCOUNT_MISS,
 )
 async def expenses_account_delete(ctx: AppContext, account_id: str, confirm: str | None = None) -> dict:
     row = await ctx.repo(ExpenseAccount).get(account_id)
@@ -1152,7 +1157,10 @@ _LOAN_DELETE = (
     ' ("xoa khoan cho Nam muon di, nhap trung"). A loan that was paid back is not deleted: record that with'
     " expenses.repay. Its repayments go with it, and it leaves the net"
     " worth: what is lent or borrowed no longer counts. The confirm target carries its amount and repayment_count,"
-    " how many repayments it has. Returns deleted (its id). " + CONFIRM_RULE + _LOAN_MISS
+    " how many repayments it has. Returns deleted (its id)."
+    + " It stays in the trash for 30 days: trash.restore puts it back. "
+    + CONFIRM_RULE
+    + _LOAN_MISS
 )
 
 
@@ -1430,7 +1438,10 @@ _GOAL_DELETE = (
     " account's balance changes. The months it was saved in show more money left, as money put into the fund no longer"
     " counts as set aside. Expenses paid from it are kept: they read as paid from a fund with no name, and"
     " still stay out of the month's budget. expenses_from_it in the confirm target is how many there are. Returns"
-    " deleted (its id). " + CONFIRM_RULE + _FUND_MISS
+    " deleted (its id)."
+    + " It stays in the trash for 30 days: trash.restore puts it back. "
+    + CONFIRM_RULE
+    + _FUND_MISS
 )
 _RENAME_TWIN = (
     "Another fund already has that name; nothing changed. Tell the user, and ask for another name or whether they"
@@ -1803,7 +1814,10 @@ async def expenses_income_update(
 @tool(
     "expenses.income_delete",
     "Delete an income for good, by its id (from expenses.incomes or expenses.income's result), only when the user"
-    " asks to remove it. Returns deleted (its id) and the income as it was. " + CONFIRM_RULE + _INCOME_MISS,
+    " asks to remove it. Returns deleted (its id) and the income as it was."
+    + " It stays in the trash for 30 days: trash.restore puts it back. "
+    + CONFIRM_RULE
+    + _INCOME_MISS,
 )
 async def expenses_income_delete(ctx: AppContext, income_id: str, confirm: str | None = None) -> dict:
     row = await ctx.repo(ExpenseIncome).get(income_id)

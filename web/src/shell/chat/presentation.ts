@@ -42,8 +42,16 @@ export type StepLabel =
   | { kind: "usedApp"; appId: string }
   | { kind: "raw"; tool: string };
 
+/** The platform's own tools: no app owns them, so their labels come before the app lookup. */
+const PLATFORM_STEP_LABELS: Record<string, string> = {
+  "trash.list": "chat_step_trash_list",
+  "trash.restore": "chat_step_trash_restore",
+};
+
 /** What one step reads: the plugin's own label, else "Used <app>", else the raw tool. */
 export function stepLabel(tool: string, bundled: Record<string, AppEntry>, catalogueIds: readonly string[]): StepLabel {
+  const platform = PLATFORM_STEP_LABELS[readableToolName(tool)];
+  if (platform) return { kind: "known", key: platform };
   const appId = appIdOfTool(tool, [...Object.keys(bundled), ...catalogueIds]);
   if (appId === null) return { kind: "raw", tool };
   const key = bundled[appId]?.toolLabel?.(readableToolName(tool));

@@ -85,6 +85,12 @@ test("a step reads its plugin's label, then the app's name, then the raw tool", 
   expect(doneStepText("web_search", bundled, apps, t)).toBe("Used web_search");
 });
 
+test("the trash tools read as platform steps before any app lookup", () => {
+  const { t } = makeTranslator("en");
+  expect(stepLabel("trash__list", {}, ["trash"])).toEqual({ kind: "known", key: "chat_step_trash_list" });
+  expect(doneStepText("trash.restore", {}, [], t)).toBe("Restored from the trash");
+});
+
 test("apps used are distinct and in order of first use", () => {
   const steps = ["reminders.add", "todo.add", "reminders.list", "web_search"].map((tool) => ({ tool, ok: null }));
   expect(appsUsed(steps, ["todo", "reminders"])).toEqual(["reminders", "todo", "web_search"]);

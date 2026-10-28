@@ -309,7 +309,8 @@ async def reminders_update(
 @tool(
     "reminders.delete",
     "Delete one reminder by its id (from 'Your data' or reminders.list), only when the user asks. Returns the"
-    " deleted id. "
+    " deleted id."
+    " It stays in the trash for 30 days: trash.restore puts it back. "
     + CONFIRM_RULE
     + " The result not_found lists the reminders as candidates: pick the one the user meant and call again with its"
     " id, or ask them. To change a reminder instead, use reminders.update; never delete it and add it again.",
