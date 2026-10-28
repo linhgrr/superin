@@ -19,6 +19,7 @@ from pymongo import ReturnDocument
 from server.auth.tokens import verify_access_token
 from server.errors import AppError
 from server.sdk.schedules import Repeat, Schedule
+from server.sdk.trash import TrashItem, kind_of, write_trash
 
 TDoc = TypeVar("TDoc", bound=Document)
 
@@ -95,8 +96,12 @@ class ScopedRepo(Generic[TDoc]):
                 raise
         return self._model.model_validate(raw) if raw is not None else None
 
-    async def delete(self, doc_id: str) -> TDoc | None:
-        """The deleted document, or None for missing/malformed/another user's -- the same collapse as get()."""
+    async def delete(self, doc_id: str, *, extra: dict | None = None) -> TDoc | None:
+        """The deleted document, or None for missing/malformed/another user's -- the same collapse as get().
+
+        In a collection an app registered a trash kind for, the document also goes to the trash (trash spec §1.1)
+        with `extra`: what the caller's delete took or changed beside it. Elsewhere `extra` is ignored.
+        """
         from server.account_state import ensure_account_active
         from server.models import RESTORE_WINDOW, DeletedId
         from server.sdk.datetime_utils import utc_now
@@ -113,17 +118,24 @@ class ScopedRepo(Generic[TDoc]):
         # a caller mint one for an id that is not theirs, and restore() would become a probe again.
         # ponytail: two writes, no transaction (standalone Mongo); if this one fails, that one Undo
         # answers 404 and nothing the user wanted to keep is lost.
+        collection = self._model.get_settings().name
         marker = await DeletedId(
             user_id=self._user_id,
-            collection=self._model.get_settings().name,
+            collection=collection,
             doc_id=oid,
             expires_at=utc_now() + RESTORE_WINDOW,
         ).insert()
+        # The body too, for a collection with a trash kind (trash spec §1.1). ponytail: a third write, same as the
+        # marker's -- if it fails, the agent cannot restore this one item; REST Undo still can.
+        entry = kind_of(collection)
+        trashed = await write_trash(self._user_id, entry[0], collection, str(oid), raw, extra) if entry else None
         try:
             await ensure_account_active(self._user_id)
         except AppError:
-            # Deletion raced past the sweep; do not leave an id behind for a gone account.
+            # Deletion raced past the sweep; do not leave an id, or a body, behind for a gone account.
             await DeletedId.get_motor_collection().delete_one({"_id": marker.id})
+            if trashed is not None:
+                await TrashItem.get_motor_collection().delete_one({"_id": trashed.id})
             raise
         return self._model.model_validate(raw)
 
@@ -144,10 +156,11 @@ class ScopedRepo(Generic[TDoc]):
             return None
         # Built before the claim: bad fields must raise while the user's one Undo is still unspent.
         doc = self._model(user_id=self._user_id, id=oid, **fields)
+        collection = self._model.get_settings().name
         claimed = await DeletedId.get_motor_collection().find_one_and_delete(
             {
                 "user_id": self._user_id,
-                "collection": self._model.get_settings().name,
+                "collection": collection,
                 "doc_id": oid,
                 # The TTL monitor only runs about once a minute; an expired marker is not a claim.
                 "expires_at": {"$gt": utc_now()},
@@ -155,7 +168,12 @@ class ScopedRepo(Generic[TDoc]):
         )
         if claimed is None:
             return None
-        return await self._save(doc)
+        saved = await self._save(doc)
+        # Back is back, whichever way it came (REST Undo or trash.restore): it leaves the trash (trash spec §1.2).
+        await TrashItem.get_motor_collection().delete_many(
+            {"user_id": self._user_id, "collection": collection, "item_id": str(oid)}
+        )
+        return saved
 
     async def count(self, *clauses) -> int:
         return await self.find(*clauses).count()

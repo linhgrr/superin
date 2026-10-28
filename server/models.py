@@ -6,6 +6,9 @@ from pymongo import IndexModel
 
 from server.sdk.datetime_utils import UtcMillis, as_utc, utc_now
 
+# Defined in the sdk so a plugin's trash kind can name it (plugins import server.sdk only); a core document here.
+from server.sdk.trash import TrashItem
+
 
 def _utcnow() -> datetime:
     return datetime.now(UTC)
@@ -295,6 +298,7 @@ CORE_DOCUMENTS = [
     RefreshTokenFamily,
     AccountDeletion,
     DeletedId,
+    TrashItem,
     PendingConfirm,
     Entitlement,
     UserMemory,

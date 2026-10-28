@@ -36,6 +36,7 @@ from server.models import (
     RefreshToken,
     RefreshTokenFamily,
     ScheduledJob,
+    TrashItem,
     User,
     UserApp,
     UserMemory,
@@ -67,6 +68,7 @@ _CORE_OWNED: list[type[Document]] = [
     NotifiedEvent,
     ScheduledJob,
     DeletedId,
+    TrashItem,
     PendingConfirm,
 ]
 
