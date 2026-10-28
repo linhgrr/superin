@@ -120,7 +120,8 @@ def _months(start: date, end: date) -> list[str]:
     "How a habit went over a period: use it for 'how many times this month' ('thang nay chay may buoi'), 'my longest"
     " streak' and 'how did I do in September'. habit_id is the id from 'Your data' (or habits.list). With no"
     " from_day and to_day it covers the last 30 days ending today." + RANGE + " Returns id, name, from_day and"
-    " to_day (the days covered, both included), count (check-ins on those days), days_in_range, paused_days (days"
+    " to_day (the days covered, both included), count (check-ins on those days), days_in_range (the range's days up"
+    " to today), paused_days (days"
     " in the range the habit was paused), tracked_from (YYYY-MM-DD, the day the habit was created: days before it"
     " have nothing to count), streak (the current run, as habits.list), best (the longest run ever, across all"
     " history, counting pauses) and total (all check-ins ever), months (count per calendar month of the range,"
@@ -153,6 +154,8 @@ async def habits_stats(
     created = habit.created_at if habit.created_at.tzinfo else habit.created_at.replace(tzinfo=UTC)
     counted = runs(every, habit.pauses)
     by_month = {m: 0 for m in _months(start, end)}
+    # The range's days that have come, so a to_day ahead of today counts no paused day yet (final review finding 5).
+    lived = max(0, (min(end, today + timedelta(days=1)) - start).days)
     for d in inside:
         by_month[f"{d:%Y-%m}"] += 1
     out = {
@@ -160,8 +163,8 @@ async def habits_stats(
         "name": habit.name,
         **span(start, end),
         "count": len(inside),
-        "days_in_range": (end - start).days,
-        "paused_days": sum(paused_on(habit.pauses, start + timedelta(days=i)) for i in range((end - start).days)),
+        "days_in_range": lived,
+        "paused_days": sum(paused_on(habit.pauses, start + timedelta(days=i)) for i in range(lived)),
         "tracked_from": created.astimezone(ZoneInfo(ctx.timezone)).date().isoformat(),
         "streak": streak(habit, today),
         "best": counted.best,

@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Literal
@@ -123,6 +124,9 @@ _DAY = " spent_on is the user's local date, YYYY-MM-DD; never a future date; lea
 _MONTH = " month is YYYY-MM and defaults to the user's current month."
 # What a search reads before it filters (range-reads spec §2.1): the period's newest expenses, then q in Python.
 SCAN_CAP = 5000
+# What expenses.list's answer may take: rows past it are left out from the end (final review finding 1), since
+# dispatch cuts a result at 8,000 characters and a cut one would lose total and sums. Those come first anyway.
+RESULT_CHARS = 7_600
 
 
 _CATEGORY = (
@@ -348,15 +352,17 @@ async def expenses_log(
 @tool(
     "expenses.list",
     "List the user's expenses. Every answer has from_day and to_day (the days it covered, YYYY-MM-DD, both"
-    " included), expenses (the rows, at most limit), total (how many expenses matched) and sums (the amount per"
-    " currency, sorted by code). total and sums count every match, not only the rows shown: quote them, never add"
-    " rows up yourself. For 'this week', a trip or any span use from_day/to_day; sort=amount for the biggest. Each"
+    " included), total (how many expenses matched), sums (the amount per currency, sorted by code) and expenses"
+    " (the rows, at most limit, fewer when more would not fit in one answer). total and sums count every match,"
+    " not only the rows shown: quote them, never add rows up yourself. For 'this week', a trip or any span use"
+    " from_day/to_day; sort=amount for the biggest. Each"
     " row has its id, which expenses.update and expenses.delete need. The period is month (YYYY-MM, the default is"
     " the user's current month), day (YYYY-MM-DD, that one day) or from_day/to_day; give one of them, more than one"
     " answers invalid_range." + RANGE + " category narrows it to one category, by its key; an unknown category"
     " answers not_found instead of a list. currency (ISO 4217 code) keeps one currency: amounts in different"
     " currencies do not compare, so pass currency for 'the biggest expense'. sort is newest (the default, newest day"
-    " first) or amount (largest first, ties newest first). limit is capped at 50. q keeps only the expenses whose"
+    " first) or amount (largest first, ties newest first). limit is capped at 50; with total above the rows shown,"
+    " narrow the period or q to see the rest. q keeps only the expenses whose"
     " title contains it, ignoring case and Vietnamese marks ('pho' finds 'Pho bo'): use it to find the expense the"
     " user named, or what they spent on one thing. It searches up to 5000 of the period's newest expenses; total and"
     " sums then count the matches, and complete is false when the search stopped at that cap. When nothing matches"
@@ -379,10 +385,7 @@ async def expenses_list(
     if refused := one_period(month, day, from_day or to_day):
         return refused
     if from_day is not None or to_day is not None:
-        today = _today(ctx)
-        if today is None:
-            return {"error": "timezone_unknown"}
-        window = day_range(today, from_day, to_day)
+        window = day_range(_today(ctx), from_day, to_day)
         if isinstance(window, dict):
             return window
         start, end = window
@@ -416,7 +419,10 @@ async def expenses_list(
         total = await repo.find(*clauses).count()
         sums = {g["_id"]: Decimal(str(g["amount"])) for g in grouped}
     else:
-        scanned = await repo.find(*clauses).sort("-spent_on", "-_id").limit(SCAN_CAP).to_list()
+        scanned = await repo.find(*clauses).sort("-spent_on", "-_id").limit(SCAN_CAP + 1).to_list()
+        if len(scanned) > SCAN_CAP:
+            out["complete"] = False
+            scanned = scanned[:SCAN_CAP]
         found = [r for r in scanned if matches(q, r.title)]
         if not found:
             return await _expense_miss(ctx, hint=SEARCH_MISS)
@@ -426,14 +432,11 @@ async def expenses_list(
         for r in found:
             sums[r.currency] = sums.get(r.currency, Decimal(0)) + r.amount
         found = found[:capped]
-        if len(scanned) >= SCAN_CAP:
-            out["complete"] = False
-    return {
-        **out,
-        "expenses": [_row(r, names) for r in found],
-        "total": total,
-        "sums": [{"currency": c, "amount": str(a)} for c, a in sorted(sums.items())],
-    }
+    out |= {"total": total, "sums": [{"currency": c, "amount": str(a)} for c, a in sorted(sums.items())]}
+    rows = [_row(r, names) for r in found]
+    while rows and len(json.dumps({**out, "expenses": rows}, ensure_ascii=False, default=str)) > RESULT_CHARS:
+        rows.pop()
+    return {**out, "expenses": rows}
 
 
 @tool(
@@ -472,10 +475,7 @@ async def expenses_summary(
 
 async def _summary_between(ctx: AppContext, from_day: date | None, to_day: date | None) -> dict:
     """Range-reads spec §2.2: the totals, the income and the months of an inclusive span of days."""
-    today = _today(ctx)
-    if today is None:
-        return {"error": "timezone_unknown"}
-    window = day_range(today, from_day, to_day)
+    window = day_range(_today(ctx), from_day, to_day)
     if isinstance(window, dict):
         return window
     start, end = window

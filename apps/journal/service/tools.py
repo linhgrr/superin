@@ -180,8 +180,6 @@ async def journal_list(
     capped = max(1, min(limit, LIST_CAP))
     today = _today(ctx)
     if from_day is not None or to_day is not None:
-        if today is None:
-            return {"error": "timezone_unknown"}
         window = day_range(today, from_day, to_day)
         if isinstance(window, dict):
             return window
@@ -201,14 +199,15 @@ async def journal_list(
         moods, days = await mood_counts(ctx, start, end)
         total = sum(moods.values())
     else:
-        scanned = await entries_between(ctx, start, end, SCAN_CAP)
+        scanned = await entries_between(ctx, start, end, SCAN_CAP + 1)
+        if len(scanned) > SCAN_CAP:
+            out["complete"] = False
+            scanned = scanned[:SCAN_CAP]
         found = [e for e in scanned if matches(q, e.text)]
         if not found:
             return await _miss(ctx, hint=SEARCH_MISS)
         rows, total, days = found[:capped], len(found), len({e.day for e in found})
         moods = {mood: sum(e.mood == mood for e in found) for mood in get_args(Mood)}
-        if len(scanned) >= SCAN_CAP:
-            out["complete"] = False
     return {**out, "entries": [_list_row(e) for e in rows], "total": total, "moods": moods, "days_written": days}
 
 

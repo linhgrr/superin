@@ -557,3 +557,14 @@ async def test_stats_description_meets_the_standard(tools):
     ):
         assert phrase in description
     assert "habits.stats" in tools.habits_list.__tool__.description
+
+
+async def test_stats_counts_no_day_after_today_when_to_day_is_ahead(tools, habits_user):
+    c = ctx(habits_user)
+    today = TODAY
+    habit = await _seed(habits_user, "Read", [today - timedelta(days=1)])
+    await tools.habits_update(c, str(habit.id), paused=True)
+
+    out = await tools.habits_stats(c, str(habit.id), today - timedelta(days=5), today + timedelta(days=10))
+
+    assert (out["days_in_range"], out["paused_days"], out["to_day"]) == (6, 1, str(today + timedelta(days=10)))

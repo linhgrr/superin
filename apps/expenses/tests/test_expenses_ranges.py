@@ -127,7 +127,7 @@ async def test_default_period_is_this_month_in_the_new_shape(expenses_client, ex
     c = ctx(expenses_user)
     out = await t.expenses_list(c)
 
-    assert list(out) == ["from_day", "to_day", "expenses", "total", "sums"]
+    assert list(out) == ["from_day", "to_day", "total", "sums", "expenses"]
     assert out["from_day"].endswith("-01") and out["expenses"] == [] and out["total"] == 0 and out["sums"] == []
 
 
@@ -180,3 +180,20 @@ async def test_summary_month_path_is_unchanged_and_ranges_are_checked(expenses_c
     assert both["error"] == "invalid_range" and alone["error"] == "invalid_range"
     assert long["reason"] == "longer than 366 days; split it"
     assert no_zone == {"error": "timezone_unknown"}
+
+
+async def test_a_full_page_fits_dispatch_and_keeps_total_and_sums(expenses_client, expenses_user):
+    """Final review finding 1: 50 rows at the title cap would pass dispatch's 8,000 characters; rows are left out from
+    the end instead, and total and sums still count every match."""
+    import json
+
+    t = tools()
+    c = ctx(expenses_user)
+    for i in range(50):
+        await t.expenses_log(c, Decimal("1000"), "Đ" * 100 + str(i), "food", "VND", date(2026, 10, 3))
+
+    out = await t.expenses_list(c, from_day=date(2026, 10, 1), to_day=date(2026, 10, 5), limit=50)
+
+    assert len(json.dumps(out, ensure_ascii=False, default=str)) <= t.RESULT_CHARS
+    assert 0 < len(out["expenses"]) < 50
+    assert out["total"] == 50 and out["sums"] == [{"currency": "VND", "amount": "50000"}]

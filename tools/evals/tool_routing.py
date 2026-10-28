@@ -1344,8 +1344,10 @@ async def _reset(db, models, user_id: str, case: Case) -> set[str]:
         days = [end - timedelta(days=n) for n in range(count)]
         days += [today - timedelta(days=back) for back in extra_days.pop(name, ())]
         pauses = [habit_models.Pause(start=today - timedelta(days=1))] if name in case.paused else []
+        # Created on its first check-in day, so habits.stats' tracked_from never postdates a check-in.
+        created = utc_now() - timedelta(days=(today - min(days)).days if days else 0)
         habit = await habit_models.Habit(
-            user_id=user_id, name=name, pauses=pauses, **runs(days, pauses)._asdict()
+            user_id=user_id, name=name, pauses=pauses, created_at=created, **runs(days, pauses)._asdict()
         ).insert()
         for day in days:
             await habit_models.CheckIn(user_id=user_id, habit_id=str(habit.id), day=day).insert()

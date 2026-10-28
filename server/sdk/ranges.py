@@ -18,15 +18,18 @@ def _invalid(reason: str) -> dict:
     return {"error": "invalid_range", "reason": reason}
 
 
-def day_range(today: date, from_day: date | None, to_day: date | None) -> tuple[date, date] | dict:
+def day_range(today: date | None, from_day: date | None, to_day: date | None) -> tuple[date, date] | dict:
     """[start, end) for from_day..to_day, to_day defaulting to today; invalid_range with a reason otherwise.
 
-    Callers call it only when from_day or to_day was given."""
+    Callers call it only when from_day or to_day was given. today (None when the user's zone is unknown) is needed
+    only when to_day is left out: two named days read without a zone, as a month does."""
     if from_day is None:
         return _invalid("from_day is required with to_day")
     last = to_day or today
+    if last is None:
+        return {"error": "timezone_unknown"}
     if from_day > last:
-        return _invalid("from_day is after to_day")
+        return _invalid("from_day is after to_day" if to_day is not None else "from_day is after today")
     if (last - from_day).days + 1 > MAX_RANGE_DAYS:
         return _invalid(f"longer than {MAX_RANGE_DAYS} days; split it")
     return from_day, last + _DAY

@@ -27,6 +27,15 @@ def test_from_day_after_to_day_is_refused():
     }
 
 
+def test_a_future_from_day_names_today_not_a_to_day_never_sent():
+    assert day_range(TODAY, date(2026, 10, 30), None) == {"error": "invalid_range", "reason": "from_day is after today"}
+
+
+def test_two_named_days_need_no_timezone_but_an_open_end_does():
+    assert day_range(None, date(2026, 10, 2), date(2026, 10, 12)) == (date(2026, 10, 2), date(2026, 10, 13))
+    assert day_range(None, date(2026, 10, 2), None) == {"error": "timezone_unknown"}
+
+
 def test_a_single_day_is_a_range():
     assert day_range(TODAY, TODAY, TODAY) == (TODAY, date(2026, 10, 29))
 
