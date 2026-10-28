@@ -11,6 +11,7 @@
     <string name="habits_data_habits">Các thói quen bạn theo dõi và những ngày bạn điểm danh</string>
     <!-- Mỗi tool trong service/tools.py một nhãn; AppEntryConformanceTest kiểm tra. -->
     <string name="habits_tool_list">Đã xem các thói quen</string>
+    <string name="habits_tool_stats">Đã xem lịch sử thói quen</string>
     <string name="habits_tool_create">Đã bắt đầu theo dõi một thói quen</string>
     <string name="habits_tool_update">Đã cập nhật thói quen</string>
     <string name="habits_tool_check_in">Đã điểm danh</string>

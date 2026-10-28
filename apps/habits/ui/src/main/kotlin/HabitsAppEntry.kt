@@ -41,6 +41,7 @@ class HabitsAppEntry : AppEntry {
     // One label per tool in service/tools.py; AppEntryConformanceTest checks the pair.
     override fun toolLabel(tool: String): Int? = when (tool) {
         "habits.list" -> R.string.habits_tool_list
+        "habits.stats" -> R.string.habits_tool_stats
         "habits.create" -> R.string.habits_tool_create
         "habits.update" -> R.string.habits_tool_update
         "habits.check_in" -> R.string.habits_tool_check_in

@@ -457,3 +457,103 @@ async def test_dispatch_rejects_a_bad_resume_on(tools, habits_user):
     args = {"habit_id": "a" * 24, "resume_on": "2026-13-01"}
     result = await dispatch(tools.habits_update.__tool__, ctx(habits_user), args)
     assert result.ok is False and result.error_code == "tool_invalid_arguments"
+
+
+async def _seed(habits_user, name, days, created_at=None):
+    """A habit with check-ins on these days, written straight to the collections (the tools only reach back a week)."""
+    m = models()
+    extra = {"created_at": created_at} if created_at else {}
+    habit = await m.Habit(user_id=habits_user, name=name, **extra).insert()
+    for d in days:
+        await m.CheckIn(user_id=habits_user, habit_id=str(habit.id), day=d).insert()
+    return habit
+
+
+async def test_list_rows_carry_the_stored_best_and_total(tools, habits_user):
+    c = ctx(habits_user)
+    habit = await tools.habits_create(c, "Run")
+    for back in (2, 1, 0):
+        await tools.habits_check_in(c, habit["id"], TODAY - timedelta(days=back))
+
+    [row] = await tools.habits_list(c)
+
+    assert (row["best"], row["total"], row["streak"]) == (3, 3, 3)
+
+
+async def test_stats_defaults_to_the_last_30_days_with_months_and_days(tools, habits_user):
+    c = ctx(habits_user)
+    days = [date(2026, 9, 10), date(2026, 9, 20), date(2026, 10, 1), date(2026, 10, 5), date(2026, 8, 1)]
+    habit = await _seed(habits_user, "Chạy bộ", days)
+
+    out = await tools.habits_stats(c, str(habit.id))
+
+    assert (out["from_day"], out["to_day"]) == ("2026-09-06", "2026-10-05")
+    assert (out["count"], out["days_in_range"], out["paused_days"], out["total"]) == (4, 30, 0, 5)
+    assert out["months"] == [{"month": "2026-09", "count": 2}, {"month": "2026-10", "count": 2}]
+    assert out["days"] == ["2026-09-10", "2026-09-20", "2026-10-01", "2026-10-05"]
+    assert (out["id"], out["name"]) == (str(habit.id), "Chạy bộ")
+
+
+async def test_stats_best_is_recomputed_over_every_check_in_and_the_pauses(tools, habits_user):
+    c = ctx(habits_user)
+    run = [date(2026, 3, d) for d in range(1, 10)]  # a 9-day run long before the range
+    habit = await _seed(habits_user, "Read", [*run, date(2026, 10, 4), date(2026, 10, 5)])
+    # A pause added after the last check-in is read fresh, not from the stored counters (which are still 0).
+    out = await tools.habits_stats(c, str(habit.id), date(2026, 10, 1), date(2026, 10, 5))
+
+    assert (out["best"], out["total"], out["count"]) == (9, 11, 2)
+    assert (await tools.habits_list(c))[0]["best"] == 0  # the stored counter, never recomputed here
+
+
+async def test_stats_counts_paused_days_and_zero_months_and_hides_days_on_a_long_range(tools, habits_user):
+    c = ctx(habits_user)
+    habit = await _seed(habits_user, "Swim", [date(2026, 1, 15)])
+    await (
+        models()
+        .Habit.find_one(models().Habit.id == habit.id)
+        .update({"$set": {"pauses": [{"start": datetime(2026, 1, 20), "end": datetime(2026, 1, 23)}]}})
+    )
+
+    out = await tools.habits_stats(c, str(habit.id), date(2026, 1, 1), date(2026, 4, 1))
+
+    assert out["paused_days"] == 3 and out["days_in_range"] == 91
+    assert [m["count"] for m in out["months"]] == [1, 0, 0, 0] and out["months"][0]["month"] == "2026-01"
+    assert "days" in out
+    long = await tools.habits_stats(c, str(habit.id), date(2026, 1, 1), date(2026, 5, 1))
+    assert long["days_in_range"] == 121 and "days" not in long
+
+
+async def test_stats_tracked_from_is_the_created_day_on_the_users_clock(tools, habits_user):
+    c = ctx(habits_user)
+    # 18:00 UTC on the 3rd is 01:00 on the 4th in Ho Chi Minh.
+    habit = await _seed(habits_user, "Run", [], created_at=datetime(2026, 10, 3, 18, 0, tzinfo=UTC))
+
+    out = await tools.habits_stats(c, str(habit.id))
+
+    assert out["tracked_from"] == "2026-10-04" and out["count"] == 0 and out["best"] == 0
+
+
+async def test_stats_errors_are_data(tools, habits_user):
+    c = ctx(habits_user)
+    habit = await tools.habits_create(c, "Run")
+    assert await tools.habits_stats(ctx(habits_user, None), habit["id"]) == {"error": "timezone_unknown"}
+    assert (await tools.habits_stats(c, habit["id"], to_day=TODAY))["error"] == "invalid_range"
+    assert (await tools.habits_stats(c, habit["id"], date(2026, 10, 6), date(2026, 10, 1)))["reason"] == (
+        "from_day is after to_day"
+    )
+    miss = await tools.habits_stats(c, "0" * 24)
+    assert miss["error"] == "not_found" and [x["id"] for x in miss["candidates"]] == [habit["id"]]
+
+
+async def test_stats_description_meets_the_standard(tools):
+    description = tools.habits_stats.__tool__.description
+    assert description.isascii() and tools.habits_stats.__tool__.read_only
+    for phrase in (
+        "how many times this month",
+        "longest streak",
+        "September",
+        "'Your data' (or habits.list)",
+        "not_found",
+    ):
+        assert phrase in description
+    assert "habits.stats" in tools.habits_list.__tool__.description
