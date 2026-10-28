@@ -36,6 +36,7 @@ from server.agent.protocol import (
     to_message_out,
 )
 from server.agent.quota import chat_quota
+from server.agent.trash_tools import trash_tools
 from server.auth.quota import refund_ai_quota
 from server.entitlements import app_access, entitled_apps
 from server.errors import AppError
@@ -187,6 +188,8 @@ async def chat(
     tool_defs = [tool_def for loaded in apps for tool_def in loaded.tools]
     if offers.offers:
         tool_defs += [suggest_tool(offers), install_tool(offers)]
+    # The trash over the live apps only (trash spec §3); nothing when none of them keeps a trash.
+    tool_defs += trash_tools({loaded.manifest.id: loaded.manifest.name for loaded in apps})
     memory = (
         FactMemory(model=model, settings=settings) if settings.memory_enabled and model is not None else NoopMemory()
     )
