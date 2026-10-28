@@ -96,3 +96,36 @@ async def test_at_the_cap_the_habit_stays_in_the_trash(tools, habits_user, monke
     assert out["error"] == "habits_limit_reached"
     assert await stored(habit_id) is None
     assert await TrashItem.find_one(TrashItem.item_id == habit_id) is not None
+
+
+async def test_a_check_in_write_failing_partway_leaves_the_habit_in_the_trash_for_another_try(
+    tools, habits_user, monkeypatch
+):
+    from server.sdk.context import ScopedRepo
+
+    habit_id = await made_habit(habits_user, tools)
+    before, days = await stored(habit_id), await checkin_days(habit_id)
+    await confirmed(tools.habits_delete, ctx(habits_user), habit_id)
+    real_insert, inserts = ScopedRepo.insert, 0
+
+    async def blip_on_second_check_in(self, **fields):
+        nonlocal inserts
+        if self._model is models().CheckIn:
+            inserts += 1
+            if inserts == 2:
+                raise RuntimeError("mongo blip")
+        return await real_insert(self, **fields)
+
+    monkeypatch.setattr(ScopedRepo, "insert", blip_on_second_check_in)
+    out = await restore(habits_user, habit_id)
+    assert out["error"] == "restore_failed" and out["failed"][0]["id"] == habit_id
+    # Not half back: the habit went again, and its days are still in the trash.
+    assert await stored(habit_id) is None
+    item = await TrashItem.find_one(TrashItem.item_id == habit_id)
+    assert item is not None and len(item.extra["days"]) == 3
+
+    monkeypatch.setattr(ScopedRepo, "insert", real_insert)
+    again = await restore(habits_user, habit_id)
+    assert again["restored"][0]["id"] == habit_id and again["restored"][0]["check_ins"] == 3
+    assert await stored(habit_id) == before and await checkin_days(habit_id) == days
+    assert await TrashItem.find_one(TrashItem.item_id == habit_id) is None

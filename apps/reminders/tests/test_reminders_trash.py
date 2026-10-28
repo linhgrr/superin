@@ -4,6 +4,8 @@ time has passed answers schedule_ended."""
 import sys
 from datetime import date, timedelta
 
+import pytest
+
 from server.agent.trash_tools import trash_tools
 from server.models import ScheduledJob
 from server.sdk import AppContext, TrashItem, utc_now
@@ -95,3 +97,18 @@ async def test_repeat_past_its_until_answers_schedule_ended(reminders_client):
         {"item_id": made["id"]}, {"$set": {"snapshot.repeat.until": yesterday}}
     )
     assert (await restore(made["id"]))["error"] == "schedule_ended"
+
+
+async def test_an_unschedule_that_raises_leaves_the_reminder_live_and_out_of_the_trash(reminders_client, monkeypatch):
+    made = await tools().reminders_add(ctx(), text="Uống thuốc", time="07:00", every="day")
+    before = await job(made["id"])
+
+    async def blip(self, key):
+        raise RuntimeError("mongo blip")
+
+    monkeypatch.setattr(AppContext, "unschedule", blip)
+    store = sys.modules["superin_apps.reminders.service.store"]
+    with pytest.raises(RuntimeError):
+        await store.delete_reminder_row(ctx(), made["id"])
+    assert await job(made["id"]) == before
+    assert await TrashItem.find_one(TrashItem.item_id == made["id"]) is None

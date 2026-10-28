@@ -9,7 +9,7 @@ from server.sdk import AppContext, AppError, TrashItem, TrashKind
 
 from .accounts import restore_account
 from .categories import DEFAULTS, put_back_expense, restore_category
-from .goals import put_back_goal
+from .goals import contributions_mark, put_back_goal
 from .incomes import restore_income
 from .loans import put_back_loan
 from .models import (
@@ -32,6 +32,11 @@ from .models import (
 )
 
 Restore = Callable[[AppContext, TrashItem], Awaitable[dict]]
+# ASCII, as every text the model reads.
+RELINKED_NOTE = (
+    "These funds follow the account again, so their progress is its balance once more: the money the user put into"
+    " them while they were unlinked is kept but no longer counts. Tell the user."
+)
 
 
 def _refusal(restore: Restore) -> Restore:
@@ -132,14 +137,23 @@ async def _restore_account(ctx: AppContext, item: TrashItem) -> dict:
     back = await restore_account(ctx, item.item_id, body)
     # The funds the tool's delete unlinked follow the account again, those that still exist and are still unlinked.
     relinked = 0
+    marks = item.extra.get("linked_goal_contributions") or {}
+    put_in: list[str] = []
     for goal_id in item.extra.get("linked_goals") or []:
         goal = await ctx.repo(ExpenseGoal).get(goal_id)
         if goal is not None and goal.account_id is None:
             await ctx.repo(ExpenseGoal).update(goal_id, {"account_id": item.item_id})
             relinked += 1
+            # Its contributions changed while it was unlinked: linked, its progress is the balance again and they no
+            # longer count. Facts for the model, which tells the user.
+            if contributions_mark(goal) != marks.get(goal_id, "[]"):
+                put_in.append(goal.name)
     out = {"id": item.item_id, "name": back.name}
     if relinked:
         out["funds_relinked"] = relinked
+    if put_in:
+        out["funds_relinked_with_contributions"] = put_in
+        out["funds_relinked_note"] = RELINKED_NOTE
     return out
 
 

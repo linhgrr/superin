@@ -48,6 +48,7 @@ from .goals import (
     add_to_goal,
     check_expense_fund,
     contributed,
+    contributions_mark,
     create_goal,
     delete_goal,
     edit_goal,
@@ -1092,12 +1093,17 @@ async def expenses_account_delete(ctx: AppContext, account_id: str, confirm: str
     # The tool has no Undo to restore a link for (the REST delete keeps it for its Undo): clear it, so the fund reads
     # unlinked and a later goal_update does not fail with goal_account.
     unlinked: list[str] = []
+    marks: dict[str, str] = {}
     for fund in await user_goals(ctx):
         if fund.account_id == target["id"]:
             await ctx.repo(ExpenseGoal).update(str(fund.id), {"account_id": None})
             unlinked.append(str(fund.id))
-    # The funds it unlinked, so the trash's restore can link them again (trash spec §2.1).
-    await add_to_trash_extra(ctx, "expenses.accounts", target["id"], {"linked_goals": unlinked})
+            marks[str(fund.id)] = contributions_mark(fund)
+    # The funds it unlinked, so the trash's restore can link them again (trash spec §2.1), and their contributions as
+    # they were, so it can tell the user about money put in while unlinked.
+    await add_to_trash_extra(
+        ctx, "expenses.accounts", target["id"], {"linked_goals": unlinked, "linked_goal_contributions": marks}
+    )
     return {"deleted": target["id"], "funds_following": following}
 
 

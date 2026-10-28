@@ -4,8 +4,9 @@ import pytest
 from beanie import Document
 
 from server.agent.dispatch import dispatch
-from server.agent.trash_tools import trash_tools
+from server.agent.trash_tools import NOT_RESTORABLE_HINT, RESTORE_FAILED_HINT, trash_tools
 from server.errors import AppError
+from server.models import DeletedId
 from server.sdk import HINTS, AppContext, TrashItem, TrashKind, utc_now
 from server.sdk import trash as trash_registry
 
@@ -36,6 +37,8 @@ class Ghost(Document):
 
 # The app each restore ran as: a kind runs as its own app, never as "trash".
 RAN_AS: list[str | None] = []
+# Items whose "half" restore already failed once after putting its row back: the next try succeeds.
+HALF_FAILED: set[str] = set()
 
 
 def _restorer(model):
@@ -48,7 +51,15 @@ def _restorer(model):
             raise AppError("beta_cap")
         if label == "crash":
             raise RuntimeError("boom")
+        if label == "gone":
+            return {"error": "beta_not_found"}
         back = await ctx.repo(model).restore(item.item_id, **item.snapshot)
+        if back is None:
+            return {"error": "not_found"}
+        if label == "half" and item.item_id not in HALF_FAILED:
+            # A follow-up write (a check-in, a history row) failing after the row is back.
+            HALF_FAILED.add(item.item_id)
+            raise RuntimeError("blip")
         out = {"id": str(back.id), "name": back.label}
         if label == "noted":
             out["moved_to_other"] = 2
@@ -81,6 +92,7 @@ async def trash_db(clean_db):
     for app_id, kinds in KINDS.items():
         trash_registry.register(app_id, kinds)
     RAN_AS.clear()
+    HALF_FAILED.clear()
     try:
         await init_beanie(database=client[TEST_DB], document_models=[*CORE_DOCUMENTS, Thing, Gadget, Ghost])
         yield
@@ -112,6 +124,10 @@ def test_no_tools_without_a_live_app_that_keeps_a_trash(trash_db):
     listing, restoring = _tools()
     assert listing.read_only is True and restoring.read_only is False
     assert listing.description.isascii() and restoring.description.isascii()
+    # Ids come from trash.list: a delete's own result is not always one.
+    assert "from trash.list" in restoring.description and "the id a delete returned" not in restoring.description
+    for outcome in ("restored", "failed", "not_found", "not_restorable", "restore_failed", "schedule_ended", "hint"):
+        assert outcome in restoring.description
 
 
 async def test_list_shows_the_newest_first_on_the_users_clock(trash_db):
@@ -238,7 +254,7 @@ async def test_a_refusing_kind_fails_its_row_and_the_rest_still_restore(trash_db
     assert out["failed"] == [
         {"id": refused, "error": "beta_limit", "hint": "The user has too many."},
         {"id": raised, "error": "beta_cap"},
-        {"id": crashed, "error": "restore_failed"},
+        {"id": crashed, "error": "restore_failed", "hint": RESTORE_FAILED_HINT},
     ]
     # A refused item stays in the trash for a later try.
     assert {i.item_id for i in await TrashItem.find_all().to_list()} == {refused, raised, crashed}
@@ -297,3 +313,51 @@ async def test_the_chat_turn_offers_the_trash_only_with_a_live_app_that_keeps_on
         trash_registry.unregister("demo")
     assert "trash__list" not in seen[0]
     assert {"trash__list", "trash__restore"} <= set(seen[1])
+
+
+async def test_a_kind_failing_after_its_row_is_back_leaves_the_item_whole_in_the_trash(trash_db):
+    item_id = await _trashed(Thing, "half")
+    _, restoring = _tools()
+    out = await restoring.fn(CTX, item_ids=[item_id])
+    assert out["error"] == "restore_failed" and out["failed"][0]["id"] == item_id
+    # Its row went again with its marker back: nothing half-restored, and the item still restorable.
+    assert await AppContext(user_id="alice").repo(Thing).get(item_id) is None
+    assert await DeletedId.find_all().count() == 1
+    assert await TrashItem.find_one(TrashItem.item_id == item_id) is not None
+
+    again = await restoring.fn(CTX, item_ids=[item_id])
+    assert again == {"restored": [{"id": item_id, "app": "alpha", "kind": "thing", "name": "half"}]}
+    assert await TrashItem.find_all().count() == 0 and await DeletedId.find_all().count() == 0
+
+
+async def test_after_a_failed_trash_restore_the_apps_undo_still_works_once(trash_db):
+    item_id = await _trashed(Thing, "half")
+    _, restoring = _tools()
+    assert (await restoring.fn(CTX, item_ids=[item_id]))["error"] == "restore_failed"
+    repo = AppContext(user_id="alice").repo(Thing)
+    # The REST Undo, with the body its client held: back, and out of the trash.
+    assert await repo.restore(item_id, label="half") is not None
+    assert await TrashItem.find_all().count() == 0
+    assert await repo.restore(item_id, label="half") is None
+    assert (await restoring.fn(CTX, item_ids=[item_id]))["error"] == "not_found"
+
+
+async def test_a_trash_restore_spends_the_apps_undo(trash_db):
+    item_id = await _trashed(Thing, "Pho")
+    _, restoring = _tools()
+    assert (await restoring.fn(CTX, item_ids=[item_id]))["restored"][0]["id"] == item_id
+    assert await AppContext(user_id="alice").repo(Thing).restore(item_id, label="Pho") is None
+
+
+async def test_an_item_whose_marker_is_gone_is_not_restorable_with_a_hint(trash_db):
+    stuck = await _trashed(Thing, "Pho")
+    await DeletedId.find_all().delete()  # expired a moment before its trash row
+    gone = await _trashed(Gadget, "gone")
+    _, restoring = _tools()
+    out = await restoring.fn(CTX, item_ids=[stuck, gone])
+    assert out["error"] == "not_restorable"
+    assert out["failed"] == [
+        {"id": stuck, "error": "not_restorable", "hint": NOT_RESTORABLE_HINT},
+        {"id": gone, "error": "not_restorable", "hint": NOT_RESTORABLE_HINT},
+    ]
+    assert NOT_RESTORABLE_HINT.isascii() and RESTORE_FAILED_HINT.isascii()

@@ -3,6 +3,7 @@ money the user recorded into it. Progress, ratio, pace and reached are derived w
 whether the link still holds. Nothing here moves an account's balance or the net worth: a goal earmarks money the net
 worth already counts."""
 
+import json
 from datetime import UTC, date, datetime
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 
@@ -45,6 +46,12 @@ def resolve_account(goal, accounts: list):
         (a for a in accounts if str(a.id) == goal.account_id and a.kind == "asset" and a.currency == goal.currency),
         None,
     )
+
+
+def contributions_mark(goal) -> str:
+    """A fund's contributions as one comparable string, money exact: the account trash compares the one taken when the
+    tool's delete unlinked the fund with the one at restore, to tell whether money went in meanwhile."""
+    return json.dumps([c.model_dump(mode="json") for c in goal.contributions])
 
 
 def contributed(goal) -> Decimal:

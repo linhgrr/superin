@@ -34,17 +34,22 @@ class TrashItem(Document):
 
 ### 1.1 Writing
 
-`ScopedRepo.delete(doc_id, *, extra: dict | None = None)`: after the existing find_one_and_delete + DeletedId
-marker, when the collection has a trash kind, insert a `TrashItem` (snapshot = the raw deleted doc without `_id`
-and `user_id`). Same account-deleting fence as the marker (roll it back when the account is going).
+`ScopedRepo.delete(doc_id, *, extra: dict | None = None)`: when the collection has a trash kind, read the document
+and insert its `TrashItem` (snapshot = the raw doc without `_id` and `user_id`) before the find_one_and_delete, so a
+failed trash write fails the delete with nothing lost; a delete that then finds nothing removes that row, and one that
+took a body edited in between stores the body it took. Then the DeletedId marker as before. Same account-deleting
+fence as the marker (roll both back when the account is going).
 
 `server.sdk.put_in_trash(ctx, collection, item_id, snapshot, extra=None)`: the same write for deletes that do not go
 through `ScopedRepo.delete` (reminders' unschedule, shopping's bulk clear). Exported from `server.sdk`.
 
 ### 1.2 Clearing
 
-`ScopedRepo.restore` (REST Undo and trash restore alike), after it claimed the marker and saved, deletes the
-`TrashItem` for (user, collection, item_id). So an item undone in the app never lingers in the trash.
+`ScopedRepo.restore` on a REST Undo, after it claimed the marker and saved, deletes the `TrashItem` for (user,
+collection, item_id). So an item undone in the app never lingers in the trash. Inside `trash.restore` it leaves the
+item: `trash.restore` removes it once the whole kind restore succeeded (its follow-up writes read `extra`), and when
+the kind fails partway it deletes the row restore() put back and puts its marker back, so the item stays restorable.
+A failed save puts the claimed marker back in both paths.
 
 ## 2. Plugin hook: `TRASH`
 
@@ -63,7 +68,8 @@ class TrashKind:
   body from `snapshot` + `extra`, so invariants (category remap, caps, fund/account links) stay in one place. It
   returns an error dict (never raises) for a refusal: an `AppError` code the app already has (e.g.
   `expenses_goal_limit`, `schedule_ended`) as `{"error": code}`.
-- Every restore ends by removing the TrashItem (through `ScopedRepo.restore` §1.2, or explicitly for reminders).
+- A kind's restore leaves the TrashItem alone: `trash.restore` removes it on success (§1.2). Reminders' REST restore
+  removes it explicitly.
 
 ### 2.1 Kinds per app (what `extra` holds)
 
@@ -73,13 +79,13 @@ class TrashKind:
 | expenses | income | none | REST restore |
 | expenses | loan | none (repayments embedded) | REST restore (`created_at` from snapshot) |
 | expenses | fund | none (contributions embedded) | REST restore (unlinked if the account is gone; cap) |
-| expenses | account | extra = `{snapshots: [...], linked_goals: [ids]}` (the history rows it deletes; the goals the tool unlinks) | REST restore with the snapshots, then relink those goals that still exist and are unlinked |
-| expenses | category | extra = `{moved_expense_ids, moved_limits}` | REST restore (`CategoryDeleted`) |
+| expenses | account | extra = `{snapshots: [...], linked_goals: [ids]}` (the history rows it deletes; the goals the tool unlinks) | REST restore with the snapshots, then relink those goals that still exist and are unlinked; a relinked goal whose contributions changed since (extra `linked_goal_contributions`) is named in `funds_relinked_with_contributions` with a note |
+| expenses | category | extra = `{moved_expense_ids, moved_limits}`, each written before its move or fold | REST restore (`CategoryDeleted`) |
 | habits | habit | extra = `{days: [YYYY-MM-DD...]}` (its check-ins) | re-insert habit (counters as stored) + check-ins; HABITS_CAP -> `habits_limit` |
 | journal | entry | none | REST restore |
 | notes | note | none | `repo.restore` from snapshot |
 | todo | task | none | `repo.restore` + `sync_due_schedule` |
-| shopping | item | `remove`: none; `clear_checked`: one `put_in_trash` per row | REST restore |
+| shopping | item | `remove`: none; `clear_checked`: one `put_in_trash` per row | REST restore; SHOPPING_CAP -> `shopping_list_full` (the REST Undo keeps skipping the cap) |
 | reminders | reminder | `put_in_trash` before `unschedule` (snapshot = the job's text + at/repeat) | `ctx.schedule(key, ...)`; a one-time reminder whose time passed -> `schedule_ended`, the model offers a new time; REST restore also clears its TrashItem |
 
 Not trash: a habit check-in undo (redo it with check_in), budget off (set it again), schedule rows the dispatcher
@@ -95,7 +101,8 @@ items are neither listed nor restored).
   (`YYYY-MM-DD HH:MM`), name cut to 60 characters. Description: use it when the user wants something back
   ('khoi phuc', 'lay lai', 'undo', 'nham roi'); items stay 30 days.
 - `trash.restore(item_ids: list[str])` (1–20) — write. Per id: `restored` rows `{"id", "app", "kind", "name"}`
-  (plus the kind's notes, e.g. a category's expenses that stayed in Other), `failed` rows `{"id", "error"}`;
+  (plus the kind's notes, e.g. a category's expenses that stayed in Other), `failed` rows `{"id", "error"}` plus a
+  `hint` when there is one (a kind's not-found becomes `not_restorable` with a hint; a crash is `restore_failed`);
   ids not in the trash answer in `not_found` with the newest 20 trash rows as candidates. When nothing was
   restored at all the whole result is `{"error": "not_found" | first error, ...}` so the trace step ends red.
 - The restored item comes back under its old id, so ids the model saw earlier still work.

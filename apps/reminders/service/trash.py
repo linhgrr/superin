@@ -2,7 +2,7 @@
 
 from pydantic import ValidationError
 
-from server.sdk import AppContext, AppError, Repeat, TrashItem, TrashKind, as_utc, drop_from_trash
+from server.sdk import AppContext, AppError, Repeat, TrashItem, TrashKind, as_utc
 
 from .models import ReminderIn
 from .store import save
@@ -23,7 +23,7 @@ async def _restore_reminder(ctx: AppContext, item: TrashItem) -> dict:
         await save(ctx, item.item_id, body)
     except AppError as e:  # schedule_ended (a repeat past its until), schedule_limit_reached
         return {"error": e.code}
-    await drop_from_trash(ctx, "scheduled_jobs", item.item_id)
+    # trash.restore takes the item out of the trash now that it is back.
     return {"id": item.item_id, "name": body.text}
 
 

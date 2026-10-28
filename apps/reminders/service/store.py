@@ -28,7 +28,13 @@ async def delete_reminder_row(ctx: AppContext, reminder_id: str) -> bool:
     if schedule is None:
         return False
     await put_in_trash(ctx, "scheduled_jobs", schedule.key, snapshot(schedule))
-    if await ctx.unschedule(schedule.key):
+    try:
+        gone = await ctx.unschedule(schedule.key)
+    except Exception:
+        # Not deleted after all: a live reminder must not also be listed in the trash.
+        await drop_from_trash(ctx, "scheduled_jobs", schedule.key)
+        raise
+    if gone:
         return True
     # Deleted by someone else between the read and here: nothing of ours to keep.
     await drop_from_trash(ctx, "scheduled_jobs", schedule.key)

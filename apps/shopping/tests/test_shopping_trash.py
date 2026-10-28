@@ -73,3 +73,20 @@ async def test_item_deleted_over_rest_comes_back_too(shopping_client, shopping_u
     assert (await shopping_client.delete(f"/v1/apps/shopping/items/{item_id}")).status_code == 200
     assert (await restore(shopping_user, item_id))["restored"][0]["id"] == item_id
     assert await stored(item_id) == before
+
+
+async def test_a_full_list_keeps_the_item_in_the_trash(shopping_client, shopping_user, monkeypatch):
+    c = ctx(shopping_user)
+    made = await tools().shopping_add(c, [models().ShoppingItemIn(name=n, aisle="other") for n in ("Tea", "Milk")])
+    tea = made["added"][0]["id"]
+    await confirmed(tools().shopping_remove, c, [tea])
+    await tools().shopping_add(c, [models().ShoppingItemIn(name="Rice", aisle="other")])
+    # Two rows on the list, a cap of two: the restore would push the newest off it.
+    monkeypatch.setattr(sys.modules["superin_apps.shopping.service.trash"], "SHOPPING_CAP", 2)
+    out = await restore(shopping_user, tea)
+    assert out["error"] == "shopping_list_full" and out["failed"][0]["id"] == tea
+    assert await stored(tea) is None
+    assert await TrashItem.find_one(TrashItem.item_id == tea) is not None
+
+    monkeypatch.setattr(sys.modules["superin_apps.shopping.service.trash"], "SHOPPING_CAP", 3)
+    assert (await restore(shopping_user, tea))["restored"][0]["id"] == tea

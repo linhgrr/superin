@@ -129,27 +129,32 @@ async def update_category(ctx: AppContext, key: str, body: CategoryIn) -> Expens
     return updated
 
 
-async def _fold_limits(ctx: AppContext, key: str) -> list[MovedLimit]:
+async def _fold_limits(ctx: AppContext, key: str, category_id: str) -> list[MovedLimit]:
     """A deleted category's limit joins Other's in every version that has it, past months included: their
     expenses moved to Other too, so every month's total stays what it was (spec §2.3)."""
-    repo, moved = ctx.repo(ExpenseBudget), []
-    for v in await versions(ctx):
-        if v.limits is None or key not in v.limits:
-            continue
+    repo = ctx.repo(ExpenseBudget)
+    held = [v for v in await versions(ctx) if v.limits is not None and key in v.limits]
+    moved = [MovedLimit(currency=v.currency, from_month=v.from_month, amount=v.limits[key]) for v in held]
+    # In the trash before the first fold (trash spec §2.1), so a fold that fails partway still leaves restore all of
+    # them: it moves back only a version that no longer has the key.
+    await add_to_trash_extra(
+        ctx, "expenses.categories", category_id, {"moved_limits": [m.model_dump(mode="json") for m in moved]}
+    )
+    for v in held:
         amount = v.limits.pop(key)
         v.limits[OTHER] = plain_amount(v.limits.get(OTHER, Decimal(0)) + amount)
         await repo.update(str(v.id), to_mongo({"limits": v.limits}))
-        moved.append(MovedLimit(currency=v.currency, from_month=v.from_month, amount=amount))
     return moved
 
 
 async def _unfold_limits(ctx: AppContext, key: str, moved: list[MovedLimit]) -> None:
-    """Undo of _fold_limits, for each version that still exists; Other never drops below 0."""
+    """Undo of _fold_limits, for each version that still exists; Other never drops below 0. A version that has the key
+    again was moved back already (a trash restore tried a second time): it is left as it is."""
     repo = ctx.repo(ExpenseBudget)
     by_version = {(v.currency, v.from_month): v for v in await versions(ctx)}
     for m in moved:
         v = by_version.get((m.currency, m.from_month))
-        if v is None or v.limits is None:
+        if v is None or v.limits is None or key in v.limits:
             continue
         v.limits[OTHER] = plain_amount(max(Decimal(0), v.limits.get(OTHER, Decimal(0)) - m.amount))
         v.limits[key] = plain_amount(m.amount)
@@ -169,26 +174,19 @@ async def delete_category(ctx: AppContext, key: str) -> CategoryDeleted:
     # ponytail: every moved id goes back to the client for Undo (spec §1.3); a server-side undo
     # token if someone's history makes this heavy.
     moved = [e.id for e in await expenses.find(Expense.category == key).to_list()]
+    moved_ids = [str(i) for i in moved]
+    # What the delete moves, for the trash's restore (trash spec §2.1): the same body the REST Undo takes. It is in the
+    # trash before the move, so a delete that fails partway still lets restore move them back (only those in Other).
+    await add_to_trash_extra(ctx, "expenses.categories", str(gone.id), {"moved_expense_ids": moved_ids})
     if moved:
         await expenses.find(In(Expense.id, moved)).update(Set({Expense.category: OTHER}))
-    out = CategoryDeleted(
+    return CategoryDeleted(
         id=str(gone.id),
         position=gone.position,
         category=to_category_out(gone),
-        moved_expense_ids=[str(i) for i in moved],
-        moved_limits=await _fold_limits(ctx, key),
+        moved_expense_ids=moved_ids,
+        moved_limits=await _fold_limits(ctx, key, str(gone.id)),
     )
-    # What the delete moved, for the trash's restore (trash spec §2.1): the same body the REST Undo takes.
-    await add_to_trash_extra(
-        ctx,
-        "expenses.categories",
-        out.id,
-        {
-            "moved_expense_ids": out.moved_expense_ids,
-            "moved_limits": [m.model_dump(mode="json") for m in out.moved_limits],
-        },
-    )
-    return out
 
 
 async def put_back_expense(

@@ -9,6 +9,7 @@ sending a header, only by holding a validly-signed access token.
 
 from dataclasses import dataclass
 from datetime import datetime
+from functools import partial
 from typing import Generic, TypeVar
 
 from beanie import Document, PydanticObjectId
@@ -18,8 +19,12 @@ from pymongo import ReturnDocument
 
 from server.auth.tokens import verify_access_token
 from server.errors import AppError
+from server.logging_config import get_logger
+from server.sdk import trash
 from server.sdk.schedules import Repeat, Schedule
-from server.sdk.trash import TrashItem, kind_of, write_trash
+from server.sdk.trash import TrashItem
+
+logger = get_logger(__name__)
 
 TDoc = TypeVar("TDoc", bound=Document)
 
@@ -111,32 +116,58 @@ class ScopedRepo(Generic[TDoc]):
         except (InvalidId, ValueError):
             return None
         await ensure_account_active(self._user_id)
-        raw = await self._model.get_motor_collection().find_one_and_delete({"_id": oid, "user_id": self._user_id})
+        rows = self._model.get_motor_collection()
+        mine = {"_id": oid, "user_id": self._user_id}
+        collection = self._model.get_settings().name
+        entry = trash.kind_of(collection)
+        before = trashed = None
+
+        async def unkeep() -> None:
+            if trashed is not None:
+                await TrashItem.get_motor_collection().delete_one({"_id": trashed.id})
+
+        if entry is not None:
+            # The trash row goes in before the delete (trash spec §1.1): should it fail, the delete fails with the
+            # document still there, never a delete the user is told failed whose content was kept nowhere.
+            before = await rows.find_one(mine)
+            if before is None:
+                return None
+            app_id = entry[0]
+            trashed = await trash.write_trash(self._user_id, app_id, collection, str(oid), before, extra, replace=False)
+        try:
+            raw = await rows.find_one_and_delete(mine)
+        except Exception:
+            await unkeep()
+            raise
         if raw is None:
+            # Deleted by another call between the read and here: that call's trash row is the one that stays.
+            await unkeep()
             return None
         # Only after a delete that really deleted: a marker written for a 0-count delete would let
         # a caller mint one for an id that is not theirs, and restore() would become a probe again.
         # ponytail: two writes, no transaction (standalone Mongo); if this one fails, that one Undo
-        # answers 404 and nothing the user wanted to keep is lost.
-        collection = self._model.get_settings().name
+        # answers 404, and trash.restore answers not_restorable for the trash row written above.
         marker = await DeletedId(
             user_id=self._user_id,
             collection=collection,
             doc_id=oid,
             expires_at=utc_now() + RESTORE_WINDOW,
         ).insert()
-        # The body too, for a collection with a trash kind (trash spec §1.1). ponytail: a third write, same as the
-        # marker's -- if it fails, the agent cannot restore this one item; REST Undo still can.
-        entry = kind_of(collection)
-        trashed = await write_trash(self._user_id, entry[0], collection, str(oid), raw, extra) if entry else None
         try:
             await ensure_account_active(self._user_id)
         except AppError:
             # Deletion raced past the sweep; do not leave an id, or a body, behind for a gone account.
             await DeletedId.get_motor_collection().delete_one({"_id": marker.id})
-            if trashed is not None:
-                await TrashItem.get_motor_collection().delete_one({"_id": trashed.id})
+            await unkeep()
             raise
+        if trashed is not None:
+            # The item is deleted and kept: tidying its trash row must not turn that into a failed delete.
+            try:
+                if raw != before:
+                    await trash.refresh_trash_snapshot(trashed, raw)
+                await trash.drop_older_trash(trashed)
+            except Exception:
+                logger.exception("trash_settle_failed", collection=collection)
         return self._model.model_validate(raw)
 
     async def restore(self, doc_id: str, **fields) -> TDoc | None:
@@ -168,12 +199,37 @@ class ScopedRepo(Generic[TDoc]):
         )
         if claimed is None:
             return None
-        saved = await self._save(doc)
-        # Back is back, whichever way it came (REST Undo or trash.restore): it leaves the trash (trash spec §1.2).
-        await TrashItem.get_motor_collection().delete_many(
-            {"user_id": self._user_id, "collection": collection, "item_id": str(oid)}
-        )
+        try:
+            saved = await self._save(doc)
+        except Exception:
+            # A save that failed (a unique key lost to a race, a Mongo blip) spends nothing: the Undo, and the
+            # trash, can try again.
+            await self._unclaim(claimed)
+            raise
+        if not trash.note_restored(partial(self._take_back, oid, claimed)):
+            # A REST Undo: back is back, it leaves the trash (trash spec §1.2). A trash restore removes the item
+            # itself once its whole kind succeeded (trash.restoring).
+            await TrashItem.get_motor_collection().delete_many(
+                {"user_id": self._user_id, "collection": collection, "item_id": str(oid)}
+            )
         return saved
+
+    async def _unclaim(self, claimed: dict) -> None:
+        """Put a claimed restore marker back, under the same account fence as every write here."""
+        from server.account_state import ensure_account_active
+        from server.models import DeletedId
+
+        await DeletedId.get_motor_collection().insert_one(claimed)
+        try:
+            await ensure_account_active(self._user_id)
+        except AppError:
+            # The account is going: leave no id behind for it.
+            await DeletedId.get_motor_collection().delete_one({"_id": claimed["_id"]})
+
+    async def _take_back(self, oid: PydanticObjectId, claimed: dict) -> None:
+        """Undo one restore() whose trash restore failed after it: the row goes again and its marker comes back."""
+        await self._model.get_motor_collection().delete_one({"_id": oid, "user_id": self._user_id})
+        await self._unclaim(claimed)
 
     async def count(self, *clauses) -> int:
         return await self.find(*clauses).count()

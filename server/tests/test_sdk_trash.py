@@ -124,6 +124,87 @@ async def test_a_refused_restore_leaves_the_item_in_the_trash(trash_db):
     assert await TrashItem.find_all().count() == 1
 
 
+async def test_a_failed_save_puts_the_claimed_marker_back(trash_db, monkeypatch):
+    from server.sdk.context import ScopedRepo
+
+    ctx = AppContext(user_id="alice")
+    thing = await ctx.repo(Kept).insert(label="Pho")
+    await ctx.repo(Kept).delete(str(thing.id))
+    real_save = ScopedRepo._save
+
+    async def lost_race(self, doc):
+        raise RuntimeError("duplicate key")  # a unique index lost to a race, a Mongo blip
+
+    monkeypatch.setattr(ScopedRepo, "_save", lost_race)
+    with pytest.raises(RuntimeError):
+        await ctx.repo(Kept).restore(str(thing.id), label="Pho")
+    assert await DeletedId.find_all().count() == 1
+    assert await TrashItem.find_all().count() == 1
+
+    monkeypatch.setattr(ScopedRepo, "_save", real_save)
+    assert await ctx.repo(Kept).restore(str(thing.id), label="Pho") is not None
+    assert await TrashItem.find_all().count() == 0
+
+
+async def test_a_trash_write_that_fails_fails_the_delete_with_the_document_kept(trash_db, monkeypatch):
+    ctx = AppContext(user_id="alice")
+    thing = await ctx.repo(Kept).insert(label="Pho")
+
+    async def broken(*args, **kwargs):
+        raise RuntimeError("mongo blip")
+
+    monkeypatch.setattr(trash_registry, "write_trash", broken)
+    with pytest.raises(RuntimeError):
+        await ctx.repo(Kept).delete(str(thing.id))
+    assert await ctx.repo(Kept).get(str(thing.id)) is not None
+    assert await DeletedId.find_all().count() == 0 and await TrashItem.find_all().count() == 0
+
+
+async def test_a_delete_another_call_won_keeps_no_trash_row_of_its_own(trash_db, monkeypatch):
+    ctx = AppContext(user_id="alice")
+    thing = await ctx.repo(Kept).insert(label="Pho")
+    real = trash_registry.write_trash
+
+    async def raced(*args, **kwargs):
+        item = await real(*args, **kwargs)
+        await Kept.get_motor_collection().delete_one({"_id": thing.id})  # the other call's delete lands first
+        return item
+
+    monkeypatch.setattr(trash_registry, "write_trash", raced)
+    assert await ctx.repo(Kept).delete(str(thing.id)) is None
+    assert await TrashItem.find_all().count() == 0 and await DeletedId.find_all().count() == 0
+
+
+async def test_the_trash_keeps_the_body_the_delete_took(trash_db, monkeypatch):
+    ctx = AppContext(user_id="alice")
+    thing = await ctx.repo(Kept).insert(label="Pho")
+    real = trash_registry.write_trash
+
+    async def edited(*args, **kwargs):
+        item = await real(*args, **kwargs)
+        await Kept.get_motor_collection().update_one({"_id": thing.id}, {"$set": {"label": "Pho bo"}})
+        return item
+
+    monkeypatch.setattr(trash_registry, "write_trash", edited)
+    assert (await ctx.repo(Kept).delete(str(thing.id))).label == "Pho bo"
+    assert (await TrashItem.find_one()).snapshot["label"] == "Pho bo"
+
+
+async def test_a_delete_leaves_one_trash_row_per_item(trash_db):
+    ctx = AppContext(user_id="alice")
+    thing = await ctx.repo(Kept).insert(label="Pho")
+    await TrashItem(
+        user_id="alice",
+        app_id="test",
+        collection="test.kept",
+        item_id=str(thing.id),
+        snapshot={"label": "older"},
+        expires_at=utc_now() + RESTORE_WINDOW,
+    ).insert()
+    await ctx.repo(Kept).delete(str(thing.id))
+    assert [i.snapshot["label"] for i in await TrashItem.find_all().to_list()] == ["Pho"]
+
+
 async def test_a_delete_crossing_account_deletion_keeps_no_body(trash_db, monkeypatch):
     ctx = AppContext(user_id="alice")
     thing = await ctx.repo(Kept).insert(label="Pho")
