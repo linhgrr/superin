@@ -6,15 +6,19 @@ from zoneinfo import ZoneInfo
 from server.sdk import (
     CONFIRM_RULE,
     NEWEST_CANDIDATES,
+    RANGE,
     SEARCH_MISS,
     AppContext,
     AppError,
     SearchQuery,
     confirm_gate,
+    day_range,
     exists,
     matches,
     not_found,
+    one_period,
     same_name,
+    span,
     tool,
 )
 
@@ -54,7 +58,16 @@ from .goals import (
     user_goals,
 )
 from .incomes import create_income, delete_income, edit_income, month_incomes, to_income_out
-from .ledger import CurrencyNet, figures_of, month_budgets, month_of, month_range, net_worth, previous_month, totals
+from .ledger import (
+    CurrencyNet,
+    figures_of,
+    month_budgets,
+    month_of,
+    month_range,
+    net_worth,
+    previous_month,
+    totals,
+)
 from .loans import create_loan, delete_loan, edit_loan, order_loans, remaining, repay, to_loan_out, user_loans
 from .models import (
     AccountEdit,
@@ -106,8 +119,8 @@ _CURRENCY = (
 _CURRENCY_FIX = " A wrong currency is fixed with expenses.update."
 _DAY = " spent_on is the user's local date, YYYY-MM-DD; never a future date; leave it out for today."
 _MONTH = " month is YYYY-MM and defaults to the user's current month."
-# What a search reads before it filters (tool contract v2 §6): one month's newest expenses, then q in Python.
-SEARCH_READ = 500
+# What a search reads before it filters (range-reads spec §2.1): the period's newest expenses, then q in Python.
+SCAN_CAP = 5000
 
 
 _CATEGORY = (
@@ -332,13 +345,20 @@ async def expenses_log(
 
 @tool(
     "expenses.list",
-    "List the user's expenses, newest day first. Each row has its id, which expenses.update and expenses.delete"
-    " need. category narrows it to one category, by its key; an unknown category answers not_found instead of a"
-    " list. limit is capped at 50." + _MONTH + " day (YYYY-MM-DD) narrows it to that one day instead of a month."
-    " q keeps only the expenses whose title contains it, ignoring case and Vietnamese marks ('pho' finds 'Pho bo'):"
-    " use it to find the expense the user named. It searches up to 500 of that month's (or day's) expenses and"
-    " returns matches (at most limit, in the same order) and total, how many matched. When nothing matches q,"
-    " not_found lists the newest expenses as candidates.",
+    "List the user's expenses. Every answer has from_day and to_day (the days it covered, YYYY-MM-DD, both"
+    " included), expenses (the rows, at most limit), total (how many expenses matched) and sums (the amount per"
+    " currency, sorted by code). total and sums count every match, not only the rows shown: quote them, never add"
+    " rows up yourself. For 'this week', a trip or any span use from_day/to_day; sort=amount for the biggest. Each"
+    " row has its id, which expenses.update and expenses.delete need. The period is month (YYYY-MM, the default is"
+    " the user's current month), day (YYYY-MM-DD, that one day) or from_day/to_day; give one of them, more than one"
+    " answers invalid_range." + RANGE + " category narrows it to one category, by its key; an unknown category"
+    " answers not_found instead of a list. currency (ISO 4217 code) keeps one currency: amounts in different"
+    " currencies do not compare, so pass currency for 'the biggest expense'. sort is newest (the default, newest day"
+    " first) or amount (largest first, ties newest first). limit is capped at 50. q keeps only the expenses whose"
+    " title contains it, ignoring case and Vietnamese marks ('pho' finds 'Pho bo'): use it to find the expense the"
+    " user named, or what they spent on one thing. It searches up to 5000 of the period's newest expenses; total and"
+    " sums then count the matches, and complete is false when the search stopped at that cap. When nothing matches"
+    " q, not_found lists the newest expenses as candidates.",
     read_only=True,
 )
 async def expenses_list(
@@ -348,8 +368,23 @@ async def expenses_list(
     limit: int = 20,
     day: Day | None = None,
     q: SearchQuery | None = None,
-) -> list[dict] | dict:
-    if day is not None:
+    from_day: Day | None = None,
+    to_day: Day | None = None,
+    currency: Currency | None = None,
+    sort: Literal["newest", "amount"] = "newest",
+) -> dict:
+    # Range-reads spec §2.1: one shape, the server counts and sums over every match.
+    if refused := one_period(month, day, from_day or to_day):
+        return refused
+    if from_day is not None or to_day is not None:
+        today = _today(ctx)
+        if today is None:
+            return {"error": "timezone_unknown"}
+        window = day_range(today, from_day, to_day)
+        if isinstance(window, dict):
+            return window
+        start, end = window
+    elif day is not None:
         start, end = day, day + timedelta(days=1)
     else:
         month = _month(ctx, month)
@@ -362,15 +397,41 @@ async def expenses_list(
         if missing:
             return missing
         clauses.append(Expense.category == row.key)
+    if currency is not None:
+        clauses.append(Expense.currency == currency)
     capped = max(1, min(limit, 50))
-    query = ctx.repo(Expense).find(*clauses).sort("-spent_on", "-_id")
+    repo = ctx.repo(Expense)
     names = await fund_names(ctx)
+    out = span(start, end)
     if q is None:
-        return [_row(r, names) for r in await query.limit(capped).to_list()]
-    found = [r for r in await query.limit(SEARCH_READ).to_list() if matches(q, r.title)]
-    if not found:
-        return await _expense_miss(ctx, hint=SEARCH_MISS)
-    return {"matches": [_row(r, names) for r in found[:capped]], "total": len(found)}
+        order = ("-amount", "-spent_on", "-_id") if sort == "amount" else ("-spent_on", "-_id")
+        found = await repo.find(*clauses).sort(*order).limit(capped).to_list()
+        grouped = (
+            await repo.find(*clauses)
+            .aggregate([{"$group": {"_id": "$currency", "amount": {"$sum": "$amount"}}}])
+            .to_list()
+        )
+        total = await repo.find(*clauses).count()
+        sums = {g["_id"]: Decimal(str(g["amount"])) for g in grouped}
+    else:
+        scanned = await repo.find(*clauses).sort("-spent_on", "-_id").limit(SCAN_CAP).to_list()
+        found = [r for r in scanned if matches(q, r.title)]
+        if not found:
+            return await _expense_miss(ctx, hint=SEARCH_MISS)
+        if sort == "amount":
+            found.sort(key=lambda r: r.amount, reverse=True)  # stable: ties stay newest first
+        total, sums = len(found), {}
+        for r in found:
+            sums[r.currency] = sums.get(r.currency, Decimal(0)) + r.amount
+        found = found[:capped]
+        if len(scanned) >= SCAN_CAP:
+            out["complete"] = False
+    return {
+        **out,
+        "expenses": [_row(r, names) for r in found],
+        "total": total,
+        "sums": [{"currency": c, "amount": str(a)} for c, a in sorted(sums.items())],
+    }
 
 
 @tool(
