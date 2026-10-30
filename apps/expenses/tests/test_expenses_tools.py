@@ -261,8 +261,8 @@ async def test_tools_refuse_a_future_date_against_the_users_today(expenses_clien
     assert await t.expenses_log(c, Decimal("3"), "Coffee", "food", "USD", tomorrow) == {"error": "future_date"}
     ok = await t.expenses_log(c, Decimal("3"), "Coffee", "food", "USD", date(2026, 10, 5))
     assert ok["spent_on"] == "2026-10-05"
-    assert await t.expenses_update(c, ok["id"], spent_on=tomorrow) == {"error": "future_date"}
-    assert (await t.expenses_update(c, ok["id"], spent_on=date(2026, 10, 4)))["spent_on"] == "2026-10-04"
+    assert await t.expenses_update(c, ok["id"], day=tomorrow) == {"error": "future_date"}
+    assert (await t.expenses_update(c, ok["id"], day=date(2026, 10, 4)))["spent_on"] == "2026-10-04"
 
 
 async def test_without_a_zone_the_bound_is_utc_today_plus_one(expenses_client, expenses_user, monkeypatch):
@@ -966,7 +966,7 @@ async def test_repay_over_what_remains_before_the_loan_or_in_the_future_writes_n
     t = tools()
     fixed_today(monkeypatch)
     c = ctx(expenses_user)
-    nam = (await _lend(c, "Nam", date=date(2026, 10, 10)))["id"]
+    nam = (await _lend(c, "Nam", day=date(2026, 10, 10)))["id"]
     over = await t.expenses_repay(c, nam, Decimal("600000"))
     assert over == {"error": "repay_over", "remaining": "500000", "currency": "VND"}
     assert await t.expenses_repay(c, nam, Decimal("1"), date(2026, 10, 9)) == {"error": "repay_before_loan"}
@@ -1165,15 +1165,15 @@ async def test_goal_add_puts_money_in_and_takes_it_out_and_never_overdraws(expen
     card = out.pop("display")
     assert (out["progress"], out["reached"], out["pace"]) == ("2000000", False, None)
     assert card["params"]["event"] == "goal_added" and card["params"]["progress"] == "2000000"
-    out = await t.expenses_goal_add(c, tet, Decimal("-500000"), date=date(2026, 10, 20))
+    out = await t.expenses_goal_add(c, tet, Decimal("-500000"), day=date(2026, 10, 20))
     assert out["progress"] == "1500000"
     assert await t.expenses_goal_add(c, tet, Decimal("-1500001")) == {
         "error": "goal_overdrawn",
         "progress": "1500000",
         "currency": "VND",
     }
-    assert await t.expenses_goal_add(c, tet, Decimal("1"), date=date(2026, 10, 22)) == {"error": "future_date"}
-    assert await t.expenses_goal_add(c, tet, Decimal("1"), date=date(1999, 12, 31)) == {"error": "date_too_old"}
+    assert await t.expenses_goal_add(c, tet, Decimal("1"), day=date(2026, 10, 22)) == {"error": "future_date"}
+    assert await t.expenses_goal_add(c, tet, Decimal("1"), day=date(1999, 12, 31)) == {"error": "date_too_old"}
     no_zone = ctx(expenses_user, timezone=None)
     assert await t.expenses_goal_add(no_zone, tet, Decimal("1")) == {"error": "timezone_unknown"}
     assert (await t.expenses_goals(c))["goals"][0]["progress"] == "1500000"
@@ -1450,7 +1450,7 @@ async def test_loan_update_changes_only_what_is_sent_and_cards_loan_updated(
     }
     out = await t.expenses_loan_update(c, lan["id"], person="Lan Anh", clear_due=True, note="")
     assert (out["person"], out["due"], out["note"], out["amount"]) == ("Lan Anh", None, None, "200000")
-    out = await t.expenses_loan_update(c, lan["id"], direction="lent", currency="USD", date=date(2026, 10, 1))
+    out = await t.expenses_loan_update(c, lan["id"], direction="lent", currency="USD", day=date(2026, 10, 1))
     assert (out["direction"], out["currency"], out["date"], out["amount"]) == ("lent", "USD", "2026-10-01", "200000")
     # One loan, edited in place: no second one was recorded.
     [row] = (await t.expenses_loans(c))["loans"]
@@ -1463,16 +1463,16 @@ async def test_loan_update_keeps_the_repayments_and_answers_the_services_codes(
     t = tools()
     fixed_today(monkeypatch)
     c = ctx(expenses_user)
-    nam = (await _lend(c, "Nam", date=date(2026, 10, 10)))["id"]
+    nam = (await _lend(c, "Nam", day=date(2026, 10, 10)))["id"]
     await t.expenses_repay(c, nam, Decimal("300000"), date(2026, 10, 15))
     assert await t.expenses_loan_update(c, nam) == {"error": "nothing_to_change"}
     both = await t.expenses_loan_update(c, nam, due=date(2026, 11, 1), clear_due=True)
     assert both == {"error": "due_conflict"}
     # Below what was already repaid, and a loan dated after its own repayment, are the service's refusals.
     assert await t.expenses_loan_update(c, nam, amount=Decimal("200000")) == {"error": "repay_over"}
-    assert await t.expenses_loan_update(c, nam, date=date(2026, 10, 16)) == {"error": "repay_before_loan"}
-    assert await t.expenses_loan_update(c, nam, date=date(2026, 10, 22)) == {"error": "future_date"}
-    assert await t.expenses_loan_update(c, nam, date=date(1999, 12, 31)) == {"error": "date_too_old"}
+    assert await t.expenses_loan_update(c, nam, day=date(2026, 10, 16)) == {"error": "repay_before_loan"}
+    assert await t.expenses_loan_update(c, nam, day=date(2026, 10, 22)) == {"error": "future_date"}
+    assert await t.expenses_loan_update(c, nam, day=date(1999, 12, 31)) == {"error": "date_too_old"}
     out = await t.expenses_loan_update(c, nam, amount=Decimal("400000"))
     assert (out["remaining"], out["repayments"]) == ("100000", [{"amount": "300000", "date": "2026-10-15"}])
     expected = not_found(
@@ -2055,7 +2055,7 @@ async def test_income_update_changes_only_what_is_sent_and_cards_income_updated(
     month = (await expenses_client.get("/v1/apps/expenses/expenses", params={"month": "2026-10"})).json()
     assert [(i["id"], i["amount"]) for i in month["incomes"]] == [(logged["id"], "22000000")]
     # currency relabels and never converts; a new date moves the income to that month.
-    moved = await t.expenses_income_update(c, logged["id"], currency="USD", title="Salary", date=date(2026, 9, 30))
+    moved = await t.expenses_income_update(c, logged["id"], currency="USD", title="Salary", day=date(2026, 9, 30))
     assert (moved["amount"], moved["currency"], moved["title"], moved["received_on"]) == (
         "22000000",
         "USD",
@@ -2073,9 +2073,9 @@ async def test_income_update_answers_its_date_errors_first_and_writes_nothing(
     c = ctx(expenses_user)
     logged = await t.expenses_income(c, Decimal("20000000"), "Lương", "VND", date(2026, 10, 5))
     # expenses.income's order (audit A3 §3.3): future_date first, even for an id that is no income.
-    assert await t.expenses_income_update(c, "0" * 24, date=date(2026, 10, 22)) == {"error": "future_date"}
+    assert await t.expenses_income_update(c, "0" * 24, day=date(2026, 10, 22)) == {"error": "future_date"}
     # check_day inside edit_income, its AppError answered as a dict.
-    assert await t.expenses_income_update(c, logged["id"], date=date(1999, 12, 31)) == {"error": "date_too_old"}
+    assert await t.expenses_income_update(c, logged["id"], day=date(1999, 12, 31)) == {"error": "date_too_old"}
     assert (await t.expenses_incomes(c))["incomes"][0]["received_on"] == "2026-10-05"
 
 
@@ -2156,7 +2156,7 @@ async def test_income_delete_answers_the_income_as_it_was_and_it_is_gone(expense
         {"income_id": "x", "amount": "0"},
         {"income_id": "x", "title": "   "},
         {"income_id": "x", "currency": "vnd"},
-        {"income_id": "x", "date": "yesterday"},
+        {"income_id": "x", "day": "yesterday"},
         {"amount": "1"},
     ],
 )
@@ -2179,7 +2179,7 @@ async def test_the_income_tools_fix_and_remove_and_the_expense_tools_point_to_th
         " log a second one to correct the first. Send only what changes"
     )
     assert update.params_schema["required"] == ["income_id"] and not update.read_only
-    assert set(update.params_schema["properties"]) == {"income_id", "amount", "currency", "title", "date"}
+    assert set(update.params_schema["properties"]) == {"income_id", "amount", "currency", "title", "day"}
     for phrase in ("never converts it", "future_date", "date_too_old", "not_found lists the user's newest incomes"):
         assert phrase in update.description, phrase
     delete = t.expenses_income_delete.__tool__

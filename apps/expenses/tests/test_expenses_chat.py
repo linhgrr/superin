@@ -27,7 +27,7 @@ ARGS = {
     "currency": "USD",
     "title": "Lunch",
     "category": "food",
-    "spent_on": "2026-10-05",
+    "day": "2026-10-05",
 }
 
 

@@ -94,7 +94,7 @@ async def test_the_tool_adds_a_daily_reminder_in_the_users_timezone(reminders_ap
 async def test_the_tool_adds_a_one_shot(reminders_app):
     tomorrow = (datetime.now(ZoneInfo(TZ)) + timedelta(days=1)).date()
 
-    result = await _tools().reminders_add(_ctx(), text="Nộp báo cáo", time="09:00", date=tomorrow)
+    result = await _tools().reminders_add(_ctx(), text="Nộp báo cáo", time="09:00", day=tomorrow)
 
     assert result["repeat"] is None
     assert result["next_fire_local"] == f"{tomorrow.isoformat()}T09:00+07:00"
@@ -103,7 +103,7 @@ async def test_the_tool_adds_a_one_shot(reminders_app):
 async def test_the_tool_returns_errors_as_data(reminders_app, monkeypatch):
     tools = _tools()
     yesterday = date.today() - timedelta(days=1)
-    assert await tools.reminders_add(_ctx(), text="x", time="09:00", date=yesterday) == {"error": "time_in_past"}
+    assert await tools.reminders_add(_ctx(), text="x", time="09:00", day=yesterday) == {"error": "time_in_past"}
     assert (await tools.reminders_add(_ctx(), text="x", time="09:00"))["error"] == "invalid_schedule"
     bad_mix = await tools.reminders_add(_ctx(), text="x", time="09:00", every="day", weekdays=[1])
     assert bad_mix["error"] == "invalid_schedule"
@@ -175,7 +175,7 @@ async def test_the_tool_card_names_the_reminder_and_its_repeat(reminders_app):
 async def test_a_one_shot_card_carries_only_its_id_and_moment(reminders_app):
     tomorrow = (datetime.now(ZoneInfo(TZ)) + timedelta(days=1)).date()
 
-    result = await _tools().reminders_add(_ctx(), text="Nộp báo cáo", time="09:00", date=tomorrow)
+    result = await _tools().reminders_add(_ctx(), text="Nộp báo cáo", time="09:00", day=tomorrow)
 
     assert set(result["display"]["params"]) == {"reminderId", "nextFireAt", "event"}
     assert result["display"]["params"]["event"] == "added"
@@ -266,7 +266,7 @@ async def test_update_moves_a_daily_reminder_to_20_00_and_keeps_its_id(reminders
 async def test_update_makes_a_one_time_reminder_daily(reminders_app):
     tools = _tools()
     tomorrow = _tomorrow()
-    added = await tools.reminders_add(_ctx(), text="Uống thuốc", time="09:00", date=tomorrow)
+    added = await tools.reminders_add(_ctx(), text="Uống thuốc", time="09:00", day=tomorrow)
 
     out = await tools.reminders_update(_ctx(), reminder_id=added["id"], every="day")
 
@@ -282,7 +282,7 @@ async def test_update_makes_a_one_time_reminder_daily(reminders_app):
 
 async def test_update_changes_only_the_text(reminders_app):
     tools = _tools()
-    one_shot = await tools.reminders_add(_ctx(), text="Nộp báo cáo", time="09:00", date=_tomorrow())
+    one_shot = await tools.reminders_add(_ctx(), text="Nộp báo cáo", time="09:00", day=_tomorrow())
     daily = await tools.reminders_add(_ctx(), text="Đi tắm", time="07:00", every="week", weekdays=[0, 2])
 
     renamed = await tools.reminders_update(_ctx(), reminder_id=one_shot["id"], text="Nộp báo cáo quý")
@@ -297,7 +297,7 @@ async def test_update_changes_only_the_text(reminders_app):
 async def test_update_of_a_one_time_time_keeps_its_date_and_refuses_a_gone_moment(reminders_app, monkeypatch):
     tools = _tools()
     tomorrow = _tomorrow()
-    added = await tools.reminders_add(_ctx(), text="Gọi mẹ", time="09:00", date=tomorrow)
+    added = await tools.reminders_add(_ctx(), text="Gọi mẹ", time="09:00", day=tomorrow)
 
     moved = await tools.reminders_update(_ctx(), reminder_id=added["id"], time="21:00")
     assert moved["repeat"] is None
@@ -315,7 +315,7 @@ async def test_a_text_only_update_of_a_one_time_reminder_whose_moment_passed_is_
 ):
     tools = _tools()
     tomorrow = _tomorrow()
-    added = await tools.reminders_add(_ctx(), text="Gọi mẹ", time="09:00", date=tomorrow)
+    added = await tools.reminders_add(_ctx(), text="Gọi mẹ", time="09:00", day=tomorrow)
     later = datetime.combine(tomorrow, datetime.min.time(), tzinfo=ZoneInfo(TZ)) + timedelta(hours=12)
     monkeypatch.setattr(tools, "utc_now", lambda: later)
     assert await tools.reminders_update(_ctx(), reminder_id=added["id"], text="Gọi bố") == {"error": "time_in_past"}
@@ -339,7 +339,7 @@ async def test_update_of_a_repeat_date_moves_its_start(reminders_app):
     daily = await tools.reminders_add(_ctx(), text="Chạy bộ", time="05:30", every="day")
     start = _tomorrow() + timedelta(days=4)
 
-    out = await tools.reminders_update(_ctx(), reminder_id=daily["id"], date=start)
+    out = await tools.reminders_update(_ctx(), reminder_id=daily["id"], day=start)
 
     assert (out["repeat"]["every"], out["repeat"]["start"], out["repeat"]["time"]) == (
         "day",
@@ -369,13 +369,13 @@ async def test_update_once_takes_a_date_and_time_and_refuses_a_gone_moment(remin
     tomorrow = _tomorrow()
     daily = await tools.reminders_add(_ctx(), text="Uống thuốc", time="07:00", every="day")
 
-    out = await tools.reminders_update(_ctx(), reminder_id=daily["id"], every="once", date=tomorrow, time="21:30")
+    out = await tools.reminders_update(_ctx(), reminder_id=daily["id"], every="once", day=tomorrow, time="21:30")
     assert (out["id"], out["repeat"]) == (daily["id"], None)
     assert out["next_fire_local"] == f"{tomorrow.isoformat()}T21:30+07:00"
 
     again = await tools.reminders_add(_ctx(), text="Đi tắm", time="07:00", every="day")
     yesterday = tomorrow - timedelta(days=2)
-    gone = await tools.reminders_update(_ctx(), reminder_id=again["id"], every="once", date=yesterday)
+    gone = await tools.reminders_update(_ctx(), reminder_id=again["id"], every="once", day=yesterday)
     assert gone == {"error": "time_in_past"}
     assert (await ScheduledJob.find_one(ScheduledJob.key == again["id"])).repeat is not None
 
@@ -397,7 +397,7 @@ async def test_update_once_refuses_repeat_fields(reminders_app):
 
 async def test_update_answers_errors_as_data(reminders_app):
     tools = _tools()
-    one_shot = await tools.reminders_add(_ctx(), text="x", time="09:00", date=_tomorrow())
+    one_shot = await tools.reminders_add(_ctx(), text="x", time="09:00", day=_tomorrow())
     daily = await tools.reminders_add(_ctx(), text="y", time="07:00", every="day")
 
     assert await tools.reminders_update(_ctx(), reminder_id=daily["id"]) == {"error": "nothing_to_change"}
@@ -472,10 +472,10 @@ async def test_add_refuses_until_without_a_repeat_or_before_the_first_day(remind
     tools = _tools()
     tomorrow = _tomorrow()
 
-    no_repeat = await tools.reminders_add(_ctx(), text="x", time="09:00", date=tomorrow, until=tomorrow)
+    no_repeat = await tools.reminders_add(_ctx(), text="x", time="09:00", day=tomorrow, until=tomorrow)
     assert no_repeat == {"error": "invalid_schedule", "fields": ["until"]}
     early = await tools.reminders_add(
-        _ctx(), text="x", time="09:00", every="day", date=tomorrow + timedelta(days=3), until=tomorrow
+        _ctx(), text="x", time="09:00", every="day", day=tomorrow + timedelta(days=3), until=tomorrow
     )
     assert early == {"error": "invalid_schedule", "fields": ["until"]}
     assert await ScheduledJob.find_all().count() == 0
@@ -483,7 +483,7 @@ async def test_add_refuses_until_without_a_repeat_or_before_the_first_day(remind
 
 async def test_add_with_an_until_that_leaves_no_fire_is_schedule_ended(reminders_app):
     today = _today()
-    out = await _tools().reminders_add(_ctx(), text="x", time="00:00", every="day", date=today, until=today)
+    out = await _tools().reminders_add(_ctx(), text="x", time="00:00", every="day", day=today, until=today)
 
     assert out == {"error": "schedule_ended"}
     assert await ScheduledJob.find_all().count() == 0
@@ -532,7 +532,7 @@ async def test_a_new_every_whose_kept_end_leaves_no_fire_is_schedule_ended(remin
     today = _today()
     # Fires today-3 .. today+1; a weekly repeat on today+2's weekday has no day in that span.
     daily = await tools.reminders_add(
-        _ctx(), text="x", time="07:00", every="day", date=today - timedelta(days=3), until=today + timedelta(days=1)
+        _ctx(), text="x", time="07:00", every="day", day=today - timedelta(days=3), until=today + timedelta(days=1)
     )
     weekday = (today + timedelta(days=2)).weekday()
 
@@ -546,7 +546,7 @@ async def test_a_new_every_whose_kept_end_leaves_no_fire_is_schedule_ended(remin
 async def test_update_refuses_until_where_it_does_not_fit(reminders_app):
     tools = _tools()
     daily = await tools.reminders_add(_ctx(), text="x", time="07:00", every="day")
-    one_shot = await tools.reminders_add(_ctx(), text="y", time="09:00", date=_tomorrow())
+    one_shot = await tools.reminders_add(_ctx(), text="y", time="09:00", day=_tomorrow())
     until = _today() + timedelta(days=5)
 
     both = await tools.reminders_update(_ctx(), reminder_id=daily["id"], until=until, clear_until=True)
@@ -569,7 +569,7 @@ async def test_update_moving_the_first_day_past_the_stored_end_names_until(remin
     until = _today() + timedelta(days=3)
     daily = await tools.reminders_add(_ctx(), text="x", time="07:00", every="day", until=until)
 
-    out = await tools.reminders_update(_ctx(), reminder_id=daily["id"], date=_today() + timedelta(days=5))
+    out = await tools.reminders_update(_ctx(), reminder_id=daily["id"], day=_today() + timedelta(days=5))
 
     assert out == {"error": "invalid_schedule", "fields": ["until"]}
     [kept] = await tools.reminders_list(_ctx())
@@ -580,7 +580,7 @@ async def test_update_makes_a_one_time_reminder_a_repeat_with_an_end(reminders_a
     tools = _tools()
     tomorrow = _tomorrow()
     until = tomorrow + timedelta(days=4)
-    one_shot = await tools.reminders_add(_ctx(), text="Uống thuốc", time="20:00", date=tomorrow)
+    one_shot = await tools.reminders_add(_ctx(), text="Uống thuốc", time="20:00", day=tomorrow)
 
     out = await tools.reminders_update(_ctx(), reminder_id=one_shot["id"], every="day", until=until)
 
@@ -596,7 +596,7 @@ async def test_update_makes_a_one_time_reminder_a_repeat_with_an_end(reminders_a
 async def test_update_to_an_until_that_has_passed_is_schedule_ended(reminders_app):
     tools = _tools()
     today = _today()
-    daily = await tools.reminders_add(_ctx(), text="x", time="07:00", every="day", date=today - timedelta(days=3))
+    daily = await tools.reminders_add(_ctx(), text="x", time="07:00", every="day", day=today - timedelta(days=3))
 
     out = await tools.reminders_update(_ctx(), reminder_id=daily["id"], until=today - timedelta(days=1))
 

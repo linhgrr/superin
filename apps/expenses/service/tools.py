@@ -122,7 +122,7 @@ _CURRENCY = (
     " answer."
 )
 _CURRENCY_FIX = " A wrong currency is fixed with expenses.update."
-_DAY = " spent_on is the user's local date, YYYY-MM-DD; never a future date; leave it out for today."
+_DAY = " day is the user's local date, YYYY-MM-DD; never a future date; leave it out for today."
 _MONTH = " month is YYYY-MM and defaults to the user's current month."
 # What a search reads before it filters (range-reads spec §2.1): the period's newest expenses, then q in Python.
 SCAN_CAP = 5000
@@ -321,12 +321,12 @@ async def expenses_log(
     title: ExpenseTitle,
     category: CategoryKey,
     currency: Currency,
-    spent_on: date | None = None,
+    day: date | None = None,
     fund_id: str | None = None,
 ) -> dict:
-    if spent_on is not None and _is_future(ctx, spent_on):
+    if day is not None and _is_future(ctx, day):
         return {"error": "future_date"}
-    day = spent_on or _today(ctx)
+    day = day or _today(ctx)
     if day is None:
         return {"error": "timezone_unknown"}
     row, missing = await _resolve(ctx, category)
@@ -495,7 +495,7 @@ async def _summary_between(ctx: AppContext, from_day: date | None, to_day: date 
 @tool(
     "expenses.update",
     "Correct a logged expense by its id (from expenses.list): any of amount (a decimal string greater than"
-    " 0 with at most 2 decimals), currency (ISO 4217), title, category, spent_on (YYYY-MM-DD, not in the future)."
+    " 0 with at most 2 decimals), currency (ISO 4217), title, category, day (YYYY-MM-DD, not in the future)."
     " Leave out what stays the same. Returns the updated expense and a card. currency only relabels the stored"
     " amount; it never converts it." + _CATEGORY + _KEEPS_FUND + _EXPENSE_MISS + _NOT_AN_INCOME_EDIT,
 )
@@ -506,9 +506,9 @@ async def expenses_update(
     currency: Currency | None = None,
     title: ExpenseTitle | None = None,
     category: CategoryKey | None = None,
-    spent_on: date | None = None,
+    day: date | None = None,
 ) -> dict:
-    if spent_on is not None and _is_future(ctx, spent_on):
+    if day is not None and _is_future(ctx, day):
         return {"error": "future_date"}
     if category is not None:
         row, missing = await _resolve(ctx, category)
@@ -525,7 +525,7 @@ async def expenses_update(
             await check_expense_fund(ctx, before, before.fund, currency)
         except AppError as e:
             return _error(e)
-    given = {"amount": amount, "currency": currency, "title": title, "category": category, "spent_on": spent_on}
+    given = {"amount": amount, "currency": currency, "title": title, "category": category, "spent_on": day}
     fields = {k: v for k, v in given.items() if v is not None}
     expense = await repo.update(expense_id, to_mongo(fields)) if fields else await repo.get(expense_id)
     if expense is None:
@@ -774,7 +774,7 @@ _ACCOUNT = (
     ' "12000000", from 0 up to 9999999999999 with at most 2 decimals; a debt\'s balance is what is owed.'
 )
 _AS_OF = (
-    " as_of is the user's local date the balance is from, YYYY-MM-DD; never a future date, not before 2000-01-01;"
+    " day is the user's local date the balance is from, YYYY-MM-DD; never a future date, not before 2000-01-01;"
     " leave it out for today."
 )
 _BALANCE = (
@@ -942,11 +942,11 @@ async def expenses_account_create(
     currency: Currency,
     type: Literal["cash", "bank", "ewallet", "savings", "investment", "property", "credit_card", "loan", "other"]
     | None = None,
-    as_of: date | None = None,
+    day: date | None = None,
 ) -> dict:
-    if as_of is not None and _is_future(ctx, as_of):
+    if day is not None and _is_future(ctx, day):
         return {"error": "future_date"}
-    day = as_of or _today(ctx)
+    day = day or _today(ctx)
     if day is None:
         return {"error": "timezone_unknown"}
     # A missing type is other: "...bank" names are the model's to read, not the server's (spec §5.1).
@@ -981,13 +981,13 @@ async def expenses_account_create(
     " expenses.account_create; never create one unasked. When no account fits the user's words, call no other tool:"
     " ask whether to add it.",
 )
-async def expenses_balance_set(ctx: AppContext, account_id: str, balance: Balance, as_of: date | None = None) -> dict:
+async def expenses_balance_set(ctx: AppContext, account_id: str, balance: Balance, day: date | None = None) -> dict:
     row = await ctx.repo(ExpenseAccount).get(account_id)
     if row is None:
         return await _account_miss(ctx)
-    if as_of is not None and _is_future(ctx, as_of):
+    if day is not None and _is_future(ctx, day):
         return {"error": "future_date"}
-    day = as_of or _today(ctx)
+    day = day or _today(ctx)
     if day is None:
         return {"error": "timezone_unknown"}
     try:
@@ -1109,7 +1109,7 @@ async def expenses_account_delete(ctx: AppContext, account_id: str, confirm: str
 
 # Loans (spec §5.1). ASCII only, as every description here: the Vietnamese phrases are written unaccented.
 _LOAN_DATE = (
-    " date is the user's local date, YYYY-MM-DD; never a future date, not before 2000-01-01; leave it out for today."
+    " day is the user's local date, YYYY-MM-DD; never a future date, not before 2000-01-01; leave it out for today."
 )
 _LEND = (
     "Record money the user lent to a person or borrowed from one. It is not an expense, and it moves no account's"
@@ -1149,12 +1149,12 @@ _LOAN_UPDATE = (
     " from expenses.loans with include_settled: never record a second loan to correct the first"
     ' ("nhap nham, minh muon Lan 200k chu khong phai 2tr"). Send only what changes: person, direction (lent or'
     ' borrowed), amount (a decimal string greater than 0, at most 2 decimals, such as "200000"), currency (ISO 4217;'
-    " it relabels the amounts and never converts them), date (the day of the loan, YYYY-MM-DD; never a future date,"
+    " it relabels the amounts and never converts them), day (the day of the loan, YYYY-MM-DD; never a future date,"
     " not before 2000-01-01), due (YYYY-MM-DD), clear_due=true to remove the due date, note (an empty note removes"
     " it). Its repayments stay as they are. Returns the loan and a card. nothing_to_change means no field was sent:"
     " send the field the user corrected. due_conflict means due and clear_due were both sent. repay_over means the"
-    " new amount is below what was already repaid; repay_before_loan means the new date is after a repayment's date;"
-    " future_date and date_too_old refuse the date. Each of those changes nothing: tell the user."
+    " new amount is below what was already repaid; repay_before_loan means the new day is after a repayment's date;"
+    " future_date and date_too_old refuse the day. Each of those changes nothing: tell the user."
     " The result not_found lists every loan, open or settled, newest first, as candidates: pick the one the user"
     " meant and call again with its id, or ask them."
 )
@@ -1212,13 +1212,13 @@ async def expenses_lend(
     direction: Literal["lent", "borrowed"],
     amount: Amount,
     currency: Currency,
-    date: Day | None = None,
+    day: Day | None = None,
     due: Day | None = None,
     note: LoanNote | None = None,
 ) -> dict:
-    if date is not None and _is_future(ctx, date):
+    if day is not None and _is_future(ctx, day):
         return {"error": "future_date"}
-    day = date or _today(ctx)
+    day = day or _today(ctx)
     if day is None:
         return {"error": "timezone_unknown"}
     try:
@@ -1265,13 +1265,13 @@ async def _loan_miss_all(ctx: AppContext) -> dict:
 
 
 @tool("expenses.repay", _REPAY)
-async def expenses_repay(ctx: AppContext, loan_id: str, amount: Amount | None = None, date: Day | None = None) -> dict:
+async def expenses_repay(ctx: AppContext, loan_id: str, amount: Amount | None = None, day: Day | None = None) -> dict:
     row = await ctx.repo(ExpenseLoan).get(loan_id)
     if row is None:
         return await _loan_miss(ctx)
-    if date is not None and _is_future(ctx, date):
+    if day is not None and _is_future(ctx, day):
         return {"error": "future_date"}
-    day = date or _today(ctx)
+    day = day or _today(ctx)
     if day is None:
         return {"error": "timezone_unknown"}
     left = remaining(row)
@@ -1304,20 +1304,20 @@ async def expenses_loan_update(
     direction: Literal["lent", "borrowed"] | None = None,
     amount: Amount | None = None,
     currency: Currency | None = None,
-    date: Day | None = None,
+    day: Day | None = None,
     due: Day | None = None,
     clear_due: bool = False,
     note: LoanNote | None = None,
 ) -> dict:
     if due is not None and clear_due:
         return {"error": "due_conflict"}
-    given = (person, direction, amount, currency, date, due, note)
+    given = (person, direction, amount, currency, day, due, note)
     if all(v is None for v in given) and not clear_due:
         return {"error": "nothing_to_change"}
     row = await ctx.repo(ExpenseLoan).get(loan_id)
     if row is None:
         return await _loan_miss_all(ctx)
-    if date is not None and _is_future(ctx, date):
+    if day is not None and _is_future(ctx, day):
         return {"error": "future_date"}
     # The REST PUT's whole loan (spec 2a): what was not sent is read back, the repayments included, so check_loan
     # judges the new amount and date against them.
@@ -1326,7 +1326,7 @@ async def expenses_loan_update(
         direction=direction or row.direction,
         amount=row.amount if amount is None else amount,
         currency=currency or row.currency,
-        date=date or row.date,
+        date=day or row.date,
         due=None if clear_due else row.due if due is None else due,
         note=row.note if note is None else note,
         repayments=row.repayments,
@@ -1392,7 +1392,7 @@ _GOAL_ADD = (
     " account's balance. goal_id is the id from 'Your data' (or expenses.goals): match the user's words to a fund name"
     " yourself."
     ' amount is a nonzero decimal string with at most 2 decimals, in the fund\'s currency, such as "2000000" or'
-    ' "-500000"; negative takes money out. date is the user\'s local'
+    ' "-500000"; negative takes money out. day is the user\'s local'
     " date, YYYY-MM-DD; never a future date, not before 2000-01-01; leave it out for today. note is anything"
     " else they said about it; leave"
     " it out when there is nothing. Returns the fund and a card. When no fund fits the user's words, call no other"
@@ -1549,7 +1549,7 @@ async def _goal_of(ctx: AppContext, goal_id: str):
 
 @tool("expenses.goal_add", _GOAL_ADD)
 async def expenses_goal_add(
-    ctx: AppContext, goal_id: str, amount: SignedAmount, date: Day | None = None, note: GoalNote | None = None
+    ctx: AppContext, goal_id: str, amount: SignedAmount, day: Day | None = None, note: GoalNote | None = None
 ) -> dict:
     row = await _goal_of(ctx, goal_id)
     if isinstance(row, dict):
@@ -1558,9 +1558,9 @@ async def expenses_goal_add(
     account = resolve_account(row, accounts)
     if account is not None:
         return {"error": "linked_goal", "account": account.name, "use": "expenses.balance_set"}
-    if date is not None and _is_future(ctx, date):
+    if day is not None and _is_future(ctx, day):
         return {"error": "future_date"}
-    day = date or _today(ctx)
+    day = day or _today(ctx)
     if day is None:
         return {"error": "timezone_unknown"}
     held = contributed(row)
@@ -1710,11 +1710,11 @@ async def expenses_income(
     amount: Amount,
     title: IncomeTitle,
     currency: Currency,
-    date: Day | None = None,
+    day: Day | None = None,
 ) -> dict:
-    if date is not None and _is_future(ctx, date):
+    if day is not None and _is_future(ctx, day):
         return {"error": "future_date"}
-    day = date or _today(ctx)
+    day = day or _today(ctx)
     if day is None:
         return {"error": "timezone_unknown"}
     try:
@@ -1777,7 +1777,7 @@ async def expenses_incomes(ctx: AppContext, month: Month | None = None) -> dict:
     "Fix an income the user already logged, by its id (from expenses.incomes or expenses.income's result): never "
     "log a second one to correct the first. Send only what changes: amount (a decimal string greater than 0 with "
     'at most 2 decimals, such as "22000000"), currency (ISO 4217; it relabels the amount and never converts it), '
-    "title, date (YYYY-MM-DD; never a future date, not before 2000-01-01). Returns the income, the month's left "
+    "title, day (YYYY-MM-DD; never a future date, not before 2000-01-01). Returns the income, the month's left "
     "in its currency, and a card. future_date and date_too_old change nothing. nothing_to_change means no field "
     "was sent: send the field the user corrected." + _INCOME_MISS,
 )
@@ -1787,13 +1787,13 @@ async def expenses_income_update(
     amount: Amount | None = None,
     currency: Currency | None = None,
     title: IncomeTitle | None = None,
-    date: Day | None = None,
+    day: Day | None = None,
 ) -> dict:
     # expenses.income's order (audit A3 §3.3): future_date, then check_day inside edit_income.
-    if date is not None and _is_future(ctx, date):
+    if day is not None and _is_future(ctx, day):
         return {"error": "future_date"}
     # Nothing sent rewrites nothing and shows no "Income updated" card: a change that did not happen is not reported.
-    if amount is None and currency is None and title is None and date is None:
+    if amount is None and currency is None and title is None and day is None:
         return {"error": "nothing_to_change"}
     row = await ctx.repo(ExpenseIncome).get(income_id)
     if row is None:
@@ -1802,7 +1802,7 @@ async def expenses_income_update(
         amount=row.amount if amount is None else amount,
         currency=currency or row.currency,
         title=title or row.title,
-        received_on=date or row.received_on,
+        received_on=day or row.received_on,
     )
     try:
         row = await edit_income(ctx, str(row.id), body)
