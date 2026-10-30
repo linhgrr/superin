@@ -42,7 +42,7 @@ async def expenses_context(ctx: AppContext) -> list[ContextList]:
             "expenses funds",
             "id: name, currency",
             tuple(f"{r.id}: {r.name} ({r.currency})" for r in funds),
-            "expenses.goals",
+            "expenses.funds",
         ),
         ContextList(
             # The amount lent changes only when the loan is edited, unlike what remains, which every repayment moves:

@@ -95,17 +95,17 @@ async def test_loan_comes_back_with_its_repayments(expenses_client, expenses_use
 
 async def test_fund_comes_back_with_its_contributions(expenses_client, expenses_user):
     t = tools()
-    made = await t.expenses_goal_create(ctx(expenses_user), "Laptop", Decimal("2000"), "USD")
-    await t.expenses_goal_add(ctx(expenses_user), made["id"], Decimal("150"), date(2026, 10, 2), "first")
-    before, after = await deleted_and_back(models().ExpenseGoal, t.expenses_goal_delete, expenses_user, made["id"])
+    made = await t.expenses_fund_create(ctx(expenses_user), "Laptop", Decimal("2000"), "USD")
+    await t.expenses_fund_add(ctx(expenses_user), made["id"], Decimal("150"), date(2026, 10, 2), "first")
+    before, after = await deleted_and_back(models().ExpenseGoal, t.expenses_fund_delete, expenses_user, made["id"])
     assert before["contributions"] and after == before
 
 
 async def test_fund_over_the_cap_is_refused_with_its_code(expenses_client, expenses_user, monkeypatch):
     t = tools()
-    made = await t.expenses_goal_create(ctx(expenses_user), "Laptop", Decimal("2000"), "USD")
-    assert await confirmed(t.expenses_goal_delete, ctx(expenses_user), made["id"]) == {"deleted": made["id"]}
-    await t.expenses_goal_create(ctx(expenses_user), "Xe", Decimal("1"), "USD")
+    made = await t.expenses_fund_create(ctx(expenses_user), "Laptop", Decimal("2000"), "USD")
+    assert await confirmed(t.expenses_fund_delete, ctx(expenses_user), made["id"]) == {"deleted": made["id"]}
+    await t.expenses_fund_create(ctx(expenses_user), "Xe", Decimal("1"), "USD")
     monkeypatch.setattr(sys.modules["superin_apps.expenses.service.goals"], "GOAL_CAP", 1)
     out = await restore(expenses_user, made["id"])
     assert out["error"] == "expenses_goal_limit"
@@ -118,8 +118,8 @@ async def test_account_tool_delete_restores_history_and_relinks_its_fund(expense
     c = ctx(expenses_user)
     vcb = await t.expenses_account_create(c, "VCB", "asset", Decimal("3000"), "USD", "bank", date(2026, 10, 1))
     await t.expenses_balance_set(c, vcb["id"], Decimal("3500"), date(2026, 10, 5))
-    linked = await t.expenses_goal_create(c, "Nhà", Decimal("5000"), "USD", account_id=vcb["id"])
-    other = await t.expenses_goal_create(c, "Tết", Decimal("500"), "USD")
+    linked = await t.expenses_fund_create(c, "Nhà", Decimal("5000"), "USD", account_id=vcb["id"])
+    other = await t.expenses_fund_create(c, "Tết", Decimal("500"), "USD")
     before = await stored(models().ExpenseAccount, vcb["id"])
     snapshot = models().AccountSnapshot
     assert await snapshot.find(snapshot.account_id == vcb["id"]).count() == 2
@@ -143,12 +143,12 @@ async def test_account_relink_skips_a_fund_deleted_or_linked_since(expenses_clie
     t = tools()
     c = ctx(expenses_user)
     vcb = await t.expenses_account_create(c, "VCB", "asset", Decimal("3000"), "USD", "bank", date(2026, 10, 1))
-    gone = await t.expenses_goal_create(c, "Nhà", Decimal("5000"), "USD", account_id=vcb["id"])
-    kept = await t.expenses_goal_create(c, "Xe", Decimal("5000"), "USD", account_id=vcb["id"])
+    gone = await t.expenses_fund_create(c, "Nhà", Decimal("5000"), "USD", account_id=vcb["id"])
+    kept = await t.expenses_fund_create(c, "Xe", Decimal("5000"), "USD", account_id=vcb["id"])
     await confirmed(t.expenses_account_delete, c, vcb["id"])
-    assert await confirmed(t.expenses_goal_delete, c, gone["id"]) == {"deleted": gone["id"]}
+    assert await confirmed(t.expenses_fund_delete, c, gone["id"]) == {"deleted": gone["id"]}
     other = await t.expenses_account_create(c, "Other", "asset", Decimal("1"), "USD", "bank", date(2026, 10, 1))
-    await t.expenses_goal_update(c, kept["id"], account_id=other["id"])
+    await t.expenses_fund_update(c, kept["id"], account_id=other["id"])
     out = await restore(expenses_user, vcb["id"])
     assert "funds_relinked" not in out["restored"][0]
     assert (await stored(models().ExpenseGoal, kept["id"]))["account_id"] == other["id"]
@@ -192,11 +192,11 @@ async def test_account_restore_says_which_relinked_funds_got_money_while_unlinke
     t = tools()
     c = ctx(expenses_user)
     vcb = await t.expenses_account_create(c, "VCB", "asset", Decimal("3000"), "USD", "bank", date(2026, 10, 1))
-    topped = await t.expenses_goal_create(c, "Nhà", Decimal("5000"), "USD", account_id=vcb["id"])
-    await t.expenses_goal_create(c, "Xe", Decimal("5000"), "USD", account_id=vcb["id"])
+    topped = await t.expenses_fund_create(c, "Nhà", Decimal("5000"), "USD", account_id=vcb["id"])
+    await t.expenses_fund_create(c, "Xe", Decimal("5000"), "USD", account_id=vcb["id"])
     await confirmed(t.expenses_account_delete, c, vcb["id"])
     # Told the fund now counts its own money, the user puts some in.
-    await t.expenses_goal_add(c, topped["id"], Decimal("200"), date(2026, 10, 6), None)
+    await t.expenses_fund_add(c, topped["id"], Decimal("200"), date(2026, 10, 6), None)
 
     out = (await restore(expenses_user, vcb["id"]))["restored"][0]
     assert out["funds_relinked"] == 2

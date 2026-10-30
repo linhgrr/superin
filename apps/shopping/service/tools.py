@@ -121,7 +121,7 @@ async def _miss(ctx: AppContext, hint: str | None = None) -> dict:
     ' only to what the user said it should be ("doi thanh 2 hop", "make it 3"). When they asked to add an item'
     ' that is already listed with another amount ("them 2 hop sua" with 1 hop listed), first ask whether they mean'
     " that many in all or that many more; never pick for them. An empty quantity changes nothing; use"
-    " clear_quantity. To take an item off the list use shopping.remove; to mark it bought use shopping.check.",
+    " clear_quantity. To take an item off the list use shopping.delete; to mark it bought use shopping.check.",
 )
 async def shopping_update(
     ctx: AppContext,
@@ -187,17 +187,17 @@ async def shopping_check(ctx: AppContext, item_ids: ItemIds, checked: bool = Tru
 
 
 @tool(
-    "shopping.remove",
+    "shopping.delete",
     "Delete items from the shopping list for good, by their ids (from shopping.list), when the user no longer wants"
     " them; use shopping.check for items bought. A bought item's id is in shopping.list with include_checked=true."
-    " Returns removed; removed lists only the items this call deleted."
+    " Returns deleted; deleted lists only the items this call deleted."
     " They stay in the trash for 30 days: trash.restore puts them back. "
     + CONFIRM_RULE
     + " One token covers every id in the call, and confirm_needed's target lists the items. When any id matches no"
     " item, nothing changed: the result is the not_found error with candidates (the newest items still to buy) and"
     " the missed ids under ids; match the user's words to a candidate's name yourself and call again, or ask them.",
 )
-async def shopping_remove(ctx: AppContext, item_ids: ItemIds, confirm: str | None = None) -> dict:
+async def shopping_delete(ctx: AppContext, item_ids: ItemIds, confirm: str | None = None) -> dict:
     repo = ctx.repo(ShoppingItem)
     found = {item_id: await repo.get(item_id) for item_id in dict.fromkeys(item_ids)}
     missed = [item_id for item_id, item in found.items() if item is None]
@@ -209,19 +209,19 @@ async def shopping_remove(ctx: AppContext, item_ids: ItemIds, confirm: str | Non
     items = list({str(item.id): item for item in found.values()}.values())
     asked = await confirm_gate(
         ctx,
-        tool="shopping.remove",
+        tool="shopping.delete",
         key={"item_ids": sorted(str(item.id) for item in items)},
         target={"items": [_row(item) for item in items]},
         confirm=confirm,
     )
     if asked is not None:
         return asked
-    removed = [_row(item) for item in items if await repo.delete(str(item.id)) is not None]
-    if not removed:
-        # Every item went between the yes and the delete: nothing was removed, so it is the miss, not a success.
+    deleted = [_row(item) for item in items if await repo.delete(str(item.id)) is not None]
+    if not deleted:
+        # Every item went between the yes and the delete: nothing was deleted, so it is the miss, not a success.
         candidates, total = await _to_buy(ctx)
         return not_found("item", candidates, total=total) | {"ids": [str(item.id) for item in items]}
-    return {"removed": removed}
+    return {"deleted": deleted}
 
 
 @tool(
@@ -250,4 +250,4 @@ async def shopping_clear_checked(ctx: AppContext, confirm: str | None = None) ->
     return {"removed": await clear_checked(ctx, only=ids)}
 
 
-TOOLS = [shopping_add, shopping_list, shopping_update, shopping_check, shopping_remove, shopping_clear_checked]
+TOOLS = [shopping_add, shopping_list, shopping_update, shopping_check, shopping_delete, shopping_clear_checked]

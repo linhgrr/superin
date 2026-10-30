@@ -146,7 +146,7 @@ _NOT_A_LOAN = (
     " Money lent to or borrowed from a person is not an expense; use expenses.lend, and expenses.repay for a repayment."
 )
 _NOT_A_FUND = (
-    " Money put into a fund or taken back out of it is not an expense; use expenses.goal_add. Money spent from a fund"
+    " Money put into a fund or taken back out of it is not an expense; use expenses.fund_add. Money spent from a fund"
     " is an expense: log it with fund_id."
 )
 _NOT_AN_INCOME = " Money the user received (a salary, a bonus) is not an expense; use expenses.income."
@@ -162,7 +162,7 @@ _PAID_WITH = (
 _FUND = (
     ' fund_id is the fund the user paid it from, only when they said so ("mua do Tet 1tr5 tu quy Tet", "paid for it'
     ' from the trip fund"): match their words to a fund name yourself and pass its id from "Your data" (or'
-    " expenses.goals). Leave it"
+    " expenses.funds). Leave it"
     " out otherwise -- never guess one. Such an expense stays out of the month's budget. The result not_found lists"
     " every fund as candidates and logs nothing: pick the one the user meant and call again, or ask them which one,"
     " or whether to log it without a fund. The result bad_fund means that fund is in another currency than the"
@@ -819,7 +819,7 @@ async def _funds_following(ctx: AppContext, account: ExpenseAccount) -> list[str
     ]
 
 
-# goal_create's account miss (tool contract v2 §2.2): the one non-search miss whose hint is not the entity's own.
+# fund_create's account miss (tool contract v2 §2.2): the one non-search miss whose hint is not the entity's own.
 ASSETS_ONLY_HINT = (
     "No asset account has that id; a fund links only to an asset account, never a debt. Pick the right one from"
     " candidates and call again with its id; if none is what the user meant, ask them."
@@ -903,7 +903,7 @@ async def expenses_net_worth(ctx: AppContext, currency: Currency | None = None) 
 @tool(
     "expenses.accounts",
     "List the user's accounts with their ids; call it to get an id for expenses.balance_set, expenses.account_update,"
-    " expenses.account_delete or expenses.goal_create."
+    " expenses.account_delete or expenses.fund_create."
     " Assets first then debts, each oldest first. Returns accounts: id, name, kind, type, currency and balance (a"
     " decimal string in the account's currency). When none is the account the user named, call no other tool: name"
     " the accounts they have and ask whether to add it; never call expenses.account_create in the same turn.",
@@ -1091,7 +1091,7 @@ async def expenses_account_delete(ctx: AppContext, account_id: str, confirm: str
             return _error(e)
         return await _account_miss(ctx)
     # The tool has no Undo to restore a link for (the REST delete keeps it for its Undo): clear it, so the fund reads
-    # unlinked and a later goal_update does not fail with goal_account.
+    # unlinked and a later fund_update does not fail with goal_account.
     unlinked: list[str] = []
     marks: dict[str, str] = {}
     for fund in await user_goals(ctx):
@@ -1365,7 +1365,7 @@ async def expenses_loan_delete(ctx: AppContext, loan_id: str, confirm: str | Non
 
 # Funds (spec §5.1). ASCII only, as every description here: the Vietnamese phrases are written unaccented.
 _GOAL_CREATE = (
-    "Create a fund (a savings goal) the user saves toward; to change one use expenses.goal_update. A fund has a"
+    "Create a fund (a savings goal) the user saves toward; to change one use expenses.fund_update. A fund has a"
     " target amount and, if they said one, the day they want it by"
     ' ("tao quy mua laptop 20tr", "lap quy Tet 10tr", "start an emergency fund of $3000"). Only when the user asked'
     " for a new fund or agreed to one you proposed in an earlier turn; never create one because a fund they named"
@@ -1381,7 +1381,7 @@ _GOAL_CREATE = (
     " The result not_found lists the asset accounts as candidates: pick the one the user"
     " meant and call again with its id. Call it even when 'Your data' already lists a fund with that name, and never"
     " change that fund instead. The result exists means the user already has a fund with that name: offer"
-    " to change it with expenses.goal_update instead of creating another. A second fund with the same name is made on"
+    " to change it with expenses.fund_update instead of creating another. A second fund with the same name is made on"
     " the Funds screen. The result's pace is how much to save a month; quote it as given, in the fund's currency, and"
     " never convert it to other units."
 )
@@ -1389,20 +1389,20 @@ _GOAL_ADD = (
     "Put money into one of the user's funds or take some out. A positive amount puts money in"
     ' ("de danh 2tr cho quy Tet", "bo 500k vao quy khan cap", "put $100 in my laptop fund"); a negative one takes it'
     ' out ("rut 500k tu quy khan cap", "take $50 out of the trip fund"). It is not an expense, and it moves no'
-    " account's balance. goal_id is the id from 'Your data' (or expenses.goals): match the user's words to a fund name"
+    " account's balance. fund_id is the id from 'Your data' (or expenses.funds): match the user's words to a fund name"
     " yourself."
     ' amount is a nonzero decimal string with at most 2 decimals, in the fund\'s currency, such as "2000000" or'
     ' "-500000"; negative takes money out. day is the user\'s local'
     " date, YYYY-MM-DD; never a future date, not before 2000-01-01; leave it out for today. note is anything"
     " else they said about it; leave"
     " it out when there is nothing. Returns the fund and a card. When no fund fits the user's words, call no other"
-    " tool: name the funds they have and ask whether to create one; never call expenses.goal_create in the same turn."
+    " tool: name the funds they have and ask whether to create one; never call expenses.fund_create in the same turn."
     " The result not_found lists every fund as candidates: pick the one the user meant and call again with its id, or"
     " ask them -- never create one unasked. The result"
     " linked_goal means the fund follows an account's balance: use expenses.balance_set on that account instead. The"
     " result goal_overdrawn gives what the fund holds: tell the user, never take out more."
     " Spending money from a fund is not taking it out: log the expense with expenses.log and its fund_id."
-    " To rename or change a fund use expenses.goal_update; to delete one, expenses.goal_delete."
+    " To rename or change a fund use expenses.fund_update; to delete one, expenses.fund_delete."
 )
 _FUND_MISS = (
     " The result not_found lists every fund as candidates: pick the one the user meant and call again with its id, or"
@@ -1412,9 +1412,9 @@ _GOAL_UPDATE = (
     "Change one of the user's funds: its name or emoji, its target amount, the day they want it by (due, YYYY-MM-DD),"
     " or clear_due to remove the date; or link it to an asset account (account_id) or drop the link (unlink)"
     ' ("dat han quy Mua nha 23/10/2030", "doi muc tieu quy Tet thanh 15tr", "doi ten quy xe may thanh quy SH"). Send'
-    " only what changes. To delete a fund use expenses.goal_delete. Returns the fund and a card. Its pace is how much"
+    " only what changes. To delete a fund use expenses.fund_delete. Returns the fund and a card. Its pace is how much"
     " to save a month; quote it as given, in the fund's currency, and never convert it to other units."
-    " goal_id is the id from 'Your data' (or expenses.goals): match the user's words to a fund name yourself."
+    " fund_id is the id from 'Your data' (or expenses.funds): match the user's words to a fund name yourself."
     " name is the fund's new name, leaving out the word quy; emoji is one emoji."
     ' target is a decimal string greater than 0, at most 2 decimals, such as "15000000", in the fund\'s currency.'
     " due may be any day, past or future; never pass it with clear_due (due_conflict)."
@@ -1431,15 +1431,15 @@ _GOAL_UPDATE = (
     " unlink=true, then make the change."
 )
 _GOALS = (
-    "The user's funds and savings goals, each with its id, which expenses.goal_add, expenses.goal_update and"
-    " expenses.goal_delete need: each fund's progress toward its target, its due date, how much to save each"
+    "The user's funds and savings goals, each with its id, which expenses.fund_add, expenses.fund_update and"
+    " expenses.fund_delete need: each fund's progress toward its target, its due date, how much to save each"
     " month to make it in time (pace; quote it as given, in the fund's currency, and never convert it to other"
     " units), how many months it is overdue, whether it is reached, and the account it"
     ' follows. Use it for "tiet kiem duoc bao nhieu roi", "quy Tet duoc bao nhieu roi", "how much have I saved".'
-    " To rename or change a fund use expenses.goal_update; to delete one, expenses.goal_delete."
+    " To rename or change a fund use expenses.fund_update; to delete one, expenses.fund_delete."
 )
 _GOAL_DELETE = (
-    "Delete one of the user's funds for good, by its id from 'Your data' (or expenses.goals), only when the user asks"
+    "Delete one of the user's funds for good, by its id from 'Your data' (or expenses.funds), only when the user asks"
     ' to remove it ("xoa quy khan cap"). The fund is deleted with every amount put into it or taken out of it; no'
     " account's balance changes. The months it was saved in show more money left, as money put into the fund no longer"
     " counts as set aside. Expenses paid from it are kept: they read as paid from a fund with no name, and"
@@ -1497,8 +1497,8 @@ async def _goal_now(ctx: AppContext, row) -> GoalOut:
     return to_goal_out(row, await user_accounts(ctx), _net_today(ctx), await fund_sums(ctx))
 
 
-@tool("expenses.goal_create", _GOAL_CREATE + _CURRENCY)
-async def expenses_goal_create(
+@tool("expenses.fund_create", _GOAL_CREATE + _CURRENCY)
+async def expenses_fund_create(
     ctx: AppContext,
     name: GoalName,
     target: Amount,
@@ -1510,7 +1510,7 @@ async def expenses_goal_create(
     twin = next((r for r in rows if same_name(name, r.name)), None)
     if twin is not None:
         # The create guard (tool contract v2 §3.3): money would split across two funds. Names are unique to the chat
-        # only: the model offers goal_update, and the Funds screen can still make a twin.
+        # only: the model offers fund_update, and the Funds screen can still make a twin.
         return exists("fund", _goal_row(await _goal_now(ctx, twin)))
     linked = None
     if account_id is not None:
@@ -1541,17 +1541,17 @@ async def expenses_goal_create(
     return answer
 
 
-async def _goal_of(ctx: AppContext, goal_id: str):
+async def _goal_of(ctx: AppContext, fund_id: str):
     """The user's fund with this id, else the not_found answer listing every fund."""
-    row = await ctx.repo(ExpenseGoal).get(goal_id)
+    row = await ctx.repo(ExpenseGoal).get(fund_id)
     return row if row is not None else await _fund_miss(ctx)
 
 
-@tool("expenses.goal_add", _GOAL_ADD)
-async def expenses_goal_add(
-    ctx: AppContext, goal_id: str, amount: SignedAmount, day: Day | None = None, note: GoalNote | None = None
+@tool("expenses.fund_add", _GOAL_ADD)
+async def expenses_fund_add(
+    ctx: AppContext, fund_id: str, amount: SignedAmount, day: Day | None = None, note: GoalNote | None = None
 ) -> dict:
-    row = await _goal_of(ctx, goal_id)
+    row = await _goal_of(ctx, fund_id)
     if isinstance(row, dict):
         return row
     accounts = await user_accounts(ctx)
@@ -1574,10 +1574,10 @@ async def expenses_goal_add(
     return _goal_row(out) | {"display": _goal_card(out, "goal_added")}
 
 
-@tool("expenses.goal_update", _GOAL_UPDATE)
-async def expenses_goal_update(
+@tool("expenses.fund_update", _GOAL_UPDATE)
+async def expenses_fund_update(
     ctx: AppContext,
-    goal_id: str,
+    fund_id: str,
     target: Amount | None = None,
     due: Day | None = None,
     clear_due: bool = False,
@@ -1593,11 +1593,11 @@ async def expenses_goal_update(
     given = (target, due, name, emoji, account_id)
     if all(v is None for v in given) and not clear_due and not unlink:
         return {"error": "nothing_to_change"}
-    row = await _goal_of(ctx, goal_id)
+    row = await _goal_of(ctx, fund_id)
     if isinstance(row, dict):
         return row
     if name is not None:
-        # goal_create's twin guard, against the other funds only (Fable gate 2a item 6): a fund may take its own name
+        # fund_create's twin guard, against the other funds only (Fable gate 2a item 6): a fund may take its own name
         # in another spelling.
         twin = next(
             (r for r in await user_goals(ctx) if r.id != row.id and same_name(name, r.name)),
@@ -1609,7 +1609,7 @@ async def expenses_goal_update(
     if unlink:
         link = None
     elif account_id is not None:
-        # Asset accounts only, as goal_create (deviation 8): a debt's id misses like a name does.
+        # Asset accounts only, as fund_create (deviation 8): a debt's id misses like a name does.
         linked = await ctx.repo(ExpenseAccount).get(account_id)
         if linked is None or linked.kind != "asset":
             assets = [r for r in await user_accounts(ctx) if r.kind == "asset"]
@@ -1638,15 +1638,15 @@ async def expenses_goal_update(
     return _goal_row(out) | {"display": _goal_card(out, "goal_updated")}
 
 
-@tool("expenses.goal_delete", _GOAL_DELETE)
-async def expenses_goal_delete(ctx: AppContext, goal_id: str, confirm: str | None = None) -> dict:
-    row = await _goal_of(ctx, goal_id)
+@tool("expenses.fund_delete", _GOAL_DELETE)
+async def expenses_fund_delete(ctx: AppContext, fund_id: str, confirm: str | None = None) -> dict:
+    row = await _goal_of(ctx, fund_id)
     if isinstance(row, dict):
         return row
     paid_from_it = await ctx.repo(Expense).count(Expense.fund == str(row.id))
     target = _goal_row(await _goal_now(ctx, row)) | {"expenses_from_it": paid_from_it}
     asked = await confirm_gate(
-        ctx, tool="expenses.goal_delete", key={"goal_id": target["id"]}, target=target, confirm=confirm
+        ctx, tool="expenses.fund_delete", key={"fund_id": target["id"]}, target=target, confirm=confirm
     )
     if asked is not None:
         return asked
@@ -1660,9 +1660,9 @@ async def expenses_goal_delete(ctx: AppContext, goal_id: str, confirm: str | Non
     return {"deleted": target["id"]}
 
 
-@tool("expenses.goals", _GOALS, read_only=True)
-async def expenses_goals(ctx: AppContext) -> dict:
-    return {"goals": [_goal_row(g) for g in (await goals_out(ctx, _net_today(ctx))).goals]}
+@tool("expenses.funds", _GOALS, read_only=True)
+async def expenses_funds(ctx: AppContext) -> dict:
+    return {"funds": [_goal_row(g) for g in (await goals_out(ctx, _net_today(ctx))).goals]}
 
 
 # Income-lite (Phase 4 spec §5.1). ASCII only, as every description here: the Vietnamese phrases are written unaccented.
@@ -1674,7 +1674,7 @@ _INCOME = (
     + _LOAN_DATE
     + ' A person paying the user back ("Nam tra to 500k") is not an income; use expenses.repay. A balance'
     ' ("VCB con 30tr") is not an income; use expenses.balance_set. Money taken out of a fund is not an income; use'
-    " expenses.goal_add. The result's left is what is left of the month in that currency: its income less its"
+    " expenses.fund_add. The result's left is what is left of the month in that currency: its income less its"
     " spending less what went into funds. To fix an income already logged use expenses.income_update, never a second"
     " expenses.income; to remove one, expenses.income_delete; expenses.incomes lists them with ids."
 )
@@ -1869,11 +1869,11 @@ TOOLS = [
     expenses_loans,
     expenses_loan_update,
     expenses_loan_delete,
-    expenses_goal_create,
-    expenses_goal_add,
-    expenses_goal_update,
-    expenses_goal_delete,
-    expenses_goals,
+    expenses_fund_create,
+    expenses_fund_add,
+    expenses_fund_update,
+    expenses_fund_delete,
+    expenses_funds,
     expenses_income,
     expenses_incomes,
     expenses_income_update,

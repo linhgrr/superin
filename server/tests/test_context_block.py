@@ -37,7 +37,7 @@ def test_a_name_cannot_pass_for_a_row_of_its_own():
 
 
 def test_an_empty_list_says_none_rather_than_disappearing():
-    block = render([ContextList("expenses funds", "id: name, currency", (), "expenses.goals")])
+    block = render([ContextList("expenses funds", "id: name, currency", (), "expenses.funds")])
 
     assert block is not None
     assert block.endswith("expenses funds (id: name, currency): none")

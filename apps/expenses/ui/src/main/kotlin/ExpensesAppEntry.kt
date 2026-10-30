@@ -171,6 +171,12 @@ class ExpensesAppEntry : AppEntry {
         "expenses.loans" -> R.string.expenses_tool_loans
         "expenses.loan_update" -> R.string.expenses_tool_loan_update
         "expenses.loan_delete" -> R.string.expenses_tool_loan_delete
+        "expenses.fund_create" -> R.string.expenses_tool_goal_create
+        "expenses.fund_add" -> R.string.expenses_tool_goal_add
+        "expenses.fund_update" -> R.string.expenses_tool_goal_update
+        "expenses.fund_delete" -> R.string.expenses_tool_goal_delete
+        "expenses.funds" -> R.string.expenses_tool_goals
+        // Before the rename: Activity rows and chat history still carry the goal names.
         "expenses.goal_create" -> R.string.expenses_tool_goal_create
         "expenses.goal_add" -> R.string.expenses_tool_goal_add
         "expenses.goal_update" -> R.string.expenses_tool_goal_update

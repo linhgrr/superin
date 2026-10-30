@@ -9,6 +9,7 @@ import {
   SHELF_ORDER,
   shoppingCardMore,
   shoppingCardOf,
+  shoppingToolLabel,
   splitItems,
 } from "./shoppingLogic";
 
@@ -84,4 +85,10 @@ test("eleven added show eight rows and +3 more", () => {
   const card = shoppingCardOf(chatCard(cardParams(11, rows)))!;
   expect(card.rows.map((r) => r.name)).toContain("thing 7");
   expect(shoppingCardMore(card)).toBe(3);
+});
+
+// ShoppingAppEntryTest.kt
+test("shopping delete is labelled like the shopping remove that old rows carry", () => {
+  expect(shoppingToolLabel("shopping.delete")).toBe("shopping_tool_remove");
+  expect(shoppingToolLabel("shopping.remove")).toBe(shoppingToolLabel("shopping.delete"));
 });

@@ -278,12 +278,12 @@ async def test_remove_asks_first_then_deletes_the_items_the_user_agreed_to(tools
     c = ctx(shopping_user)
     rows = (await add(tools, c, thing("Milk", "dairy_eggs"), thing("Eggs", "dairy_eggs"))).payload["added"]
     milk, eggs = rows[0]["id"], rows[1]["id"]
-    asked = await tools.shopping_remove(in_chat(c, "t1"), item_ids=[eggs, milk])
+    asked = await tools.shopping_delete(in_chat(c, "t1"), item_ids=[eggs, milk])
     expected = [{"id": eggs, "name": "Eggs", "quantity": None}, {"id": milk, "name": "Milk", "quantity": None}]
     assert (asked["error"], asked["target"]) == ("confirm_needed", {"items": expected})
-    assert [r["error"] for r in await refusals(tools.shopping_remove, c, item_ids=[eggs])] == ["confirm_needed"] * 2
+    assert [r["error"] for r in await refusals(tools.shopping_delete, c, item_ids=[eggs])] == ["confirm_needed"] * 2
     assert await stored(shopping_user) == {"Milk": None, "Eggs": None}
-    assert await confirmed(tools.shopping_remove, c, item_ids=[eggs, milk]) == {"removed": expected}
+    assert await confirmed(tools.shopping_delete, c, item_ids=[eggs, milk]) == {"deleted": expected}
     assert await stored(shopping_user) == {}
 
 
@@ -292,7 +292,7 @@ async def test_remove_with_an_unknown_id_removes_nothing_and_lists_the_misses(to
     c = ctx(shopping_user)
     milk = (await add(tools, c, thing("Milk", "dairy_eggs"))).payload["added"][0]["id"]
     candidate = {"id": milk, "name": "Milk", "quantity": None, "checked": False}
-    assert await tools.shopping_remove(c, item_ids=[milk, ZERO]) == not_found("item", [candidate]) | {"ids": [ZERO]}
+    assert await tools.shopping_delete(c, item_ids=[milk, ZERO]) == not_found("item", [candidate]) | {"ids": [ZERO]}
     assert await stored(shopping_user) == {"Milk": None}
 
 
@@ -314,14 +314,14 @@ async def test_another_user_can_neither_check_nor_remove_my_items(tools, shoppin
     other = ctx(OTHER)
 
     assert await tools.shopping_check(other, item_ids=[mine]) == not_found("item", []) | {"ids": [mine]}
-    assert await tools.shopping_remove(other, item_ids=[mine]) == not_found("item", []) | {"ids": [mine]}
+    assert await tools.shopping_delete(other, item_ids=[mine]) == not_found("item", []) | {"ids": [mine]}
     assert (await tools.shopping_list(other))["aisles"] == {}
     assert [i["checked"] for i in (await tools.shopping_list(ctx(shopping_user)))["aisles"]["dairy_eggs"]] == [False]
 
 
 async def test_check_and_remove_take_one_to_fifty_ids(tools, shopping_user):
     for ids in ([], [ZERO] * 51):
-        for fn in (tools.shopping_check, tools.shopping_remove):
+        for fn in (tools.shopping_check, tools.shopping_delete):
             result = await dispatch(fn.__tool__, ctx(shopping_user), {"item_ids": ids})
             assert result.error_code == "tool_invalid_arguments"
 
@@ -347,7 +347,7 @@ async def test_the_add_description_steers_the_model(tools):
         assert phrase in update, phrase
     assert "not_found lists the newest items still to buy as candidates" in update and update.isascii()
     assert description.isascii()
-    for fn in (tools.shopping_check, tools.shopping_remove):
+    for fn in (tools.shopping_check, tools.shopping_delete):
         text = fn.__tool__.description
         assert "candidates" in text and "nothing changed" in text and text.isascii()
 
@@ -371,7 +371,7 @@ async def test_the_six_tools_are_registered(shopping_client):
         "shopping.list",
         "shopping.update",
         "shopping.check",
-        "shopping.remove",
+        "shopping.delete",
         "shopping.clear_checked",
     } <= names
 
@@ -483,4 +483,4 @@ async def test_a_yes_whose_items_all_went_before_the_delete_is_the_miss(tools, s
         return verdict
 
     monkeypatch.setattr(tools, "confirm_gate", gate_then_gone)
-    assert await confirmed(tools.shopping_remove, c, item_ids=[milk]) == not_found("item", []) | {"ids": [milk]}
+    assert await confirmed(tools.shopping_delete, c, item_ids=[milk]) == not_found("item", []) | {"ids": [milk]}

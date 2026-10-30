@@ -37,8 +37,8 @@ async def test_removed_item_comes_back_as_it_was(shopping_client, shopping_user)
     made = await tools().shopping_add(ctx(shopping_user), wanted)
     item_id = made["added"][0]["id"]
     before = await stored(item_id)
-    out = await confirmed(tools().shopping_remove, ctx(shopping_user), [item_id])
-    assert out["removed"][0]["id"] == item_id and await stored(item_id) is None
+    out = await confirmed(tools().shopping_delete, ctx(shopping_user), [item_id])
+    assert out["deleted"][0]["id"] == item_id and await stored(item_id) is None
 
     back = await restore(shopping_user, item_id)
     assert back["restored"][0]["id"] == item_id and back["restored"][0]["name"] == "Eggs"
@@ -79,7 +79,7 @@ async def test_a_full_list_keeps_the_item_in_the_trash(shopping_client, shopping
     c = ctx(shopping_user)
     made = await tools().shopping_add(c, [models().ShoppingItemIn(name=n, aisle="other") for n in ("Tea", "Milk")])
     tea = made["added"][0]["id"]
-    await confirmed(tools().shopping_remove, c, [tea])
+    await confirmed(tools().shopping_delete, c, [tea])
     await tools().shopping_add(c, [models().ShoppingItemIn(name="Rice", aisle="other")])
     # Two rows on the list, a cap of two: the restore would push the newest off it.
     monkeypatch.setattr(sys.modules["superin_apps.shopping.service.trash"], "SHOPPING_CAP", 2)

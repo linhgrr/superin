@@ -367,4 +367,11 @@ class ExpensesAppEntryTest {
         assertNull(assetsTargetOf(card))
         assertNull(fundsTargetOf(card))
     }
+
+    @Test
+    fun `the fund tools are labelled by their new names and by their old goal names`() {
+        assertEquals(entry.toolLabel("expenses.goal_add"), entry.toolLabel("expenses.fund_add"))
+        assertEquals(entry.toolLabel("expenses.goals"), entry.toolLabel("expenses.funds"))
+        assertTrue(entry.toolLabel("expenses.fund_add") != null && entry.toolLabel("expenses.goal_add") != null)
+    }
 }

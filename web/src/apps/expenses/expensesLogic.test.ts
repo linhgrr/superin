@@ -1439,3 +1439,9 @@ test("the wave 2a tools have their own labels", () => {
   expect(label("expenses.account_delete")).toBe("Deleted an account");
   expect(label("expenses.goal_delete")).toBe("Deleted a fund");
 });
+
+test("the fund tools are labelled by their new names and by their old goal names", () => {
+  expect(expensesToolLabel("expenses.fund_add")).toBe("expenses_tool_goal_add");
+  expect(expensesToolLabel("expenses.goal_add")).toBe("expenses_tool_goal_add");
+  expect(expensesToolLabel("expenses.funds")).toBe(expensesToolLabel("expenses.goals"));
+});
