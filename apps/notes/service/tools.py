@@ -3,7 +3,20 @@ from typing import Annotated
 
 from pydantic import Field, StringConstraints, TypeAdapter, ValidationError
 
-from server.sdk import CONFIRM_RULE, AppContext, DeleteIds, delete_set, fit, locate, not_found, shorten, tool, utc_now
+from server.sdk import (
+    CONFIRM_RULE,
+    MISS_RETRY,
+    PARTIAL_RULE,
+    AppContext,
+    DeleteIds,
+    delete_set,
+    fit,
+    locate,
+    not_found,
+    shorten,
+    tool,
+    utc_now,
+)
 
 from .models import Note, NoteBody, NoteQuery, NoteTags, NoteTitle, to_out
 
@@ -153,8 +166,9 @@ async def _miss(ctx: AppContext) -> dict:
     "Search the user's notes by words in the title or body. "
     f"Returns notes (the rows, newest first, with the body shortened; {SEARCH_LIMIT} unless limit asks for more, at"
     f" most {LIST_CAP}) and total (how many notes match in all). Notes with a very long body or many tags take more"
-    " room, so fewer rows may come back than limit: total says how many there are. Each row has its id, which"
-    " notes.get, notes.update, notes.replace and notes.delete need; notes.get has the whole body.",
+    " room, so fewer rows may come back than limit. When total is above the rows shown, narrow with a more specific"
+    f" q, or ask for a larger limit (up to {LIST_CAP}). Each row has its id, which notes.get, notes.update,"
+    " notes.replace and notes.delete need; notes.get has the whole body.",
     read_only=True,
 )
 async def notes_search(ctx: AppContext, q: NoteQuery, limit: int = SEARCH_LIMIT) -> dict:
@@ -174,7 +188,8 @@ async def notes_search(ctx: AppContext, q: NoteQuery, limit: int = SEARCH_LIMIT)
     "List the user's most recently edited notes, newest first, with the body shortened. Returns notes (the rows;"
     f" {SEARCH_LIMIT} unless limit asks for more, at most {LIST_CAP}) and total (how many notes there are in all, or"
     " with that tag). Notes with a very long body or many tags take more room, so fewer rows may come back than"
-    " limit: total says how many there are. Each row has its id, which notes.get, notes.update, notes.replace and"
+    " limit. When total is above the rows shown, narrow with tag or notes.search, or ask for a larger limit (up to"
+    f" {LIST_CAP}). Each row has its id, which notes.get, notes.update, notes.replace and"
     " notes.delete need; notes.get has the whole body. tag narrows it to notes with that tag. To find a note by its"
     " words, use notes.search.",
     read_only=True,
@@ -328,7 +343,8 @@ async def notes_replace(ctx: AppContext, note_id: str, old: Passage, new: Replac
     " They stay in the trash for 30 days: trash.restore puts them back. "
     + CONFIRM_RULE
     + " One token covers every id in the call, and confirm_needed's target lists the notes. When any id matches no"
-    " note, nothing changed: the result is the not_found error with the missed ids under ids." + _MISS,
+    " note, nothing changed: the result is the not_found error with the missed ids under ids and the most recently"
+    " edited notes as candidates:" + MISS_RETRY + PARTIAL_RULE,
 )
 async def notes_delete(ctx: AppContext, note_ids: DeleteIds, confirm: str | None = None) -> dict:
     repo = ctx.repo(Note)

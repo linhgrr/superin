@@ -9,14 +9,18 @@ from pydantic import ValidationError
 
 from server.sdk import (
     CONFIRM_RULE,
+    MISS_RETRY,
+    PARTIAL_RULE,
     AppContext,
     AppError,
     DeleteIds,
     Repeat,
     Schedule,
+    SearchQuery,
     as_utc,
     delete_set,
     fit,
+    matches,
     not_found,
     shorten,
     tool,
@@ -185,14 +189,19 @@ async def reminders_add(
 @tool(
     "reminders.list",
     "List the user's reminders with their next fire time. Their ids, texts and schedules are already in 'Your data';"
-    " call this for the next fire time or the full text. Returns reminders (the rows, ordered by text then id, at"
-    " most limit; default 20, at most 50) and total (how many reminders there are in all). Each row has its id,"
-    " which reminders.update (to change its text, time, day or repeat) and reminders.delete need. Rows are long,"
-    " so a page may hold fewer than limit: total says how many there are.",
+    " call this for the next fire time or the full text. q keeps only the reminders whose text contains it (case and"
+    " accents do not count). Returns reminders (the rows, the soonest to fire first, at most limit; default 20, at"
+    " most 50) and total (how many reminders match in all; 0 when q matches none). Each row has its id, which"
+    " reminders.update (to change its text, time, day or repeat) and reminders.delete need. Rows are long, so a page"
+    " may hold fewer than limit: when total is above the rows shown, find the one you need with q or ask for a"
+    " larger limit.",
     read_only=True,
 )
-async def reminders_list(ctx: AppContext, limit: int = 20) -> dict:
-    schedules = _in_order(await ctx.schedules())
+async def reminders_list(ctx: AppContext, q: SearchQuery | None = None, limit: int = 20) -> dict:
+    # The soonest first, so "what is next" is the first row; only the preload keeps text order (its cached prefix).
+    schedules = sorted(await ctx.schedules(), key=lambda s: (s.next_fire_at, s.key))
+    if q is not None:
+        schedules = [s for s in schedules if matches(q, s.params.get("text", ""))]
     shown = schedules[: max(1, min(limit, 50))]
     return fit(lambda k: {"reminders": [_result(ctx, s) for s in shown[:k]], "total": len(schedules)}, len(shown))
 
@@ -209,7 +218,8 @@ def _candidate(ctx: AppContext, schedule: Schedule) -> dict:
 
 
 def _in_order(schedules: list[Schedule]) -> list[Schedule]:
-    """By text, then id, as the preloaded list is (apps/reminders/service/context.py): a fire never reorders it."""
+    """By text, then id, as the preloaded list is (apps/reminders/service/context.py): a fire never reorders it. The
+    miss's candidates keep that order; reminders.list is ordered by next fire."""
     return sorted(schedules, key=lambda s: (s.params.get("text", ""), s.key))
 
 
@@ -219,7 +229,7 @@ def _named(schedule: Schedule) -> dict:
 
 
 async def _miss(ctx: AppContext) -> dict:
-    """A reminder id that is no reminder of the user's: reminders.list's first rows, by text then id, the text under
+    """A reminder id that is no reminder of the user's: its first rows by text then id, the text under
     name. A schedule carries no creation time a tool can read (plan ruling 5)."""
     schedules = _in_order(await ctx.schedules())
     return not_found("reminder", [_candidate(ctx, s) for s in schedules[:MISS_ROWS]], total=len(schedules))
@@ -331,8 +341,10 @@ async def reminders_update(
     + CONFIRM_RULE
     + " One token covers every id in the call, and confirm_needed's target lists the reminders. When any id matches"
     " no reminder, nothing changed: the result not_found lists the reminders as candidates, with the missed ids"
-    " under ids: pick the one the user meant and call again with its id, or ask them. To change a reminder"
-    " instead, use reminders.update; never delete it and add it again.",
+    " under ids:"
+    + MISS_RETRY
+    + PARTIAL_RULE
+    + " To change a reminder instead, use reminders.update; never delete it and add it again.",
 )
 async def reminders_delete(ctx: AppContext, reminder_ids: DeleteIds, confirm: str | None = None) -> dict:
     async def remove(schedule: Schedule) -> dict | None:

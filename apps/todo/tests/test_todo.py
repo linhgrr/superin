@@ -177,8 +177,10 @@ async def test_a_task_miss_lists_the_newest_tasks_done_or_not_with_a_total(todo_
     gone = await tools_mod.todo_delete(c, ["0" * 24])
     newest = {"id": ids[11], "name": "task 11", "done": True, "due_at": None, "created_at": 0}
     assert gone["candidates"][0] | {"created_at": 0} == newest
-    for fn in (tools_mod.todo_update, tools_mod.todo_delete):
-        assert "not_found lists the newest tasks" in fn.__tool__.description
+    assert "not_found lists the newest tasks" in tools_mod.todo_update.__tool__.description
+    deleting = tools_mod.todo_delete.__tool__.description
+    assert "the newest tasks as candidates" in deleting
+    assert "call again with every id, the missed ones replaced by the right candidates' ids" in deleting
 
 
 async def test_rest_update_explicit_null_clears_due_at_without_changing_other_fields(todo_client):

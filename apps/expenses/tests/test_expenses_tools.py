@@ -121,8 +121,10 @@ async def test_an_expense_miss_lists_the_newest_expenses_with_a_total(expenses_c
     extras = ["amount", "currency", "category", "spent_on", "created_at", "fund", "fund_name"]
     assert list(first) == ["id", "name", *extras]
     assert len((await t.expenses_list(c, month="2026-09", limit=50))["expenses"]) == 17
-    for fn in (t.expenses_update, t.expenses_delete):
-        assert "not_found lists the newest expenses" in fn.__tool__.description
+    assert "not_found lists the newest expenses" in t.expenses_update.__tool__.description
+    deleting = t.expenses_delete.__tool__.description
+    assert "the newest expenses as candidates" in deleting
+    assert "call again with every id, the missed ones replaced by the right candidates' ids" in deleting
 
 
 async def test_another_users_tools_cannot_touch_my_expense(expenses_client, expenses_user):
@@ -977,7 +979,8 @@ async def test_repay_over_what_remains_before_the_loan_or_in_the_future_writes_n
     no_zone = ctx(expenses_user, timezone=None)
     assert await t.expenses_repay(no_zone, nam, Decimal("1")) == {"error": "timezone_unknown"}
     [row] = (await t.expenses_loans(c))["loans"]
-    assert (row["remaining"], row["repayments"]) == ("500000", [])
+    assert (row["remaining"], row["repayments_count"], row["last_repayment"]) == ("500000", 0, None)
+    assert "repayments" not in row
 
 
 async def test_loans_lists_open_ones_unless_settled_are_asked_for(expenses_client, expenses_user, monkeypatch):
@@ -1052,7 +1055,7 @@ async def test_repay_surfaces_a_full_repayment_list_as_an_error(expenses_client,
     assert "error" not in await t.expenses_repay(c, nam, Decimal("1"))
     assert await t.expenses_repay(c, nam, Decimal("1")) == {"error": "repayments_full"}
     [row] = (await t.expenses_loans(c))["loans"]
-    assert len(row["repayments"]) == 1
+    assert row["repayments_count"] == 1 and row["last_repayment"]["amount"] == "1"
 
 
 async def test_the_loan_tools_own_the_lending_sentences(expenses_client):

@@ -84,7 +84,7 @@ async def check_deletes_a_set(fn, ctx: AppContext, arg: str, make, live, entity:
     assert await PendingConfirm.find_all().count() == tokens
     assert await live(ids) == {spare}
 
-    # 1 to 20 ids: 21 and none never reach the tool.
-    for bad in (["0" * 24] * 21, []):
+    # 1 to 20 ids of at most 64 characters: 21, none and a 65-character id never reach the tool.
+    for bad in (["0" * 24] * 21, [], ["0" * 65]):
         refused = await dispatch(fn.__tool__, ctx, {arg: bad})
         assert refused.error_code == "tool_invalid_arguments", refused.serialized

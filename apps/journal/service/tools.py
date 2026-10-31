@@ -7,6 +7,8 @@ from pydantic import StringConstraints, TypeAdapter, ValidationError
 
 from server.sdk import (
     CONFIRM_RULE,
+    MISS_RETRY,
+    PARTIAL_RULE,
     RANGE,
     SEARCH_MISS,
     AppContext,
@@ -328,7 +330,7 @@ async def journal_replace(ctx: AppContext, entry_id: str, old: Passage, new: Rep
     + CONFIRM_RULE
     + " One token covers every id in the call, and confirm_needed's target lists the entries. When any id matches no"
     " entry, nothing changed: the result is the not_found error with the missed ids under ids and the newest"
-    " entries as candidates: pick the one the user meant and call again with its id, or ask them.",
+    " entries as candidates:" + MISS_RETRY + PARTIAL_RULE,
 )
 async def journal_delete(ctx: AppContext, entry_ids: DeleteIds, confirm: str | None = None) -> dict:
     repo = ctx.repo(Entry)

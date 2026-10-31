@@ -2,6 +2,8 @@ from zoneinfo import ZoneInfo
 
 from server.sdk import (
     CONFIRM_RULE,
+    MISS_RETRY,
+    PARTIAL_RULE,
     SEARCH_MISS,
     AppContext,
     DeleteIds,
@@ -187,7 +189,8 @@ async def todo_update(
     " They stay in the trash for 30 days: trash.restore puts them back. "
     + CONFIRM_RULE
     + " One token covers every id in the call, and confirm_needed's target lists the tasks. When any id matches no"
-    " task, nothing changed: the result is the not_found error with the missed ids under ids." + _MISS,
+    " task, nothing changed: the result is the not_found error with the missed ids under ids and the newest tasks as"
+    " candidates:" + MISS_RETRY + PARTIAL_RULE,
 )
 async def todo_delete(ctx: AppContext, task_ids: DeleteIds, confirm: str | None = None) -> dict:
     repo = ctx.repo(TodoTask)

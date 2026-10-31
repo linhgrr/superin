@@ -1,6 +1,16 @@
 from server.errors import AppError
 from server.pagination import DEFAULT_LIMIT, MAX_LIMIT, Page, decode_cursor, encode_cursor
-from server.sdk.confirm import CONFIRM_HINT, CONFIRM_RULE, CONFIRM_TTL, DeleteIds, confirm_gate, delete_set, shorten
+from server.sdk.confirm import (
+    CONFIRM_HINT,
+    CONFIRM_RULE,
+    CONFIRM_TTL,
+    MISS_RETRY,
+    PARTIAL_RULE,
+    DeleteIds,
+    confirm_gate,
+    delete_set,
+    shorten,
+)
 from server.sdk.context import AppContext, ScopedRepo, get_app_context
 from server.sdk.context_lists import ContextHook, ContextList
 from server.sdk.datetime_utils import UtcMillis, as_utc, utc_now
@@ -32,7 +42,9 @@ __all__ = [
     "HINTS",
     "MAX_LIMIT",
     "MAX_RANGE_DAYS",
+    "MISS_RETRY",
     "NEWEST_CANDIDATES",
+    "PARTIAL_RULE",
     "RANGE",
     "SEARCH_MISS",
     "AppContext",

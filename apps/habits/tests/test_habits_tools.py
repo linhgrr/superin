@@ -472,7 +472,7 @@ async def _seed(habits_user, name, days, created_at=None):
     return habit
 
 
-async def test_list_rows_carry_the_stored_best_and_total(tools, habits_user):
+async def test_list_rows_carry_the_stored_best_and_checkins(tools, habits_user):
     c = ctx(habits_user)
     habit = await tools.habits_create(c, "Run")
     for back in (2, 1, 0):
@@ -480,7 +480,8 @@ async def test_list_rows_carry_the_stored_best_and_total(tools, habits_user):
 
     [row] = (await tools.habits_list(c))["habits"]
 
-    assert (row["best"], row["total"], row["streak"]) == (3, 3, 3)
+    assert (row["best"], row["checkins"], row["streak"]) == (3, 3, 3)
+    assert "total" not in row
 
 
 async def test_stats_defaults_to_the_last_30_days_with_months_and_days(tools, habits_user):
@@ -491,7 +492,7 @@ async def test_stats_defaults_to_the_last_30_days_with_months_and_days(tools, ha
     out = await tools.habits_stats(c, str(habit.id))
 
     assert (out["from_day"], out["to_day"]) == ("2026-09-06", "2026-10-05")
-    assert (out["count"], out["days_in_range"], out["paused_days"], out["total"]) == (4, 30, 0, 5)
+    assert (out["count"], out["days_in_range"], out["paused_days"], out["checkins"]) == (4, 30, 0, 5)
     assert out["months"] == [{"month": "2026-09", "count": 2}, {"month": "2026-10", "count": 2}]
     assert out["days"] == ["2026-09-10", "2026-09-20", "2026-10-01", "2026-10-05"]
     assert (out["id"], out["name"]) == (str(habit.id), "Chạy bộ")
@@ -504,7 +505,7 @@ async def test_stats_best_is_recomputed_over_every_check_in_and_the_pauses(tools
     # A pause added after the last check-in is read fresh, not from the stored counters (which are still 0).
     out = await tools.habits_stats(c, str(habit.id), date(2026, 10, 1), date(2026, 10, 5))
 
-    assert (out["best"], out["total"], out["count"]) == (9, 11, 2)
+    assert (out["best"], out["checkins"], out["count"]) == (9, 11, 2)
     assert ((await tools.habits_list(c))["habits"])[0]["best"] == 0  # the stored counter, never recomputed here
 
 

@@ -458,6 +458,13 @@ async def test_a_full_page_of_search_results_fits_the_dispatchers_cap(notes_clie
     assert len(rows) == tools_mod.SEARCH_LIMIT, "the page must be full, or this measures nothing"
     assert len(json.dumps(rows)) <= DEFAULT_MAX_RESULT_CHARS
 
+    # A delete of 20 missed ids of 64 characters echoes them beside the candidates, still under the cap.
+    missed = [f"{i:02d}" + "m" * 62 for i in range(20)]
+    answer = await dispatch(tools_mod.notes_delete.__tool__, AppContext(user_id=notes_user), {"note_ids": missed})
+    assert answer.error_code == "not_found" and answer.payload["ids"] == missed
+    assert not answer.truncated and len(answer.serialized) <= DEFAULT_MAX_RESULT_CHARS
+    assert answer.payload["candidates"]
+
 
 async def test_the_search_tool_bounds_its_query_like_the_rest_route_does(notes_client):
     # The tool was the one user-writable input in this plugin with no ceiling: REST caps
@@ -582,8 +589,10 @@ async def test_a_note_miss_lists_the_five_newest_notes_with_a_total(notes_client
     gone = await _tools().notes_delete(c, ["0" * 24])
     assert list(gone["candidates"][0]) == ["id", "name", "body", "tags", "created_at", "updated_at"]
     assert gone["candidates"][0]["body"] == "b" * 200 + "…"
-    for fn in (_tools().notes_update, _tools().notes_delete):
-        assert "not_found lists the most recently edited notes" in fn.__tool__.description
+    assert "not_found lists the most recently edited notes" in _tools().notes_update.__tool__.description
+    deleting = _tools().notes_delete.__tool__.description
+    assert "the most recently edited notes as candidates" in deleting
+    assert "call again with every id, the missed ones replaced by the right candidates' ids" in deleting
 
 
 async def test_notes_delete_tool_removes_the_note(notes_client, notes_user):

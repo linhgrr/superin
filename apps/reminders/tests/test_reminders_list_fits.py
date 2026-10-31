@@ -21,5 +21,9 @@ async def test_a_full_page_of_reminders_at_the_text_cap_fits_the_dispatchers_cap
     page = await dispatch(tools.reminders_list.__tool__, c, {"limit": 50})
     assert page.ok and not page.truncated and len(page.serialized) <= DEFAULT_MAX_RESULT_CHARS
     assert 1 <= len(page.payload["reminders"]) <= 30 and page.payload["total"] == 30
-    texts = [r["text"] for r in page.payload["reminders"]]
-    assert texts == sorted(texts), "ordered by text, then id"
+    fires = [r["next_fire_at"] for r in page.payload["reminders"]]
+    assert fires == sorted(fires), "the soonest to fire first"
+    found = await dispatch(tools.reminders_list.__tool__, c, {"q": "00029"})
+    assert (
+        found.ok and [r["text"][-5:] for r in found.payload["reminders"]] == ["00029"] and found.payload["total"] == 1
+    )

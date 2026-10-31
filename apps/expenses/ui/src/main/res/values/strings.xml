@@ -80,7 +80,7 @@
     <string name="expenses_tool_income">Logged an income</string>
     <string name="expenses_tool_incomes">Checked your incomes</string>
     <string name="expenses_tool_income_update">Updated an income</string>
-    <string name="expenses_tool_income_delete">Deleted an income</string>
+    <string name="expenses_tool_income_delete">Deleted from Income</string>
     <string name="expenses_empty_title">No expenses this month</string>
     <string name="expenses_empty_body">Tell Superin what you spent, or tap Add expense.</string>
     <string name="expenses_vs_previous_up">↑ %1$s vs %2$s</string>
@@ -111,7 +111,7 @@
     <string name="expenses_tool_log">Logged an expense</string>
     <string name="expenses_tool_summary">Added up your spending</string>
     <string name="expenses_tool_update">Updated an expense</string>
-    <string name="expenses_tool_delete">Deleted an expense</string>
+    <string name="expenses_tool_delete">Deleted from Expenses</string>
     <string name="expenses_card_logged">Expense logged</string>
     <string name="expenses_card_updated">Expense updated</string>
     <string name="expenses_card_this_month">This month on %1$s: %2$s</string>

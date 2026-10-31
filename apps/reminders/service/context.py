@@ -32,7 +32,7 @@ async def reminders_context(ctx: AppContext) -> list[ContextList]:
     """Reminders' preloaded list (tool contract v2 §5.2), so a message about a reminder the user already has
     ("only until Sunday", "move it to 8pm") reaches reminders.update instead of adding a second one.
 
-    Ordered by text, then id, never by next fire as reminders.list is: a fire would reorder the rows and break the
+    Ordered by text, then id, never by next fire (reminders.list's order): a fire would reorder the rows and break the
     cached prefix."""
     schedules = sorted(await ctx.schedules(), key=lambda s: (s.params.get("text", ""), s.key))
     rows = tuple(f"{s.key}: {_short(s.params.get('text', ''))} ({_when(ctx, s)})" for s in schedules)

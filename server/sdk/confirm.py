@@ -15,9 +15,11 @@ from typing import Annotated, Any
 
 from pydantic import Field
 
+from server.errors import AppError
 from server.logging_config import get_logger
 from server.sdk.context import AppContext
 from server.sdk.datetime_utils import utc_now
+from server.sdk.resolve import FIT_CHARS
 
 logger = get_logger(__name__)
 
@@ -115,7 +117,22 @@ async def confirm_gate(
 
 
 # The ids a delete tool takes (consistency spec §3): one call deletes one to twenty things, behind one confirm.
-DeleteIds = Annotated[list[str], Field(min_length=1, max_length=20)]
+# An id is at most 64 characters (a Mongo id is 24, a reminder's key shorter): the missed ones are echoed back, and
+# twenty unbounded strings would push the miss's candidates past dispatch's 8,000 characters.
+DeleteIds = Annotated[list[Annotated[str, Field(max_length=64)]], Field(min_length=1, max_length=20)]
+
+# What the plural deletes' descriptions say about a miss: the set is sent again whole (a delete asks once per set).
+MISS_RETRY = (
+    " pick the right ones from candidates and call again with every id, the missed ones replaced by the right"
+    " candidates' ids, or ask the user."
+)
+# What the plural deletes' descriptions say about a partly done delete.
+PARTIAL_RULE = (
+    " Success returns deleted, plus failed (id and error code of each row that could not be deleted) and already_gone"
+    " (ids that were deleted by someone else since the read), each only when not empty: name to the user only the"
+    " rows in deleted as deleted, and tell them about the others. When nothing at all was deleted the result is an"
+    " error."
+)
 
 
 async def delete_set(
@@ -138,13 +155,14 @@ async def delete_set(
     `remove` deletes one row with the app's own side effects and answers the row as it went (None: it was gone
     already), `miss` is the app's not_found with candidates. Any id that misses: nothing is asked or deleted, and the
     result is `miss` with the missed ids under `ids`. One token covers the whole set (the key is the sorted ids). A
-    yes after which every row had vanished is the miss again, not a success. Success is `{"deleted": [rows that
-    went]}`.
+    yes after which every row had vanished is the miss again, not a success. A row's failure is caught: success is
+    `{"deleted": [rows that went], "failed": [{id, error}]?, "already_gone": [ids]?}` (empty keys left out), and
+    when nothing at all was deleted the result is an error dict.
     """
     found = {item_id: await get(item_id) for item_id in dict.fromkeys(ids)}
     missed = [item_id for item_id, row in found.items() if row is None]
     if missed:
-        return await miss() | {"ids": missed}
+        return await _missed(miss, missed)
     # Two spellings of one id are one row.
     rows = list({ident(row): row for row in found.values()}.values())
     asked = await confirm_gate(
@@ -156,11 +174,49 @@ async def delete_set(
     )
     if asked is not None:
         return asked
-    gone = [out for out in [await remove(row) for row in rows] if out is not None]
+    gone: list[dict] = []
+    failed: list[dict] = []
+    already_gone: list[str] = []
+    for row in rows:
+        try:
+            out = await remove(row)
+        except AppError as e:
+            failed.append({"id": ident(row), "error": e.code})
+        except Exception:
+            # One row's failure must not hide the rows already deleted: the model is told which went and which did not.
+            logger.exception("delete_row_failed", tool=tool, id=ident(row))
+            failed.append({"id": ident(row), "error": "delete_failed"})
+        else:
+            if out is None:
+                already_gone.append(ident(row))
+            else:
+                gone.append(out)
     if not gone:
-        # Every row went between the yes and the delete: nothing was deleted, so it is the miss, not a success.
-        return await miss() | {"ids": [ident(row) for row in rows]}
-    return {"deleted": gone}
+        if not failed:
+            # Every row went between the yes and the delete: nothing was deleted, so it is the miss, not a success.
+            return await _missed(miss, already_gone)
+        # Nothing was deleted: an error, so the trace ends red. The one code every row failed with, else delete_failed.
+        codes = {f["error"] for f in failed}
+        out = {"error": codes.pop() if len(codes) == 1 else "delete_failed", "failed": failed}
+        return out | {"already_gone": already_gone} if already_gone else out
+    result: dict = {"deleted": gone}
+    if failed:
+        result["failed"] = failed
+    if already_gone:
+        result["already_gone"] = already_gone
+    return result
+
+
+async def _missed(miss: Callable[[], Awaitable[dict]], ids: list[str]) -> dict:
+    """The app's not_found with the missed ids under `ids`, its candidates cut from the tail until the whole answer
+    fits dispatch's 8,000 characters (the ids, at most 20 of 64 characters, share the room with them)."""
+    out = await miss() | {"ids": ids}
+    candidates = out.get("candidates")
+    if isinstance(candidates, list):
+        while candidates and len(json.dumps(out, ensure_ascii=False, default=str)) > FIT_CHARS:
+            candidates = candidates[:-1]
+            out["candidates"] = candidates
+    return out
 
 
 def shorten(text: str, limit: int = 80) -> str:

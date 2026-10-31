@@ -319,6 +319,11 @@ async def test_a_full_list_and_a_full_miss_fit_the_dispatchers_cap(journal_clien
     assert miss.payload["total"] == 25 and not miss.truncated
     whole = await dispatch(t.journal_get.__tool__, c, {"entry_id": listed.payload["entries"][0]["id"]})
     assert len(whole.payload["text"]) == text_cap and not whole.truncated
+    # A delete of 20 missed ids of 64 characters echoes them beside the candidates, still under the cap.
+    missed = [f"{i:02d}" + "m" * 62 for i in range(20)]
+    gone = await dispatch(t.journal_delete.__tool__, c, {"entry_ids": missed})
+    assert gone.error_code == "not_found" and gone.payload["ids"] == missed and gone.payload["candidates"]
+    assert not gone.truncated and len(gone.serialized) <= DEFAULT_MAX_RESULT_CHARS
 
 
 async def test_the_descriptions_send_the_model_to_get_before_rewriting_a_truncated_entry(journal_client):

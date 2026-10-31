@@ -6,7 +6,9 @@ from zoneinfo import ZoneInfo
 
 from server.sdk import (
     CONFIRM_RULE,
+    MISS_RETRY,
     NEWEST_CANDIDATES,
+    PARTIAL_RULE,
     RANGE,
     SEARCH_MISS,
     AppContext,
@@ -23,6 +25,7 @@ from server.sdk import (
     not_found,
     one_period,
     same_name,
+    shorten,
     span,
     tool,
 )
@@ -557,9 +560,8 @@ async def expenses_update(
     + " They stay in the trash for 30 days: trash.restore puts them back. "
     + CONFIRM_RULE
     + " One token covers every id in the call, and confirm_needed's target lists the expenses. When any id matches no"
-    " expense, nothing changed: the result is the not_found error with the missed ids under ids."
-    + _EXPENSE_MISS
-    + _NOT_AN_INCOME_EDIT,
+    " expense, nothing changed: the result is the not_found error with the missed ids under ids and the newest expenses"
+    " as candidates:" + MISS_RETRY + PARTIAL_RULE + _NOT_AN_INCOME_EDIT,
 )
 async def expenses_delete(ctx: AppContext, expense_ids: DeleteIds, confirm: str | None = None) -> dict:
     repo = ctx.repo(Expense)
@@ -1168,9 +1170,9 @@ _REPAY = (
 _LOANS = (
     "List the user's loans with their ids; call before expenses.repay, expenses.loan_update or expenses.loan_delete."
     " Returns loans and total (how many loans match in all). Each loan has its id, person, direction (lent: they owe"
-    " the user, borrowed: the user owes them), what remains, its repayments and its due date. Open loans only,"
-    " unless include_settled. A loan with very many repayments takes more room, so fewer loans may come back than"
-    " total says."
+    " the user, borrowed: the user owes them), what remains, its due date, repayments_count (how many repayments it"
+    " has) and last_repayment (the latest one, amount and day, or null); the other repayments are not listed. A"
+    " note is cut to 40 characters. Open loans only, unless include_settled."
 )
 _LOAN_UPDATE = (
     "Fix a loan the user already recorded, by its id from 'Your data' (or expenses.loans), or a settled loan's id"
@@ -1200,6 +1202,20 @@ _LOAN_DELETE = (
 
 def _loan_row(row: ExpenseLoan) -> dict:
     return to_loan_out(row).model_dump(mode="json")
+
+
+def _loan_listed(row: ExpenseLoan) -> dict:
+    """A loan as expenses.loans lists it (REST keeps the whole row): the repayments as a count and the latest one, so
+    one loan with 200 repayments can never fill the answer. The note is cut to 40 characters, so 20 loans at every
+    field's cap fit dispatch's 8,000."""
+    out = _loan_row(row)
+    out.pop("repayments")
+    if out["note"] is not None:
+        out["note"] = shorten(out["note"], 40)
+    latest = max(row.repayments, key=lambda r: r.date, default=None)
+    out["repayments_count"] = len(row.repayments)
+    out["last_repayment"] = None if latest is None else {"amount": f"{latest.amount:f}", "day": latest.date.isoformat()}
+    return out
 
 
 def _loan_brief(row: ExpenseLoan) -> dict:
@@ -1321,7 +1337,7 @@ async def expenses_loans(ctx: AppContext, include_settled: bool = False) -> dict
     rows = order_loans(await user_loans(ctx))
     if not include_settled:
         rows = [r for r in rows if remaining(r) > 0]
-    return fit(lambda k: {"loans": [_loan_row(r) for r in rows[:k]], "total": len(rows)}, len(rows))
+    return fit(lambda k: {"loans": [_loan_listed(r) for r in rows[:k]], "total": len(rows)}, len(rows))
 
 
 @tool("expenses.loan_update", _LOAN_UPDATE)
@@ -1859,7 +1875,8 @@ async def expenses_income_update(
     + " They stay in the trash for 30 days: trash.restore puts them back. "
     + CONFIRM_RULE
     + " One token covers every id in the call, and confirm_needed's target lists the incomes. When any id matches no"
-    " income, nothing changed: the result is the not_found error with the missed ids under ids." + _INCOME_MISS,
+    " income, nothing changed: the result is the not_found error with the missed ids under ids and the newest incomes,"
+    " in any month, as candidates (name is the title):" + MISS_RETRY + PARTIAL_RULE,
 )
 async def expenses_income_delete(ctx: AppContext, income_ids: DeleteIds, confirm: str | None = None) -> dict:
     repo = ctx.repo(ExpenseIncome)

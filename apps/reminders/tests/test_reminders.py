@@ -128,14 +128,29 @@ async def test_the_tool_lists_and_deletes(reminders_app):
     assert gone == not_found("reminder", []) | {"ids": [added["id"]]}
 
 
-async def test_a_reminder_miss_lists_the_reminders_next_to_fire_with_a_total(reminders_app):
+async def test_the_list_is_soonest_first_and_q_reaches_any_reminder(reminders_app):
+    tools = _tools()
+    # Alphabetical order is the reverse of the fire order here.
+    for text, time in (("a late", "20:00"), ("b middle", "12:00"), ("c early", "06:00")):
+        await tools.reminders_add(_ctx(), text=text, time=time, every="day")
+
+    listed = await tools.reminders_list(_ctx())
+    fires = [r["next_fire_at"] for r in listed["reminders"]]
+    assert fires == sorted(fires) and listed["total"] == 3
+    only = await tools.reminders_list(_ctx(), q="  MIDDLE ")
+    assert [r["text"] for r in only["reminders"]] == ["b middle"] and only["total"] == 1
+    none = await tools.reminders_list(_ctx(), q="zzz")
+    assert none == {"reminders": [], "total": 0}
+
+
+async def test_a_reminder_miss_lists_the_first_reminders_by_text_with_a_total(reminders_app):
     tools = _tools()
     for n in range(11):
         await tools.reminders_add(_ctx(), text=f"r {n}", time=f"{7 + n:02d}:00", every="day")
     out = await tools.reminders_delete(_ctx(), reminder_ids=["0" * 24])
     assert (out["error"], out["entity"], out["total"], out["hint"]) == ("not_found", "reminder", 11, HINTS["reminder"])
-    # reminders.list's first 10 (plan ruling 4), in its order, the text under name.
-    listed = (await tools.reminders_list(_ctx()))["reminders"]
+    # The first 10 by text then id (plan ruling 4), the text under name, as the preload lists them.
+    listed = sorted((await tools.reminders_list(_ctx()))["reminders"], key=lambda r: (r["text"], r["id"]))
     assert out["candidates"] == [{"id": r.pop("id"), "name": r.pop("text"), **r} for r in listed[:10]]
     assert len((await tools.reminders_list(_ctx()))["reminders"]) == 11
     assert "not_found lists the reminders" in tools.reminders_delete.__tool__.description

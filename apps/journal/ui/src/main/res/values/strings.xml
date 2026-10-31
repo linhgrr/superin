@@ -15,7 +15,7 @@
     <string name="journal_tool_list">Looked through your journal</string>
     <string name="journal_tool_get">Read a journal entry</string>
     <string name="journal_tool_update">Updated a journal entry</string>
-    <string name="journal_tool_delete">Deleted a journal entry</string>
+    <string name="journal_tool_delete">Deleted from Journal</string>
 
     <!-- A mood: its chip label and its heading ("Great day"), spec §5.3. -->
     <string name="journal_mood_great">Great</string>
