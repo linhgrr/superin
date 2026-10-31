@@ -644,6 +644,12 @@ export function expensesToolLabel(tool: string): string | null {
     case "expenses.loans": return "expenses_tool_loans";
     case "expenses.loan_update": return "expenses_tool_loan_update";
     case "expenses.loan_delete": return "expenses_tool_loan_delete";
+    case "expenses.fund_create": return "expenses_tool_goal_create";
+    case "expenses.fund_add": return "expenses_tool_goal_add";
+    case "expenses.fund_update": return "expenses_tool_goal_update";
+    case "expenses.fund_delete": return "expenses_tool_goal_delete";
+    case "expenses.funds": return "expenses_tool_goals";
+    // Before the rename: Activity rows and chat history still carry the goal names.
     case "expenses.goal_create": return "expenses_tool_goal_create";
     case "expenses.goal_add": return "expenses_tool_goal_add";
     case "expenses.goal_update": return "expenses_tool_goal_update";
@@ -1341,7 +1347,7 @@ export const GOAL_EVENT_KEYS: Readonly<Record<GoalEvent, string>> = {
 export const GOAL_EVENTS: readonly string[] = Object.keys(GOAL_EVENT_KEYS);
 const isGoalEvent = (e: string | undefined): e is GoalEvent => e !== undefined && GOAL_EVENTS.includes(e);
 
-/** What expenses.goal_create, expenses.goal_add and expenses.goal_update put in their card. */
+/** What expenses.fund_create, expenses.fund_add and expenses.fund_update put in their card. */
 export type GoalCard = {
   goalId: string; name: string;
   // null: the card draws 🎯.

@@ -96,6 +96,8 @@ export function shoppingToolLabel(tool: string): string | null {
     case "shopping.list": return "shopping_tool_list";
     case "shopping.update": return "shopping_tool_update";
     case "shopping.check": return "shopping_tool_check";
+    case "shopping.delete": return "shopping_tool_remove";
+    // Before the rename: Activity rows and chat history still carry the old name.
     case "shopping.remove": return "shopping_tool_remove";
     case "shopping.clear_checked": return "shopping_tool_clear_checked";
     default: return null;

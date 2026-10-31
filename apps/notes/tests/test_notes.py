@@ -9,7 +9,7 @@ import pytest
 from server.agent.dispatch import DEFAULT_MAX_RESULT_CHARS, dispatch
 from server.models import Entitlement, UserApp
 from server.sdk import CONFIRM_HINT, HINTS, AppContext, not_found, utc_now
-from server.tests.confirming import confirmed, in_chat, refusals
+from server.tests.confirming import check_deletes_a_set, confirmed, in_chat, refusals
 from server.tests.conftest import auth_headers
 
 NOTES = "/v1/apps/notes/notes"
@@ -390,7 +390,7 @@ async def test_notes_search_tool_excerpts_a_long_body(notes_client, notes_user):
     tools_mod = _tools()
     await _create(notes_client, title="long one", body="alpha " + "x" * 5_000)
 
-    rows = await tools_mod.notes_search(AppContext(user_id=notes_user), "alpha")
+    rows = (await tools_mod.notes_search(AppContext(user_id=notes_user), "alpha"))["notes"]
     assert len(rows) == 1
     assert len(rows[0]["body"]) == tools_mod.EXCERPT_CHARS + 1  # the ellipsis
     assert rows[0]["body"].endswith("…")
@@ -414,7 +414,7 @@ async def test_notes_search_tool_excludes_another_users_note(notes_client):
     # The same scoping guarantee as the REST search, asserted on the AI path:
     # the tool builds its own raw query dict, so it could have regressed alone.
     await _create(notes_client, title="confidential merger")
-    rows = await _tools().notes_search(AppContext(user_id="someone-else"), "confidential")
+    rows = (await _tools().notes_search(AppContext(user_id="someone-else"), "confidential"))["notes"]
     assert rows == []
 
 
@@ -454,9 +454,16 @@ async def test_a_full_page_of_search_results_fits_the_dispatchers_cap(notes_clie
             tags=["g" * tag_len] * tag_cap,
         )
 
-    rows = await tools_mod.notes_search(AppContext(user_id=notes_user), "capacious")
+    rows = (await tools_mod.notes_search(AppContext(user_id=notes_user), "capacious"))["notes"]
     assert len(rows) == tools_mod.SEARCH_LIMIT, "the page must be full, or this measures nothing"
     assert len(json.dumps(rows)) <= DEFAULT_MAX_RESULT_CHARS
+
+    # A delete of 20 missed ids of 64 characters echoes them beside the candidates, still under the cap.
+    missed = [f"{i:02d}" + "m" * 62 for i in range(20)]
+    answer = await dispatch(tools_mod.notes_delete.__tool__, AppContext(user_id=notes_user), {"note_ids": missed})
+    assert answer.error_code == "not_found" and answer.payload["ids"] == missed
+    assert not answer.truncated and len(answer.serialized) <= DEFAULT_MAX_RESULT_CHARS
+    assert answer.payload["candidates"]
 
 
 async def test_the_search_tool_bounds_its_query_like_the_rest_route_does(notes_client):
@@ -509,7 +516,7 @@ async def test_notes_list_tool_returns_the_newest_notes_excerpted(notes_client, 
     for i in range(tools_mod.SEARCH_LIMIT + 1):
         await _create(notes_client, title=f"n{i}", body="x" * 500)
 
-    rows = await tools_mod.notes_list(AppContext(user_id=notes_user))
+    rows = (await tools_mod.notes_list(AppContext(user_id=notes_user)))["notes"]
 
     assert [r["title"] for r in rows] == [f"n{i}" for i in range(tools_mod.SEARCH_LIMIT, 0, -1)]
     assert all(len(r["body"]) == tools_mod.EXCERPT_CHARS + 1 for r in rows)
@@ -519,8 +526,10 @@ async def test_notes_list_tool_filters_by_tag_and_stays_per_user(notes_client, n
     await _create(notes_client, title="w", tags=["work"])
     await _create(notes_client, title="h", tags=["home"])
 
-    assert [r["title"] for r in await _tools().notes_list(AppContext(user_id=notes_user), tag="work")] == ["w"]
-    assert await _tools().notes_list(AppContext(user_id="someone-else")) == []
+    assert [r["title"] for r in (await _tools().notes_list(AppContext(user_id=notes_user), tag="work"))["notes"]] == [
+        "w"
+    ]
+    assert (await _tools().notes_list(AppContext(user_id="someone-else")))["notes"] == []
 
 
 async def test_notes_update_tool_appends_to_the_body_on_a_new_line(notes_client, notes_user):
@@ -564,7 +573,7 @@ async def test_notes_update_and_delete_tools_report_another_users_note_as_not_fo
     stranger = AppContext(user_id="someone-else")
 
     assert await _tools().notes_update(stranger, note["id"], title="hack") == not_found("note", [])
-    assert await _tools().notes_delete(stranger, note["id"]) == not_found("note", [])
+    assert await _tools().notes_delete(stranger, [note["id"]]) == not_found("note", []) | {"ids": [note["id"]]}
     assert [n["title"] for n in (await notes_client.get(NOTES)).json()["items"]] == ["riêng tư"]
 
 
@@ -577,27 +586,30 @@ async def test_a_note_miss_lists_the_five_newest_notes_with_a_total(notes_client
         assert (out["error"], out["entity"], out["total"], out["hint"]) == ("not_found", "note", 7, HINTS["note"])
         # SEARCH_LIMIT rows, not 20 (plan ruling 4), each as notes.list shows it, the body excerpted.
         assert [r["name"] for r in out["candidates"]] == [f"note {n}" for n in range(6, 1, -1)]
-    gone = await _tools().notes_delete(c, "0" * 24)
+    gone = await _tools().notes_delete(c, ["0" * 24])
     assert list(gone["candidates"][0]) == ["id", "name", "body", "tags", "created_at", "updated_at"]
     assert gone["candidates"][0]["body"] == "b" * 200 + "…"
-    for fn in (_tools().notes_update, _tools().notes_delete):
-        assert "not_found lists the most recently edited notes" in fn.__tool__.description
+    assert "not_found lists the most recently edited notes" in _tools().notes_update.__tool__.description
+    deleting = _tools().notes_delete.__tool__.description
+    assert "the most recently edited notes as candidates" in deleting
+    assert "call again with every id, the missed ones replaced by the right candidates' ids" in deleting
 
 
 async def test_notes_delete_tool_removes_the_note(notes_client, notes_user):
     note = await _create(notes_client, title="bỏ")
 
-    assert await confirmed(_tools().notes_delete, AppContext(user_id=notes_user), note["id"]) == {"deleted": note["id"]}
+    out = await confirmed(_tools().notes_delete, AppContext(user_id=notes_user), [note["id"]])
+    assert out == {"deleted": [{"id": note["id"], "name": "bỏ"}]}
     assert (await notes_client.get(NOTES)).json()["items"] == []
 
 
 async def test_notes_delete_asks_first_with_the_note_and_refuses_a_bad_token(notes_client, notes_user):
     note = await _create(notes_client, title="bỏ")
     c = AppContext(user_id=notes_user)
-    asked = await _tools().notes_delete(in_chat(c, "t1"), note["id"])
-    assert (asked["error"], asked["target"]["id"], asked["target"]["name"]) == ("confirm_needed", note["id"], "bỏ")
+    asked = await _tools().notes_delete(in_chat(c, "t1"), [note["id"]])
+    assert (asked["error"], asked["target"]) == ("confirm_needed", {"notes": [{"id": note["id"], "name": "bỏ"}]})
     assert asked["hint"] == CONFIRM_HINT and len(asked["confirm"]) == 22
-    assert [r["error"] for r in await refusals(_tools().notes_delete, c, note["id"])] == ["confirm_needed"] * 2
+    assert [r["error"] for r in await refusals(_tools().notes_delete, c, [note["id"]])] == ["confirm_needed"] * 2
     assert len((await notes_client.get(NOTES)).json()["items"]) == 1
 
 
@@ -620,7 +632,7 @@ async def test_get_reads_the_whole_note_and_a_miss_lists_candidates(notes_client
         len(LONG + " cuối"),
         None,
     )
-    assert (await _tools().notes_list(c))[0]["body"] != out["body"]
+    assert ((await _tools().notes_list(c))["notes"])[0]["body"] != out["body"]
     miss = await _tools().notes_get(c, "0" * 24)
     assert (miss["error"], miss["entity"], [r["name"] for r in miss["candidates"]]) == ("not_found", "note", ["Dài"])
     assert await _tools().notes_get(AppContext(user_id="someone-else"), note["id"]) == not_found("note", [])
@@ -822,3 +834,15 @@ async def test_the_descriptions_send_word_edits_to_replace_and_name_get(notes_cl
         assert phrase in replace, phrase
     for fn in t.TOOLS:
         assert fn.__tool__.description.isascii(), fn.__tool__.name
+
+
+async def test_notes_delete_takes_a_set_behind_one_confirm(notes_client, notes_user):
+    t, c = _tools(), AppContext(user_id=notes_user)
+
+    async def make(n):
+        return (await t.notes_add(c, title=f"note {n}"))["id"]
+
+    async def live(ids):
+        return {i for i in ids if await c.repo(t.Note).get(i) is not None}
+
+    await check_deletes_a_set(t.notes_delete, c, "note_ids", make, live, "note")

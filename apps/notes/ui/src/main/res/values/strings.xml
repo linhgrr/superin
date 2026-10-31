@@ -37,5 +37,5 @@
     <string name="notes_tool_list">Checked your notes</string>
     <string name="notes_tool_get">Read a note</string>
     <string name="notes_tool_update">Updated a note</string>
-    <string name="notes_tool_delete">Deleted a note</string>
+    <string name="notes_tool_delete">Deleted from Notes</string>
 </resources>

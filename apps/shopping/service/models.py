@@ -57,7 +57,7 @@ class ShoppingItemIn(BaseModel):
 
 # One add takes 1..30 items (spec section 4.2).
 AddItems = Annotated[list[ShoppingItemIn], Field(min_length=1, max_length=30)]
-# The ids shopping.check and shopping.remove take, from shopping.list.
+# The ids shopping.check and shopping.delete take, from shopping.list.
 ItemIds = Annotated[list[str], Field(min_length=1, max_length=50)]
 
 

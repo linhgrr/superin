@@ -8,6 +8,7 @@ from server.sdk import (
     confirm_gate,
     day_range,
     exists,
+    fit,
     not_found,
     span,
     tool,
@@ -86,24 +87,27 @@ async def _miss(ctx: AppContext) -> dict:
 @tool(
     "habits.list",
     "List the user's habits with their state. Each habit's id and name are already in 'Your data'; call this for a"
-    " streak, whether a habit is checked today, or the week. Returns each habit's id, name, streak (consecutive days;"
+    " streak, whether a habit is checked today, or the week. Returns habits and total (how many habits there are in"
+    " all; not check-ins). Each habit has its id, name, streak (consecutive days;"
     " still alive when the last check-in was yesterday or every day since is paused), checked_today, week (the last"
     " 7 days, oldest first, true where checked in), paused (today is paused), resume_on (YYYY-MM-DD, the first day"
     " back; null while paused until the user resumes, or when not paused) and week_paused (aligned with week, true"
-    " where the day was paused), best (the longest run of days ever) and total (all check-ins ever). For a count"
+    " where the day was paused), best (the longest run of days ever) and checkins (all check-ins ever, that habit's own"
+    " count). For a count"
     " over a period, the longest streak in a range or 'how did I do in September' use habits.stats instead." + _RENAME,
     read_only=True,
 )
-async def habits_list(ctx: AppContext) -> list[dict] | dict:
+async def habits_list(ctx: AppContext) -> dict:
     today = _today(ctx)
     if today is None:
         return {"error": "timezone_unknown"}
     habits = await all_habits(ctx)
     # Range-reads spec §4.1: the stored counters, added to the tool's rows only; the REST summary is unchanged.
-    return [
-        s.model_dump(mode="json") | {"best": h.best, "total": h.total}
+    rows = [
+        s.model_dump(mode="json") | {"best": h.best, "checkins": h.total}
         for h, s in zip(habits, await summaries(ctx, habits, today), strict=True)
     ]
+    return fit(lambda k: {"habits": rows[:k], "total": len(rows)}, len(rows))
 
 
 def _months(start: date, end: date) -> list[str]:
@@ -124,7 +128,7 @@ def _months(start: date, end: date) -> list[str]:
     " to today), paused_days (days"
     " in the range the habit was paused), tracked_from (YYYY-MM-DD, the day the habit was created: days before it"
     " have nothing to count), streak (the current run, as habits.list), best (the longest run ever, across all"
-    " history, counting pauses) and total (all check-ins ever), months (count per calendar month of the range,"
+    " history, counting pauses) and checkins (all check-ins ever), months (count per calendar month of the range,"
     " oldest first, months with none included) and, when the range is at most 92 days, days (the checked days,"
     " YYYY-MM-DD). The numbers are counted over every check-in: quote them. The result not_found lists every habit"
     " as candidates: pick the one the user meant and call again with its id, or ask them. timezone_unknown means"
@@ -168,7 +172,7 @@ async def habits_stats(
         "tracked_from": created.astimezone(ZoneInfo(ctx.timezone)).date().isoformat(),
         "streak": streak(habit, today),
         "best": counted.best,
-        "total": counted.total,
+        "checkins": counted.total,
         "months": [{"month": m, "count": n} for m, n in by_month.items()],
     }
     if (end - start).days <= DAYS_LISTED:

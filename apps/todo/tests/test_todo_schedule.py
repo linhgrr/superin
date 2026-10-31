@@ -102,7 +102,7 @@ async def test_the_agent_tools_echo_the_deadline_in_local_time(todo_app):
     assert added["due_local"] == "2030-09-25T11:32+07:00"
     updated = await tools.todo_update(ctx, task_id=added["id"], title="Gửi hợp đồng gấp")
     assert updated["due_local"] == "2030-09-25T11:32+07:00"
-    assert (await tools.todo_list(ctx))[0]["due_local"] == "2030-09-25T11:32+07:00"
+    assert ((await tools.todo_list(ctx))["tasks"])[0]["due_local"] == "2030-09-25T11:32+07:00"
 
     no_deadline = await tools.todo_add(ctx, title="Không hạn")
     assert "due_local" not in no_deadline

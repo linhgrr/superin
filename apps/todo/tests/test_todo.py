@@ -6,7 +6,7 @@ import pytest
 
 from server.models import ScheduledJob
 from server.sdk import CONFIRM_HINT, HINTS, SEARCH_MISS, AppContext, not_found, utc_now
-from server.tests.confirming import confirmed, in_chat, refusals
+from server.tests.confirming import check_deletes_a_set, confirmed, in_chat, refusals
 from server.tests.conftest import auth_headers
 
 
@@ -174,11 +174,13 @@ async def test_a_task_miss_lists_the_newest_tasks_done_or_not_with_a_total(todo_
         out = await tools_mod.todo_update(c, wrong, done=True)
         assert (out["error"], out["entity"], out["total"], out["hint"]) == ("not_found", "task", 12, HINTS["task"])
         assert [r["name"] for r in out["candidates"]] == [f"task {n}" for n in range(11, 1, -1)]
-    gone = await tools_mod.todo_delete(c, "0" * 24)
+    gone = await tools_mod.todo_delete(c, ["0" * 24])
     newest = {"id": ids[11], "name": "task 11", "done": True, "due_at": None, "created_at": 0}
     assert gone["candidates"][0] | {"created_at": 0} == newest
-    for fn in (tools_mod.todo_update, tools_mod.todo_delete):
-        assert "not_found lists the newest tasks" in fn.__tool__.description
+    assert "not_found lists the newest tasks" in tools_mod.todo_update.__tool__.description
+    deleting = tools_mod.todo_delete.__tool__.description
+    assert "the newest tasks as candidates" in deleting
+    assert "call again with every id, the missed ones replaced by the right candidates' ids" in deleting
 
 
 async def test_rest_update_explicit_null_clears_due_at_without_changing_other_fields(todo_client):
@@ -219,7 +221,7 @@ async def test_todo_update_changes_every_provided_field_and_list_includes_due_at
     assert updated["title"] == "Mới"
     assert updated["done"] is True
     assert updated["due_at"] == "2026-09-14T10:45:00Z"
-    listed = await tools_mod.todo_list(AppContext(user_id="dev-todo"), include_done=True)
+    listed = (await tools_mod.todo_list(AppContext(user_id="dev-todo"), include_done=True))["tasks"]
     assert listed[0]["id"] == task_id
     assert listed[0]["title"] == "Mới"
     assert listed[0]["done"] is True
@@ -414,8 +416,8 @@ async def test_todo_delete_tool_removes_the_task_and_its_push(todo_client):
     tools_mod = sys.modules["superin_apps.todo.service.tools"]
     task = await _task_due_in(todo_client, "Bỏ", 2)
 
-    assert await confirmed(tools_mod.todo_delete, AppContext(user_id="dev-todo", app_id="todo"), task["id"]) == {
-        "deleted": task["id"]
+    assert await confirmed(tools_mod.todo_delete, AppContext(user_id="dev-todo", app_id="todo"), [task["id"]]) == {
+        "deleted": [{"id": task["id"], "name": "Bỏ", "done": False}]
     }
 
     assert (await todo_client.get("/v1/apps/todo/tasks")).json()["items"] == []
@@ -426,7 +428,8 @@ async def test_todo_delete_tool_reports_another_users_task_as_not_found(todo_cli
     tools_mod = sys.modules["superin_apps.todo.service.tools"]
     task = (await todo_client.post("/v1/apps/todo/tasks", json={"title": "riêng tư"})).json()
 
-    assert await tools_mod.todo_delete(AppContext(user_id="someone-else"), task["id"]) == not_found("task", [])
+    gone = await tools_mod.todo_delete(AppContext(user_id="someone-else"), [task["id"]])
+    assert gone == not_found("task", []) | {"ids": [task["id"]]}
     assert len((await todo_client.get("/v1/apps/todo/tasks")).json()["items"]) == 1
 
 
@@ -439,7 +442,9 @@ async def test_todo_list_due_before_returns_only_earlier_deadlines_soonest_first
     done = await _task_due_in(todo_client, "done", 1)
     await todo_client.patch(f"/v1/apps/todo/tasks/{done['id']}", json={"done": True})
 
-    listed = await tools_mod.todo_list(AppContext(user_id="dev-todo"), due_before=utc_now() + timedelta(hours=24))
+    listed = (await tools_mod.todo_list(AppContext(user_id="dev-todo"), due_before=utc_now() + timedelta(hours=24)))[
+        "tasks"
+    ]
 
     assert [t["title"] for t in listed] == ["overdue", "soon", "tomorrow"]
 
@@ -448,10 +453,13 @@ async def test_todo_delete_asks_first_with_the_task_and_refuses_a_bad_token(todo
     tools_mod = sys.modules["superin_apps.todo.service.tools"]
     c = AppContext(user_id="dev-todo", app_id="todo")
     task = await _task_due_in(todo_client, "Bỏ", 2)
-    asked = await tools_mod.todo_delete(in_chat(c, "t1"), task["id"])
-    assert (asked["error"], asked["target"]["id"], asked["target"]["name"]) == ("confirm_needed", task["id"], "Bỏ")
+    asked = await tools_mod.todo_delete(in_chat(c, "t1"), [task["id"]])
+    assert (asked["error"], asked["target"]) == (
+        "confirm_needed",
+        {"tasks": [{"id": task["id"], "name": "Bỏ", "done": False}]},
+    )
     assert asked["hint"] == CONFIRM_HINT
-    assert [r["error"] for r in await refusals(tools_mod.todo_delete, c, task["id"])] == ["confirm_needed"] * 2
+    assert [r["error"] for r in await refusals(tools_mod.todo_delete, c, [task["id"]])] == ["confirm_needed"] * 2
     assert len((await todo_client.get("/v1/apps/todo/tasks")).json()["items"]) == 1
     assert await _due_job(task["id"]) is not None
 
@@ -461,9 +469,9 @@ async def test_a_yes_to_a_task_deleted_since_the_ask_is_the_miss(todo_client):
     tools_mod = sys.modules["superin_apps.todo.service.tools"]
     c = AppContext(user_id="dev-todo", app_id="todo")
     task = await _task_due_in(todo_client, "Bỏ", 2)
-    token = (await tools_mod.todo_delete(in_chat(c, "t1"), task["id"]))["confirm"]
+    token = (await tools_mod.todo_delete(in_chat(c, "t1"), [task["id"]]))["confirm"]
     await todo_client.delete(f"/v1/apps/todo/tasks/{task['id']}")
-    out = await tools_mod.todo_delete(in_chat(c, "t2", previous="t1"), task["id"], confirm=token)
+    out = await tools_mod.todo_delete(in_chat(c, "t2", previous="t1"), [task["id"]], confirm=token)
     assert out["error"] == "not_found" and "candidates" in out
 
 
@@ -472,9 +480,10 @@ async def test_a_token_issued_for_one_task_never_deletes_another(todo_client):
     c = AppContext(user_id="dev-todo", app_id="todo")
     first = await _task_due_in(todo_client, "Một", 2)
     second = await _task_due_in(todo_client, "Hai", 2)
-    token = (await tools_mod.todo_delete(in_chat(c, "t1"), first["id"]))["confirm"]
-    out = await tools_mod.todo_delete(in_chat(c, "t2", previous="t1"), second["id"], confirm=token)
-    assert out["error"] == "confirm_needed" and out["confirm"] != token and out["target"]["id"] == second["id"]
+    token = (await tools_mod.todo_delete(in_chat(c, "t1"), [first["id"]]))["confirm"]
+    out = await tools_mod.todo_delete(in_chat(c, "t2", previous="t1"), [second["id"]], confirm=token)
+    assert out["error"] == "confirm_needed" and out["confirm"] != token
+    assert [t["id"] for t in out["target"]["tasks"]] == [second["id"]]
     assert len((await todo_client.get("/v1/apps/todo/tasks")).json()["items"]) == 2
 
 
@@ -488,8 +497,11 @@ async def test_q_finds_tasks_by_title_ignoring_case_and_marks_with_a_total(todo_
 
     found = await tools_mod.todo_list(c, q="bai tap", limit=1)
 
-    assert [t["id"] for t in found["matches"]] == [lab["id"]] and found["total"] == 2
-    assert [t["id"] for t in (await tools_mod.todo_list(c, q="bai tap"))["matches"]] == [lab["id"], essay["id"]]
+    assert [t["id"] for t in found["tasks"]] == [lab["id"]] and found["total"] == 2
+    assert [t["id"] for t in (await tools_mod.todo_list(c, q="bai tap"))["tasks"]] == [
+        lab["id"],
+        essay["id"],
+    ]
 
 
 async def test_q_reaches_done_tasks_only_with_include_done(todo_client):
@@ -526,3 +538,16 @@ async def test_todo_add_says_when_a_reminder_fits_better_and_the_default_time(to
         assert phrase in add, phrase
     assert "use 09:00 that day and say in the reply" in tools_mod.todo_update.__tool__.description
     assert add.isascii()
+
+
+async def test_todo_delete_takes_a_set_behind_one_confirm_and_drops_each_push(todo_client):
+    tools_mod = sys.modules["superin_apps.todo.service.tools"]
+    c = AppContext(user_id="dev-todo", app_id="todo")
+
+    async def make(n):
+        return (await tools_mod.todo_add(c, f"task {n}", utc_now() + timedelta(hours=3)))["id"]
+
+    async def live(ids):
+        return {i for i in ids if await c.repo(tools_mod.TodoTask).get(i) is not None}
+
+    await check_deletes_a_set(tools_mod.todo_delete, c, "task_ids", make, live, "task")

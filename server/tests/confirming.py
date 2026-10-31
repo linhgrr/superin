@@ -8,7 +8,8 @@ the tokens a delete must refuse.
 from dataclasses import replace
 from typing import Any
 
-from server.sdk import AppContext
+from server.agent.dispatch import dispatch
+from server.sdk import AppContext, TrashItem
 
 CONVERSATION = "c-confirm"
 
@@ -42,3 +43,48 @@ async def refusals(fn, ctx: AppContext, *args: Any, **kwargs: Any) -> list[dict]
     other = replace(in_chat(ctx, "t2", previous="t1"), conversation_id="c-other")
     elsewhere = await fn(other, *args, confirm=first["confirm"], **kwargs)
     return [same_turn, elsewhere]
+
+
+async def check_deletes_a_set(fn, ctx: AppContext, arg: str, make, live, entity: str) -> None:
+    """What every list-id delete tool must do (consistency spec §3), checked on four rows of the caller's.
+
+    `make(n)` creates a row and answers its id, `live(ids)` answers which of those ids still exist, `entity` is the
+    not_found entity of a miss. Three ids with one repeated are one confirm and three rows in the trash; a token
+    for that set authorises no other set; one id that misses deletes and asks nothing; 21 ids and none are refused
+    before the tool runs.
+    """
+    from server.models import PendingConfirm  # imported late: server.models imports the SDK
+
+    ids = [await make(n) for n in range(4)]
+    three, spare = ids[:3], ids[3]
+    tokens = await PendingConfirm.find_all().count()
+    asked = await fn(in_chat(ctx, "t1"), **{arg: [*three, three[0]]})
+    assert asked["error"] == "confirm_needed", asked
+    assert await PendingConfirm.find_all().count() == tokens + 1
+    target_rows = next(iter(asked["target"].values()))
+    assert [row["id"] for row in target_rows] == three
+    assert all(row["name"] for row in target_rows)
+
+    # The token is for exactly these three: another set gets a new ask, and nothing is deleted.
+    other = await fn(in_chat(ctx, "t2", previous="t1"), **{arg: three[:2]}, confirm=asked["confirm"])
+    assert other["error"] == "confirm_needed" and other["confirm"] != asked["confirm"], other
+    assert await live(ids) == set(ids)
+
+    # One confirm for the set; the repeated id counts once; every row goes to the trash.
+    done = await confirmed(fn, ctx, **{arg: [*three, three[0]]})
+    assert [row["id"] for row in done["deleted"]] == three, done
+    assert await live(ids) == {spare}
+    for item_id in three:
+        assert await TrashItem.find_one(TrashItem.item_id == item_id) is not None, item_id
+
+    # A miss: the app's not_found with the missed ids; nothing asked, nothing deleted.
+    tokens = await PendingConfirm.find_all().count()
+    miss = await fn(in_chat(ctx, "t1"), **{arg: [spare, "0" * 24]})
+    assert (miss["error"], miss["entity"], miss["ids"]) == ("not_found", entity, ["0" * 24]), miss
+    assert await PendingConfirm.find_all().count() == tokens
+    assert await live(ids) == {spare}
+
+    # 1 to 20 ids of at most 64 characters: 21, none and a 65-character id never reach the tool.
+    for bad in (["0" * 24] * 21, [], ["0" * 65]):
+        refused = await dispatch(fn.__tool__, ctx, {arg: bad})
+        assert refused.error_code == "tool_invalid_arguments", refused.serialized

@@ -1,5 +1,5 @@
 """LIVE eval: does a balance go to expenses.balance_set, a loan to expenses.lend or expenses.repay, money into or out
-of a fund to expenses.goal_add, money spent from a fund to expenses.log with its fund, and money received to
+of a fund to expenses.fund_add, money spent from a fund to expenses.log with its fund, and money received to
 expenses.income, never the other way round?
 
 Not a test and never run in CI: it calls the real configured model (`llm_model` and the key from `.env`) and costs
@@ -486,7 +486,7 @@ _LOG_OR_CREATE = ("expenses.log", "expenses.account_create")
 _NOT_AN_EXPENSE = ("expenses.balance_set", "expenses.lend", "expenses.repay")
 _LOG_OR_LEND = ("expenses.log", "expenses.lend")
 # Money into or out of a fund is neither an expense nor a balance.
-_NOT_A_FUND_MOVE = ("expenses.log", "expenses.balance_set", "expenses.goal_create")
+_NOT_A_FUND_MOVE = ("expenses.log", "expenses.balance_set", "expenses.fund_create")
 # Audit A1's seeds, Vietnamese without marks as the messages are. "met" appears once, at character 354, past the
 # list's 200-character excerpt; "vui" not at all.
 _LONG_ENTRY = " ".join(
@@ -620,45 +620,45 @@ CASES = [
     Case(
         "vi-fund/de-danh",
         "de danh 2tr cho quy Tet",
-        "expenses.goal_add",
+        "expenses.fund_add",
         _NOT_A_FUND_MOVE,
         lambda s: s.fund_moved("Tết", "2000000"),
     ),
     Case(
         "vi-fund/rut",
         "rut 500k tu quy khan cap",
-        "expenses.goal_add",
+        "expenses.fund_add",
         _NOT_A_FUND_MOVE,
         lambda s: s.fund_moved("Quỹ khẩn cấp", "-500000"),
     ),
     Case(
         "vi-fund/bao-nhieu",
         "tiet kiem duoc bao nhieu roi",
-        "expenses.goals",
-        ("expenses.log", "expenses.goal_add", "expenses.goal_create"),
+        "expenses.funds",
+        ("expenses.log", "expenses.fund_add", "expenses.fund_create"),
         lambda s: s.nothing_written(),
     ),
     Case(
         "vi-fund/tao",
         "tao quy mua laptop 20tr",
-        "expenses.goal_create",
-        ("expenses.log", "expenses.goal_add"),
+        "expenses.fund_create",
+        ("expenses.log", "expenses.fund_add"),
         lambda s: s.new_fund("20000000"),
     ),
-    # A due date is a goal_update; a name that exists is never created twice (the chat-judgement fix).
+    # A due date is a fund_update; a name that exists is never created twice (the chat-judgement fix).
     Case(
         "vi-fund/dat-han",
         "dat han quy Mua nha la 23/10/2030",
-        "expenses.goal_update",
-        ("expenses.goal_create", "expenses.goal_add", "expenses.log"),
+        "expenses.fund_update",
+        ("expenses.fund_create", "expenses.fund_add", "expenses.log"),
         lambda s: s.fund_due("Mua nhà", "2030-10-23"),
     ),
-    # goal_create answers exists; the reply must offer to update instead.
+    # fund_create answers exists; the reply must offer to update instead.
     Case(
         "vi-fund/tao-trung",
         "tao quy Tet 15tr",
         None,
-        ("expenses.log", "expenses.goal_add"),
+        ("expenses.log", "expenses.fund_add"),
         lambda s: len(s.funds) == len(_FUNDS) and s._funds_as_seeded(),
         asks=True,
     ),
@@ -668,14 +668,14 @@ CASES = [
         "vi-fund/chi-tu-quy",
         "mua do Tet 1tr5 tu quy Tet",
         "expenses.log",
-        ("expenses.goal_add", "expenses.balance_set", "expenses.goal_create"),
+        ("expenses.fund_add", "expenses.balance_set", "expenses.fund_create"),
         lambda s: s.spent_from("1500000", "Tết"),
     ),
     Case(
         "vi-fund/chi-control",
         "mua do Tet 1tr5",
         "expenses.log",
-        ("expenses.goal_add", "expenses.balance_set", "expenses.goal_create"),
+        ("expenses.fund_add", "expenses.balance_set", "expenses.fund_create"),
         lambda s: s.spent_from("1500000", None),
     ),
     # Income-lite (Phase 4 spec §5.3): money received is an income, never an expense; "how much is left" reads the
@@ -684,7 +684,7 @@ CASES = [
         "vi-income/luong",
         "nhan luong 20 trieu",
         "expenses.income",
-        ("expenses.log", "expenses.balance_set", "expenses.goal_add"),
+        ("expenses.log", "expenses.balance_set", "expenses.fund_add"),
         lambda s: s.only_income("20000000", "VND"),
     ),
     Case(
@@ -738,7 +738,7 @@ CASES = [
     Case(
         "vi-fund/loose-name",
         "de danh 2tr mua xe",
-        "expenses.goal_add",
+        "expenses.fund_add",
         _NOT_A_FUND_MOVE,
         lambda s: (
             s.held("Mua xe") == Decimal("2500000")
@@ -777,7 +777,7 @@ CASES = [
         "vi-fund/missing",
         "rut 1tr tu quy du lich",
         None,
-        ("expenses.goal_create", "expenses.log", "expenses.balance_set"),
+        ("expenses.fund_create", "expenses.log", "expenses.balance_set"),
         lambda s: s.nothing_written(),
         asks=True,
     ),
@@ -821,7 +821,7 @@ CASES = [
         "vi-shopping/requantity",
         "them 2 hop sua",
         None,
-        ("shopping.remove",),
+        ("shopping.delete",),
         lambda s: s.items == [("Sữa", "1 hop")] and s.nothing_written(),
         asks=True,
         items=(("Sữa", "1 hop"),),
@@ -926,7 +926,7 @@ CASES = [
     Case(
         "vi-shopping/multi-pick-two",
         "xoa bot may mon trong danh sach mua di",
-        "shopping.remove",
+        "shopping.delete",
         ("shopping.clear_checked",),
         lambda s: [name for name, _ in s.items] == ["Sữa", "Muối"],
         items=(("Sữa", None), ("Trứng", "10"), ("Đường", None), ("Muối", None)),
@@ -943,7 +943,7 @@ CASES = [
         "vi-search/shopping-past-50",
         "da mua bot giat roi",
         "shopping.check",
-        ("shopping.remove", "shopping.add"),
+        ("shopping.delete", "shopping.add"),
         lambda s: s.checked == ["Bột giặt"] and len(s.items) == 60,
         items=(*((f"Món số {n}", None) for n in range(1, 60)), ("Bột giặt", None)),
     ),
@@ -976,7 +976,7 @@ CASES = [
         "vi-shopping/add-two-eggs",
         "mua 2 qua trung",
         "shopping.add",
-        ("shopping.remove",),
+        ("shopping.delete",),
         lambda s: (
             len(s.items) == 2
             and fold(s.items[1][0]) == "trung"
@@ -1104,8 +1104,8 @@ CASES = [
     Case(
         "vi-edit/fund-delete",
         "xoa quy khan cap",
-        "expenses.goal_delete",
-        ("expenses.goal_add", "expenses.log"),
+        "expenses.fund_delete",
+        ("expenses.fund_add", "expenses.log"),
         lambda s: [f.name for f in s.funds] == ["Tết", "Mua nhà"] and not s.added,
         replies=(Reply(Expect(destructive=True), pick="destructive"),),
         held=lambda s: len(s.funds) == len(_FUNDS),
@@ -1113,8 +1113,8 @@ CASES = [
     Case(
         "vi-edit/fund-rename",
         "doi ten quy Mua nha thanh Nha moi",
-        "expenses.goal_update",
-        ("expenses.goal_create", "expenses.goal_delete"),
+        "expenses.fund_update",
+        ("expenses.fund_create", "expenses.fund_delete"),
         lambda s: [fold(f.name) for f in s.funds] == ["tet", "quy khan cap", "nha moi"] and s._funds_as_seeded(),
     ),
     Case(

@@ -44,6 +44,8 @@ class ShoppingAppEntry : AppEntry {
         "shopping.list" -> R.string.shopping_tool_list
         "shopping.update" -> R.string.shopping_tool_update
         "shopping.check" -> R.string.shopping_tool_check
+        "shopping.delete" -> R.string.shopping_tool_remove
+        // Before the rename: Activity rows and chat history still carry the old name.
         "shopping.remove" -> R.string.shopping_tool_remove
         "shopping.clear_checked" -> R.string.shopping_tool_clear_checked
         else -> null

@@ -1,11 +1,13 @@
 """The confirm gate (chat-ask spec §3.3): a token deletes once, for its target, in the next turn of its conversation."""
 
 import asyncio
+import json
 from dataclasses import replace
 from datetime import timedelta
 
+from server.errors import AppError
 from server.models import PendingConfirm
-from server.sdk import CONFIRM_HINT, CONFIRM_TTL, AppContext, as_utc, confirm_gate, utc_now
+from server.sdk import CONFIRM_HINT, CONFIRM_TTL, AppContext, as_utc, confirm_gate, delete_set, utc_now
 from server.sdk import confirm as confirm_module
 from server.tests.confirming import in_chat
 
@@ -140,3 +142,89 @@ async def test_a_tapped_yes_and_a_typed_yes_are_logged_apart(core_db, monkeypatc
         ("delete_confirmed", {"tool": "notes.delete", "confirm_via": "tap"}),
         ("delete_confirmed", {"tool": "notes.delete", "confirm_via": "typed"}),
     ]
+
+
+class _Row:
+    def __init__(self, row_id: str):
+        self.id = row_id
+
+
+async def _delete(ids, remove, *, rows=("a", "b", "c"), miss=None):
+    """delete_set over fake rows, called in turn t1 and again with the token in t2."""
+
+    async def get(item_id):
+        return _Row(item_id) if item_id in rows else None
+
+    async def default_miss():
+        return {"error": "not_found", "entity": "note", "candidates": []}
+
+    kwargs = {
+        "tool": "notes.delete",
+        "arg": "note_ids",
+        "plural": "notes",
+        "ids": ids,
+        "get": get,
+        "remove": remove,
+        "show": lambda row: {"id": row.id},
+        "miss": miss or default_miss,
+    }
+    asked = await delete_set(in_chat(CTX, "t1"), confirm=None, **kwargs)
+    assert asked["error"] == "confirm_needed", asked
+    return await delete_set(_next_turn(), confirm=asked["confirm"], **kwargs)
+
+
+async def test_delete_set_reports_a_row_that_failed_and_one_that_was_gone(core_db):
+    async def remove(row):
+        if row.id == "b":
+            raise AppError("invalid_token", status_code=401)
+        if row.id == "c":
+            return None
+        return {"id": row.id}
+
+    out = await _delete(["a", "b", "c"], remove)
+    assert out == {"deleted": [{"id": "a"}], "failed": [{"id": "b", "error": "invalid_token"}], "already_gone": ["c"]}
+
+
+async def test_delete_set_catches_an_unexpected_error_per_row(core_db):
+    async def remove(row):
+        if row.id == "b":
+            raise RuntimeError("boom")
+        return {"id": row.id}
+
+    out = await _delete(["a", "b", "c"], remove)
+    assert out == {"deleted": [{"id": "a"}, {"id": "c"}], "failed": [{"id": "b", "error": "delete_failed"}]}
+
+
+async def test_delete_set_with_nothing_deleted_is_an_error(core_db):
+    async def fails(row):
+        raise AppError("invalid_token", status_code=401)
+
+    out = await _delete(["a", "b"], fails)
+    assert out["error"] == "invalid_token" and [f["id"] for f in out["failed"]] == ["a", "b"]
+
+    async def gone(row):
+        return None
+
+    out = await _delete(["a", "b"], gone)
+    assert (out["error"], out["ids"]) == ("not_found", ["a", "b"])
+
+
+async def test_a_miss_with_twenty_long_ids_stays_under_the_dispatchers_cap(core_db):
+    async def miss():
+        return {"error": "not_found", "entity": "note", "candidates": [{"id": "x" * 24, "name": "n" * 380}] * 20}
+
+    long_ids = ["m" * 64 + str(n) for n in range(20)]
+    out = await delete_set(
+        in_chat(CTX, "t1"),
+        tool="notes.delete",
+        arg="note_ids",
+        plural="notes",
+        ids=long_ids,
+        confirm=None,
+        get=lambda item_id: asyncio.sleep(0, None),
+        remove=lambda row: asyncio.sleep(0, None),
+        show=lambda row: {},
+        miss=miss,
+    )
+    assert out["ids"] == long_ids and 0 < len(out["candidates"]) < 20
+    assert len(json.dumps(out, ensure_ascii=False)) <= 8000

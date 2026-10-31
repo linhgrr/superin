@@ -126,14 +126,14 @@ async def test_create_finds_doc_sach_as_doc_sach(tools, habits_user):
     assert again["created"] is False and again["id"] == first["id"] and "display" not in again
     # Never fuzzy: another word is another habit.
     assert (await tools.habits_create(c, name="Đọc báo"))["created"] is True
-    assert [h["name"] for h in await tools.habits_list(c)] == ["Đọc sách", "Đọc báo"]
+    assert [h["name"] for h in (await tools.habits_list(c))["habits"]] == ["Đọc sách", "Đọc báo"]
 
 
 async def test_create_keeps_two_marked_words_apart(tools, habits_user):
     c = ctx(habits_user)
     await tools.habits_create(c, name="Ăn cá")
     assert (await tools.habits_create(c, name="Ăn cà"))["created"] is True
-    assert [h["name"] for h in await tools.habits_list(c)] == ["Ăn cá", "Ăn cà"]
+    assert [h["name"] for h in (await tools.habits_list(c))["habits"]] == ["Ăn cá", "Ăn cà"]
 
 
 async def test_fifty_habits_is_the_limit_for_create(tools, habits_user):
@@ -156,7 +156,7 @@ async def test_a_habit_miss_lists_every_habit(tools, habits_user):
         assert await tools.habits_check_in(c, habit_id=wrong) == expected
         assert await tools.habits_undo_check_in(c, wrong) == expected
         assert await tools.habits_delete(c, wrong) == expected
-    assert [h["checked_today"] for h in await tools.habits_list(c)] == [False, False]
+    assert [h["checked_today"] for h in (await tools.habits_list(c))["habits"]] == [False, False]
 
 
 async def test_check_in_requires_an_id_and_never_creates(tools, habits_user):
@@ -166,7 +166,7 @@ async def test_check_in_requires_an_id_and_never_creates(tools, habits_user):
         assert result.ok is False and result.error_code == "tool_invalid_arguments"
     assert tools.habits_check_in.__tool__.params_schema["required"] == ["habit_id"]
     assert "name" not in tools.habits_check_in.__tool__.params_schema["properties"]
-    assert await tools.habits_list(c) == []
+    assert (await tools.habits_list(c))["habits"] == []
 
 
 async def test_delete_takes_the_history_with_it(tools, habits_user):
@@ -175,7 +175,7 @@ async def test_delete_takes_the_history_with_it(tools, habits_user):
     await tools.habits_check_in(c, habit_id=habit["id"])
     # Another spelling of the same id: the cascade and the answer use the stored one.
     assert await confirmed(tools.habits_delete, c, habit["id"].upper()) == {"deleted": habit["id"]}
-    assert await tools.habits_list(c) == []
+    assert (await tools.habits_list(c))["habits"] == []
     assert await models().CheckIn.find_all().count() == 0
 
 
@@ -183,7 +183,7 @@ async def test_another_users_tools_cannot_touch_my_habit(tools, habits_user):
     mine = await tools.habits_create(ctx(habits_user), name="Read")
     await tools.habits_check_in(ctx(habits_user), habit_id=mine["id"])
     other = ctx("someone-else")
-    assert await tools.habits_list(other) == []
+    assert (await tools.habits_list(other))["habits"] == []
     assert await tools.habits_check_in(other, habit_id=mine["id"]) == not_found("habit", [])
     assert await tools.habits_undo_check_in(other, mine["id"]) == not_found("habit", [])
     assert await tools.habits_delete(other, mine["id"]) == not_found("habit", [])
@@ -256,7 +256,7 @@ async def test_delete_asks_first_with_the_habit_and_refuses_a_bad_token(tools, h
         CONFIRM_HINT,
     )
     assert [r["error"] for r in await refusals(tools.habits_delete, c, habit["id"])] == ["confirm_needed"] * 2
-    assert [h["name"] for h in await tools.habits_list(c)] == ["Read"]
+    assert [h["name"] for h in (await tools.habits_list(c))["habits"]] == ["Read"]
 
 
 async def test_update_renames_a_habit_and_keeps_its_check_ins_and_streak(tools, habits_user):
@@ -291,7 +291,7 @@ async def test_update_renames_a_habit_and_keeps_its_check_ins_and_streak(tools, 
         },
     }
     assert await models().CheckIn.find_all().count() == 2
-    assert [h["name"] for h in await tools.habits_list(c)] == ["Read books"]
+    assert [h["name"] for h in (await tools.habits_list(c))["habits"]] == ["Read books"]
 
 
 async def test_update_to_another_habits_name_answers_exists(tools, habits_user):
@@ -303,7 +303,7 @@ async def test_update_to_another_habits_name_answers_exists(tools, habits_user):
 
     assert (out["error"], out["entity"], out["id"], out["name"]) == ("exists", "habit", read["id"], "Đọc sách")
     assert "Another habit already has that name" in out["hint"]
-    assert [h["name"] for h in await tools.habits_list(c)] == ["Đọc sách", "Run"]
+    assert [h["name"] for h in (await tools.habits_list(c))["habits"]] == ["Đọc sách", "Run"]
 
 
 async def test_update_may_respell_a_habits_own_name(tools, habits_user):
@@ -327,7 +327,7 @@ async def test_update_answers_errors_as_data(tools, habits_user):
     for wrong in ("0" * 24, "garbage", "Read"):
         assert await tools.habits_update(c, habit_id=wrong, name="Write") == expected
     assert await tools.habits_update(ctx("someone-else"), habit_id=habit["id"], name="X") == not_found("habit", [])
-    assert [h["name"] for h in await tools.habits_list(c)] == ["Read"]
+    assert [h["name"] for h in (await tools.habits_list(c))["habits"]] == ["Read"]
 
 
 async def test_the_habit_tools_point_to_update_for_a_rename(tools, habits_client):
@@ -392,7 +392,7 @@ async def test_update_pauses_and_cards_it(tools, habits_user):
         "week_paused": "0000001",
         "event": "paused",
     }
-    listed = await tools.habits_list(c)
+    listed = (await tools.habits_list(c))["habits"]
     assert (listed[0]["paused"], listed[0]["resume_on"], listed[0]["week_paused"][-1]) == (True, None, True)
 
 
@@ -427,7 +427,7 @@ async def test_update_answers_pause_errors_as_data_and_changes_nothing(tools, ha
         out = await tools.habits_update(c, habit_id=habit["id"], name="Jog", paused=paused, resume_on=resume_on)
         assert out == {"error": "invalid_resume_on"}
     assert await tools.habits_update(c, habit_id=habit["id"], name="Jog", paused=False) == {"error": "not_paused"}
-    [row] = await tools.habits_list(c)
+    [row] = (await tools.habits_list(c))["habits"]
     assert (row["name"], row["paused"]) == ("Run", False)
     assert await tools.habits_update(ctx(habits_user, None), habit_id=habit["id"], paused=True) == {
         "error": "timezone_unknown"
@@ -450,7 +450,10 @@ async def test_a_twin_name_with_a_pause_changes_nothing(tools, habits_user):
     run = await tools.habits_create(c, name="Run")
     out = await tools.habits_update(c, habit_id=run["id"], name="read", paused=True)
     assert out["error"] == "exists"
-    assert [(h["name"], h["paused"]) for h in await tools.habits_list(c)] == [("Read", False), ("Run", False)]
+    assert [(h["name"], h["paused"]) for h in (await tools.habits_list(c))["habits"]] == [
+        ("Read", False),
+        ("Run", False),
+    ]
 
 
 async def test_dispatch_rejects_a_bad_resume_on(tools, habits_user):
@@ -469,15 +472,16 @@ async def _seed(habits_user, name, days, created_at=None):
     return habit
 
 
-async def test_list_rows_carry_the_stored_best_and_total(tools, habits_user):
+async def test_list_rows_carry_the_stored_best_and_checkins(tools, habits_user):
     c = ctx(habits_user)
     habit = await tools.habits_create(c, "Run")
     for back in (2, 1, 0):
         await tools.habits_check_in(c, habit["id"], TODAY - timedelta(days=back))
 
-    [row] = await tools.habits_list(c)
+    [row] = (await tools.habits_list(c))["habits"]
 
-    assert (row["best"], row["total"], row["streak"]) == (3, 3, 3)
+    assert (row["best"], row["checkins"], row["streak"]) == (3, 3, 3)
+    assert "total" not in row
 
 
 async def test_stats_defaults_to_the_last_30_days_with_months_and_days(tools, habits_user):
@@ -488,7 +492,7 @@ async def test_stats_defaults_to_the_last_30_days_with_months_and_days(tools, ha
     out = await tools.habits_stats(c, str(habit.id))
 
     assert (out["from_day"], out["to_day"]) == ("2026-09-06", "2026-10-05")
-    assert (out["count"], out["days_in_range"], out["paused_days"], out["total"]) == (4, 30, 0, 5)
+    assert (out["count"], out["days_in_range"], out["paused_days"], out["checkins"]) == (4, 30, 0, 5)
     assert out["months"] == [{"month": "2026-09", "count": 2}, {"month": "2026-10", "count": 2}]
     assert out["days"] == ["2026-09-10", "2026-09-20", "2026-10-01", "2026-10-05"]
     assert (out["id"], out["name"]) == (str(habit.id), "Chạy bộ")
@@ -501,8 +505,8 @@ async def test_stats_best_is_recomputed_over_every_check_in_and_the_pauses(tools
     # A pause added after the last check-in is read fresh, not from the stored counters (which are still 0).
     out = await tools.habits_stats(c, str(habit.id), date(2026, 10, 1), date(2026, 10, 5))
 
-    assert (out["best"], out["total"], out["count"]) == (9, 11, 2)
-    assert (await tools.habits_list(c))[0]["best"] == 0  # the stored counter, never recomputed here
+    assert (out["best"], out["checkins"], out["count"]) == (9, 11, 2)
+    assert ((await tools.habits_list(c))["habits"])[0]["best"] == 0  # the stored counter, never recomputed here
 
 
 async def test_stats_counts_paused_days_and_zero_months_and_hides_days_on_a_long_range(tools, habits_user):

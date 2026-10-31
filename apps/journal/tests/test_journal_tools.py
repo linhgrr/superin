@@ -7,7 +7,7 @@ import pytest
 
 from server.agent.dispatch import DEFAULT_MAX_RESULT_CHARS, dispatch
 from server.sdk import CONFIRM_HINT, HINTS, SEARCH_MISS, AppContext, not_found
-from server.tests.confirming import confirmed, in_chat, refusals
+from server.tests.confirming import check_deletes_a_set, confirmed, in_chat, refusals
 
 ZONE = "Asia/Ho_Chi_Minh"
 RUN = "Finished the project and went for a run."
@@ -173,7 +173,7 @@ async def test_an_entry_miss_lists_the_newest_entries_with_a_total(journal_clien
         # journal.list's order across every month; the text is the candidate's name. MISS_ROWS (19), not 20: 20 rows
         # at every field's cap would pass the result cap (audit A1 §1.4).
         assert [r["name"] for r in out["candidates"]] == [f"day {i}" for i in range(22, 3, -1)]
-    gone = await t.journal_delete(c, "0" * 24)
+    gone = await t.journal_delete(c, ["0" * 24])
     first = gone["candidates"][0]
     assert list(first) == ["id", "name", "mood", "day", "created_at", "updated_at", "truncated"]
     assert first["truncated"] is False
@@ -186,7 +186,7 @@ async def test_another_users_tools_cannot_touch_my_entry(journal_client, journal
     saved = await t.journal_write(ctx(journal_user), RUN, "good", date(2026, 10, 5))
     other = ctx("someone-else")
     assert await t.journal_update(other, saved["id"], mood="bad") == not_found("entry", [])
-    assert await t.journal_delete(other, saved["id"]) == not_found("entry", [])
+    assert await t.journal_delete(other, [saved["id"]]) == not_found("entry", []) | {"ids": [saved["id"]]}
     assert (await t.journal_list(other, month="2026-10"))["entries"] == []
 
 
@@ -194,7 +194,9 @@ async def test_delete_removes_and_answers_the_stored_id(journal_client, journal_
     t = tools()
     c = ctx(journal_user)
     saved = await t.journal_write(c, RUN, "good", date(2026, 10, 5))
-    assert await confirmed(t.journal_delete, c, saved["id"].upper()) == {"deleted": saved["id"]}
+    assert await confirmed(t.journal_delete, c, [saved["id"].upper()]) == {
+        "deleted": [{"id": saved["id"], "name": RUN, "day": "2026-10-05"}]
+    }
     assert (await t.journal_list(c, month="2026-10"))["entries"] == []
 
 
@@ -317,6 +319,11 @@ async def test_a_full_list_and_a_full_miss_fit_the_dispatchers_cap(journal_clien
     assert miss.payload["total"] == 25 and not miss.truncated
     whole = await dispatch(t.journal_get.__tool__, c, {"entry_id": listed.payload["entries"][0]["id"]})
     assert len(whole.payload["text"]) == text_cap and not whole.truncated
+    # A delete of 20 missed ids of 64 characters echoes them beside the candidates, still under the cap.
+    missed = [f"{i:02d}" + "m" * 62 for i in range(20)]
+    gone = await dispatch(t.journal_delete.__tool__, c, {"entry_ids": missed})
+    assert gone.error_code == "not_found" and gone.payload["ids"] == missed and gone.payload["candidates"]
+    assert not gone.truncated and len(gone.serialized) <= DEFAULT_MAX_RESULT_CHARS
 
 
 async def test_the_descriptions_send_the_model_to_get_before_rewriting_a_truncated_entry(journal_client):
@@ -361,10 +368,13 @@ async def test_the_descriptions_send_the_model_to_get_before_rewriting_a_truncat
 async def test_delete_asks_first_with_the_entry_and_refuses_a_bad_token(journal_client, journal_user):
     t, c = tools(), ctx(journal_user)
     saved = await t.journal_write(c, RUN, "good", date(2026, 10, 5))
-    asked = await t.journal_delete(in_chat(c, "t1"), saved["id"])
-    assert (asked["error"], asked["target"]["id"], asked["target"]["name"]) == ("confirm_needed", saved["id"], RUN)
+    asked = await t.journal_delete(in_chat(c, "t1"), [saved["id"]])
+    assert (asked["error"], asked["target"]) == (
+        "confirm_needed",
+        {"entries": [{"id": saved["id"], "name": RUN, "day": "2026-10-05"}]},
+    )
     assert asked["hint"] == CONFIRM_HINT
-    assert [r["error"] for r in await refusals(t.journal_delete, c, saved["id"])] == ["confirm_needed"] * 2
+    assert [r["error"] for r in await refusals(t.journal_delete, c, [saved["id"]])] == ["confirm_needed"] * 2
     assert len((await t.journal_list(c, month="2026-10"))["entries"]) == 1
 
 
@@ -577,3 +587,15 @@ async def test_a_q_scan_that_hits_the_cap_says_it_is_incomplete(journal_client, 
     out = await t.journal_list(c, month="2026-10", q="walk")
 
     assert out["total"] == 2 and out["complete"] is False
+
+
+async def test_journal_delete_takes_a_set_behind_one_confirm(journal_client, journal_user):
+    t, c = tools(), ctx(journal_user)
+
+    async def make(n):
+        return (await t.journal_write(c, f"entry {n}", "good", date(2026, 10, 1 + n)))["id"]
+
+    async def live(ids):
+        return {i for i in ids if await c.repo(models().Entry).get(i) is not None}
+
+    await check_deletes_a_set(t.journal_delete, c, "entry_ids", make, live, "entry")

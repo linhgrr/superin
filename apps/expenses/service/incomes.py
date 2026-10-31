@@ -40,6 +40,11 @@ async def month_incomes(ctx: AppContext, start: date, end: date, cap: int) -> li
     return await ctx.repo(ExpenseIncome).find(*_in(start, end)).sort("-received_on", "-_id").limit(cap).to_list()
 
 
+async def count_incomes(ctx: AppContext, start: date, end: date) -> int:
+    """How many incomes [start, end) holds: the month read's total, past its cap."""
+    return await ctx.repo(ExpenseIncome).find(*_in(start, end)).count()
+
+
 async def income_totals(ctx: AppContext, start: date, end: date) -> dict[str, Decimal]:
     """Σ [start, end)'s incomes per currency: one $group, exact over Decimal128 on Mongo 4.4, past the read's cap."""
     rows = (

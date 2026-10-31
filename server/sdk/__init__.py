@@ -1,6 +1,16 @@
 from server.errors import AppError
 from server.pagination import DEFAULT_LIMIT, MAX_LIMIT, Page, decode_cursor, encode_cursor
-from server.sdk.confirm import CONFIRM_HINT, CONFIRM_RULE, CONFIRM_TTL, confirm_gate
+from server.sdk.confirm import (
+    CONFIRM_HINT,
+    CONFIRM_RULE,
+    CONFIRM_TTL,
+    MISS_RETRY,
+    PARTIAL_RULE,
+    DeleteIds,
+    confirm_gate,
+    delete_set,
+    shorten,
+)
 from server.sdk.context import AppContext, ScopedRepo, get_app_context
 from server.sdk.context_lists import ContextHook, ContextList
 from server.sdk.datetime_utils import UtcMillis, as_utc, utc_now
@@ -12,6 +22,7 @@ from server.sdk.resolve import (
     SEARCH_MISS,
     SearchQuery,
     exists,
+    fit,
     fold,
     locate,
     matches,
@@ -31,7 +42,9 @@ __all__ = [
     "HINTS",
     "MAX_LIMIT",
     "MAX_RANGE_DAYS",
+    "MISS_RETRY",
     "NEWEST_CANDIDATES",
+    "PARTIAL_RULE",
     "RANGE",
     "SEARCH_MISS",
     "AppContext",
@@ -39,6 +52,7 @@ __all__ = [
     "AppManifest",
     "ContextHook",
     "ContextList",
+    "DeleteIds",
     "Page",
     "Repeat",
     "Schedule",
@@ -54,9 +68,11 @@ __all__ = [
     "confirm_gate",
     "day_range",
     "decode_cursor",
+    "delete_set",
     "drop_from_trash",
     "encode_cursor",
     "exists",
+    "fit",
     "fold",
     "get_app_context",
     "load_manifest",
@@ -66,6 +82,7 @@ __all__ = [
     "one_period",
     "put_in_trash",
     "same_name",
+    "shorten",
     "span",
     "tool",
     "utc_now",

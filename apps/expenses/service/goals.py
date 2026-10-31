@@ -261,7 +261,7 @@ async def edit_goal(ctx: AppContext, goal_id: str, body: GoalIn) -> ExpenseGoal:
 
 
 async def add_to_goal(ctx: AppContext, row: ExpenseGoal, amount: Decimal, day: date, note: str | None) -> ExpenseGoal:
-    """One contribution more (spec §3): expenses.goal_add's write. A linked goal's progress is its account's balance, so
+    """One contribution more (spec §3): expenses.fund_add's write. A linked goal's progress is its account's balance, so
     nothing is recorded into it while the link resolves (deviation 5).
 
     ponytail: read, then `$set` the whole list, as loans.repay. The agent runs write tools one at a time

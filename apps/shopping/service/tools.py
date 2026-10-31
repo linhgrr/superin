@@ -6,6 +6,7 @@ from server.sdk import (
     SearchQuery,
     confirm_gate,
     exists,
+    fit,
     matches,
     not_found,
     same_name,
@@ -77,8 +78,9 @@ async def shopping_add(ctx: AppContext, items: AddItems) -> dict:
 @tool(
     "shopping.list",
     "List the user's shopping list by aisle: each item's id, name, quantity and checked (bought)."
-    " Bought items are left out unless include_checked is true. At most 50 items; more is how many"
-    " further items were not shown. q keeps only the items whose name contains it, ignoring case and Vietnamese"
+    " Bought items are left out unless include_checked is true. Returns aisles (the items by aisle, at most 50) and"
+    " total (how many items match in all, so total above what the aisles hold means some were not shown; a list of"
+    " very long names shows fewer). q keeps only the items whose name contains it, ignoring case and Vietnamese"
     ' marks ("trung" finds "Trung ga"): use it to find one or a few items the user named, above all on a long list.'
     " It searches the whole list of up to 300 items. When nothing matches q, not_found lists the newest items still"
     " to buy as candidates.",
@@ -90,10 +92,15 @@ async def shopping_list(ctx: AppContext, include_checked: bool = False, q: Searc
         return await _miss(ctx, hint=SEARCH_MISS)
     # A stable sort: oldest first within an aisle, as the screen shows it.
     rows.sort(key=lambda i: AISLES.index(i.aisle))
-    aisles: dict[str, list[dict]] = {}
-    for item in rows[:LIST_CAP]:
-        aisles.setdefault(item.aisle, []).append(_row(item) | {"checked": item.checked})
-    return {"aisles": aisles, "more": max(0, len(rows) - LIST_CAP)}
+    shown = rows[:LIST_CAP]
+
+    def page(count: int) -> dict:
+        aisles: dict[str, list[dict]] = {}
+        for item in shown[:count]:
+            aisles.setdefault(item.aisle, []).append(_row(item) | {"checked": item.checked})
+        return {"aisles": aisles, "total": len(rows)}
+
+    return fit(page, len(shown))
 
 
 async def _to_buy(ctx: AppContext) -> tuple[list[dict], int]:
@@ -121,7 +128,7 @@ async def _miss(ctx: AppContext, hint: str | None = None) -> dict:
     ' only to what the user said it should be ("doi thanh 2 hop", "make it 3"). When they asked to add an item'
     ' that is already listed with another amount ("them 2 hop sua" with 1 hop listed), first ask whether they mean'
     " that many in all or that many more; never pick for them. An empty quantity changes nothing; use"
-    " clear_quantity. To take an item off the list use shopping.remove; to mark it bought use shopping.check.",
+    " clear_quantity. To take an item off the list use shopping.delete; to mark it bought use shopping.check.",
 )
 async def shopping_update(
     ctx: AppContext,
@@ -187,17 +194,17 @@ async def shopping_check(ctx: AppContext, item_ids: ItemIds, checked: bool = Tru
 
 
 @tool(
-    "shopping.remove",
+    "shopping.delete",
     "Delete items from the shopping list for good, by their ids (from shopping.list), when the user no longer wants"
     " them; use shopping.check for items bought. A bought item's id is in shopping.list with include_checked=true."
-    " Returns removed; removed lists only the items this call deleted."
+    " Returns deleted; deleted lists only the items this call deleted."
     " They stay in the trash for 30 days: trash.restore puts them back. "
     + CONFIRM_RULE
     + " One token covers every id in the call, and confirm_needed's target lists the items. When any id matches no"
     " item, nothing changed: the result is the not_found error with candidates (the newest items still to buy) and"
     " the missed ids under ids; match the user's words to a candidate's name yourself and call again, or ask them.",
 )
-async def shopping_remove(ctx: AppContext, item_ids: ItemIds, confirm: str | None = None) -> dict:
+async def shopping_delete(ctx: AppContext, item_ids: ItemIds, confirm: str | None = None) -> dict:
     repo = ctx.repo(ShoppingItem)
     found = {item_id: await repo.get(item_id) for item_id in dict.fromkeys(item_ids)}
     missed = [item_id for item_id, item in found.items() if item is None]
@@ -209,25 +216,25 @@ async def shopping_remove(ctx: AppContext, item_ids: ItemIds, confirm: str | Non
     items = list({str(item.id): item for item in found.values()}.values())
     asked = await confirm_gate(
         ctx,
-        tool="shopping.remove",
+        tool="shopping.delete",
         key={"item_ids": sorted(str(item.id) for item in items)},
         target={"items": [_row(item) for item in items]},
         confirm=confirm,
     )
     if asked is not None:
         return asked
-    removed = [_row(item) for item in items if await repo.delete(str(item.id)) is not None]
-    if not removed:
-        # Every item went between the yes and the delete: nothing was removed, so it is the miss, not a success.
+    deleted = [_row(item) for item in items if await repo.delete(str(item.id)) is not None]
+    if not deleted:
+        # Every item went between the yes and the delete: nothing was deleted, so it is the miss, not a success.
         candidates, total = await _to_buy(ctx)
         return not_found("item", candidates, total=total) | {"ids": [str(item.id) for item in items]}
-    return {"removed": removed}
+    return {"deleted": deleted}
 
 
 @tool(
     "shopping.clear_checked",
-    "Remove every bought (checked) item from the shopping list, only when the user asks. Returns removed, how many;"
-    " removed 0 means nothing was bought and nothing was asked."
+    "Remove every bought (checked) item from the shopping list, only when the user asks. Returns deleted, how many;"
+    " deleted 0 means nothing was bought and nothing was asked."
     " They stay in the trash for 30 days: trash.restore puts them back. "
     + CONFIRM_RULE
     + " confirm_needed's target has count and the bought items; if the list changed since, the call asks again.",
@@ -235,7 +242,7 @@ async def shopping_remove(ctx: AppContext, item_ids: ItemIds, confirm: str | Non
 async def shopping_clear_checked(ctx: AppContext, confirm: str | None = None) -> dict:
     bought = [item for item in await all_items(ctx) if item.checked]
     if not bought:
-        return {"removed": 0}
+        return {"deleted": 0}
     # The bought items at ask time: a yes clears those, and an item bought since makes it ask again (plan ruling 14).
     ids = sorted(str(item.id) for item in bought)
     asked = await confirm_gate(
@@ -247,7 +254,7 @@ async def shopping_clear_checked(ctx: AppContext, confirm: str | None = None) ->
     )
     if asked is not None:
         return asked
-    return {"removed": await clear_checked(ctx, only=ids)}
+    return {"deleted": await clear_checked(ctx, only=ids)}
 
 
-TOOLS = [shopping_add, shopping_list, shopping_update, shopping_check, shopping_remove, shopping_clear_checked]
+TOOLS = [shopping_add, shopping_list, shopping_update, shopping_check, shopping_delete, shopping_clear_checked]

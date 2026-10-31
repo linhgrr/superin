@@ -7,16 +7,20 @@ from pydantic import StringConstraints, TypeAdapter, ValidationError
 
 from server.sdk import (
     CONFIRM_RULE,
+    MISS_RETRY,
+    PARTIAL_RULE,
     RANGE,
     SEARCH_MISS,
     AppContext,
+    DeleteIds,
     SearchQuery,
-    confirm_gate,
     day_range,
+    delete_set,
     locate,
     matches,
     not_found,
     one_period,
+    shorten,
     span,
     tool,
 )
@@ -100,6 +104,11 @@ def _candidate(entry: Entry) -> dict:
     # A large entity's candidate (tool contract v2 §1.1): journal.list's row, its excerpt under name.
     row = _list_row(entry)
     return {"id": row.pop("id"), "name": row.pop("text"), **row}
+
+
+def _named(entry: Entry) -> dict:
+    """An entry as a delete names it and reports it: the text cut, so 20 rows fit dispatch's 8,000 characters."""
+    return {"id": str(entry.id), "name": shorten(entry.text), "day": entry.day.isoformat()}
 
 
 async def _miss(ctx: AppContext, hint: str | None = None) -> dict:
@@ -315,27 +324,33 @@ async def journal_replace(ctx: AppContext, entry_id: str, old: Passage, new: Rep
 
 @tool(
     "journal.delete",
-    "Delete a journal entry for good, by its id (from journal.list), only when the user asks. Returns the deleted"
-    " id."
-    " It stays in the trash for 30 days: trash.restore puts it back. "
+    "Delete journal entries for good, by their ids (from journal.list), one to 20, only when the user asks."
+    " Returns deleted: id, name (the text, cut to 80 characters) and day of each entry this call deleted."
+    " They stay in the trash for 30 days: trash.restore puts them back. "
     + CONFIRM_RULE
-    + " not_found lists the newest entries as candidates: pick the one the user meant and call again with its id, or"
-    " ask them.",
+    + " One token covers every id in the call, and confirm_needed's target lists the entries. When any id matches no"
+    " entry, nothing changed: the result is the not_found error with the missed ids under ids and the newest"
+    " entries as candidates:" + MISS_RETRY + PARTIAL_RULE,
 )
-async def journal_delete(ctx: AppContext, entry_id: str, confirm: str | None = None) -> dict:
-    entry = await ctx.repo(Entry).get(entry_id)
-    if entry is None:
-        return await _miss(ctx)
-    target = _candidate(entry)
-    asked = await confirm_gate(
-        ctx, tool="journal.delete", key={"entry_id": target["id"]}, target=target, confirm=confirm
+async def journal_delete(ctx: AppContext, entry_ids: DeleteIds, confirm: str | None = None) -> dict:
+    repo = ctx.repo(Entry)
+
+    async def remove(entry: Entry) -> dict | None:
+        # None: gone since the read.
+        return _named(entry) if await repo.delete(str(entry.id)) is not None else None
+
+    return await delete_set(
+        ctx,
+        tool="journal.delete",
+        arg="entry_ids",
+        plural="entries",
+        ids=entry_ids,
+        confirm=confirm,
+        get=repo.get,
+        remove=remove,
+        show=_named,
+        miss=lambda: _miss(ctx),
     )
-    if asked is not None:
-        return asked
-    if await ctx.repo(Entry).delete(target["id"]) is None:
-        return await _miss(ctx)
-    # The stored id, whatever spelling of it the model passed.
-    return {"deleted": target["id"]}
 
 
 TOOLS = [journal_write, journal_list, journal_get, journal_update, journal_replace, journal_delete]

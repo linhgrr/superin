@@ -23,7 +23,7 @@ async def test_the_preloaded_lists_carry_ids_and_names_but_no_balances(expenses_
     c = ctx(expenses_user)
     await t.expenses_category_update(c, "transport", name="Xe")
     account = await t.expenses_account_create(c, "Vietcombank", "asset", Decimal("12000000"), currency="VND")
-    fund = await t.expenses_goal_create(c, "Mua xe", Decimal("20000000"), currency="VND")
+    fund = await t.expenses_fund_create(c, "Mua xe", Decimal("20000000"), currency="VND")
     open_loan = await t.expenses_lend(c, "Nam", "lent", Decimal("500000"), currency="VND")
     settled = await t.expenses_lend(c, "Lan", "borrowed", Decimal("100000"), currency="VND")
     await t.expenses_repay(c, settled["id"])

@@ -642,7 +642,7 @@ private fun NetWorthChatCardPreview() {
 internal enum class GoalEvent { Created, Added, Updated }
 
 /**
- * What expenses.goal_create, expenses.goal_add and expenses.goal_update put in their card
+ * What expenses.fund_create, expenses.fund_add and expenses.fund_update put in their card
  * (apps/expenses/service/tools.py `_goal_card`).
  */
 internal data class GoalCard(

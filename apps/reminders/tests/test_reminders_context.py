@@ -24,7 +24,7 @@ async def test_the_preloaded_list_names_each_reminder_and_its_schedule(reminders
     tomorrow = date.today() + timedelta(days=2)
     pill = await _tools().reminders_add(c, text="Uống thuốc", time="20:00", every="day", until=tomorrow)
     gym = await _tools().reminders_add(c, text="Tập gym", time="07:00", every="week", interval=2, weekdays=[0, 2])
-    call = await _tools().reminders_add(c, text="Gọi mẹ", time="09:00", date=tomorrow)
+    call = await _tools().reminders_add(c, text="Gọi mẹ", time="09:00", day=tomorrow)
 
     [entry] = await _context()(c)
 

@@ -2,14 +2,19 @@ from zoneinfo import ZoneInfo
 
 from server.sdk import (
     CONFIRM_RULE,
+    MISS_RETRY,
+    PARTIAL_RULE,
     SEARCH_MISS,
     AppContext,
+    DeleteIds,
     SearchQuery,
     UtcMillis,
     as_utc,
-    confirm_gate,
+    delete_set,
+    fit,
     matches,
     not_found,
+    shorten,
     tool,
 )
 
@@ -57,6 +62,11 @@ def _candidate(ctx: AppContext, task: TodoTask) -> dict:
     return {"id": row.pop("id"), "name": row.pop("title"), **row}
 
 
+def _named(task: TodoTask) -> dict:
+    """A task as a delete names it and reports it: the title cut, so 20 rows fit dispatch's 8,000 characters."""
+    return {"id": str(task.id), "name": shorten(task.title), "done": task.done}
+
+
 async def _miss(ctx: AppContext, hint: str | None = None) -> dict:
     """A task id that is no task of the user's: the newest tasks, done or not (todo.update can reopen one), each as
     todo.list shows it with the title under name."""
@@ -93,13 +103,15 @@ async def todo_add(ctx: AppContext, title: TaskTitle, due_at: UtcMillis | None =
 @tool(
     "todo.list",
     "List the user's tasks, newest first. Each row has its id, which todo.update and todo.delete need. Returns"
-    " only unfinished tasks unless include_done is true."
-    " limit is capped at 50. due_before (the user's local date-time) returns only tasks with a deadline"
+    " tasks (the rows, at most limit) and total (how many tasks match in all, not only the rows shown), only"
+    " unfinished tasks unless include_done is true."
+    " limit is capped at 50, and a page of very long titles holds fewer rows: total says how many there are."
+    " due_before (the user's local date-time) returns only tasks with a deadline"
     " before it, soonest first, overdue included: use it for what is due today, this week or overdue."
     " q keeps only the tasks whose title contains it, ignoring case and Vietnamese marks ('bai tap' finds 'Nop bai"
     " tap'): use it to find the task the user named. It searches the newest 500 tasks (with include_done, done ones"
-    " too), and returns matches (at most limit, in the same order) and total, how many matched. When nothing"
-    " matches q, not_found lists the newest tasks as candidates.",
+    " too), and total then counts the matches among those. When nothing matches q, not_found lists the newest tasks as"
+    " candidates.",
     read_only=True,
 )
 async def todo_list(
@@ -108,7 +120,7 @@ async def todo_list(
     limit: int = 20,
     due_before: UtcMillis | None = None,
     q: SearchQuery | None = None,
-) -> list[dict] | dict:
+) -> dict:
     # Bounded on purpose: an unbounded list goes straight into the model's
     # context on every turn that calls this.
     capped = max(1, min(limit, 50))
@@ -123,11 +135,14 @@ async def todo_list(
         # $lt never matches a missing or null due_at (BSON type bracketing).
         query = query.find({"due_at": {"$lt": due_before}}).sort("due_at", "_id")
     if q is None:
-        return [_out(ctx, t) for t in await query.limit(capped).to_list()]
+        total = await query.count()
+        rows = await query.limit(capped).to_list()
+        return fit(lambda k: {"tasks": [_out(ctx, t) for t in rows[:k]], "total": total}, len(rows))
     found = [t for t in await query.limit(SEARCH_READ).to_list() if matches(q, t.title)]
     if not found:
         return await _miss(ctx, hint=SEARCH_MISS)
-    return {"matches": [_out(ctx, t) for t in found[:capped]], "total": len(found)}
+    shown = found[:capped]
+    return fit(lambda k: {"tasks": [_out(ctx, t) for t in shown[:k]], "total": len(found)}, len(shown))
 
 
 @tool(
@@ -168,23 +183,36 @@ async def todo_update(
 
 @tool(
     "todo.delete",
-    "Delete a task by its id (from todo.list), only when the user asks. To finish a task, use todo.update with done"
-    " instead. Returns the deleted id."
-    " It stays in the trash for 30 days: trash.restore puts it back. " + CONFIRM_RULE + _MISS,
+    "Delete tasks by their ids (from todo.list), one to 20, only when the user asks. To finish a task, use"
+    " todo.update with done instead. Returns deleted: id, name (the title, cut to 80 characters) and done of each"
+    " task this call deleted."
+    " They stay in the trash for 30 days: trash.restore puts them back. "
+    + CONFIRM_RULE
+    + " One token covers every id in the call, and confirm_needed's target lists the tasks. When any id matches no"
+    " task, nothing changed: the result is the not_found error with the missed ids under ids and the newest tasks as"
+    " candidates:" + MISS_RETRY + PARTIAL_RULE,
 )
-async def todo_delete(ctx: AppContext, task_id: str, confirm: str | None = None) -> dict:
-    task = await ctx.repo(TodoTask).get(task_id)
-    if task is None:
-        return await _miss(ctx)
-    target = _candidate(ctx, task)
-    asked = await confirm_gate(ctx, tool="todo.delete", key={"task_id": target["id"]}, target=target, confirm=confirm)
-    if asked is not None:
-        return asked
-    if await ctx.repo(TodoTask).delete(target["id"]) is None:
-        return await _miss(ctx)
-    await drop_due_schedule(ctx, target["id"])
-    # The stored id, whatever spelling of it the model passed.
-    return {"deleted": target["id"]}
+async def todo_delete(ctx: AppContext, task_ids: DeleteIds, confirm: str | None = None) -> dict:
+    repo = ctx.repo(TodoTask)
+
+    async def remove(task: TodoTask) -> dict | None:
+        if await repo.delete(str(task.id)) is None:  # gone since the read
+            return None
+        await drop_due_schedule(ctx, str(task.id))
+        return _named(task)
+
+    return await delete_set(
+        ctx,
+        tool="todo.delete",
+        arg="task_ids",
+        plural="tasks",
+        ids=task_ids,
+        confirm=confirm,
+        get=repo.get,
+        remove=remove,
+        show=_named,
+        miss=lambda: _miss(ctx),
+    )
 
 
 TOOLS = [todo_add, todo_list, todo_update, todo_delete]

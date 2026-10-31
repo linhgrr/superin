@@ -6,10 +6,30 @@ plugin. `fold` is data hygiene on a string the model wrote and the create-time d
 reads the user's message.
 """
 
+import json
 import unicodedata
+from collections.abc import Callable
 from typing import Annotated
 
 from pydantic import StringConstraints
+
+# What a list answer may take of dispatch's 8,000 characters (server/agent/dispatch.py): a little under, for slack.
+FIT_CHARS = 7_900
+
+
+def fit(build: Callable[[int], dict], count: int) -> dict:
+    """`build(k)` is the answer with its first k rows; the answer with the most rows (up to `count`) that dispatch's
+    8,000 characters hold, so a list of long rows is cut at a whole row and never mid-string. The answer's total says
+    how many there are in all. Rows at every field's cap are what this exists for: usual rows all fit."""
+    low, high = 0, count
+    while low < high:
+        mid = (low + high + 1) // 2
+        if len(json.dumps(build(mid), ensure_ascii=False, default=str)) <= FIT_CHARS:
+            low = mid
+        else:
+            high = mid - 1
+    return build(low)
+
 
 # A large entity's candidates (spec §1.1): its newest rows, with `total` when there are more.
 NEWEST_CANDIDATES = 20
