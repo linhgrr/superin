@@ -390,7 +390,7 @@ async def test_notes_search_tool_excerpts_a_long_body(notes_client, notes_user):
     tools_mod = _tools()
     await _create(notes_client, title="long one", body="alpha " + "x" * 5_000)
 
-    rows = await tools_mod.notes_search(AppContext(user_id=notes_user), "alpha")
+    rows = (await tools_mod.notes_search(AppContext(user_id=notes_user), "alpha"))["notes"]
     assert len(rows) == 1
     assert len(rows[0]["body"]) == tools_mod.EXCERPT_CHARS + 1  # the ellipsis
     assert rows[0]["body"].endswith("…")
@@ -414,7 +414,7 @@ async def test_notes_search_tool_excludes_another_users_note(notes_client):
     # The same scoping guarantee as the REST search, asserted on the AI path:
     # the tool builds its own raw query dict, so it could have regressed alone.
     await _create(notes_client, title="confidential merger")
-    rows = await _tools().notes_search(AppContext(user_id="someone-else"), "confidential")
+    rows = (await _tools().notes_search(AppContext(user_id="someone-else"), "confidential"))["notes"]
     assert rows == []
 
 
@@ -454,7 +454,7 @@ async def test_a_full_page_of_search_results_fits_the_dispatchers_cap(notes_clie
             tags=["g" * tag_len] * tag_cap,
         )
 
-    rows = await tools_mod.notes_search(AppContext(user_id=notes_user), "capacious")
+    rows = (await tools_mod.notes_search(AppContext(user_id=notes_user), "capacious"))["notes"]
     assert len(rows) == tools_mod.SEARCH_LIMIT, "the page must be full, or this measures nothing"
     assert len(json.dumps(rows)) <= DEFAULT_MAX_RESULT_CHARS
 
@@ -509,7 +509,7 @@ async def test_notes_list_tool_returns_the_newest_notes_excerpted(notes_client, 
     for i in range(tools_mod.SEARCH_LIMIT + 1):
         await _create(notes_client, title=f"n{i}", body="x" * 500)
 
-    rows = await tools_mod.notes_list(AppContext(user_id=notes_user))
+    rows = (await tools_mod.notes_list(AppContext(user_id=notes_user)))["notes"]
 
     assert [r["title"] for r in rows] == [f"n{i}" for i in range(tools_mod.SEARCH_LIMIT, 0, -1)]
     assert all(len(r["body"]) == tools_mod.EXCERPT_CHARS + 1 for r in rows)
@@ -519,8 +519,10 @@ async def test_notes_list_tool_filters_by_tag_and_stays_per_user(notes_client, n
     await _create(notes_client, title="w", tags=["work"])
     await _create(notes_client, title="h", tags=["home"])
 
-    assert [r["title"] for r in await _tools().notes_list(AppContext(user_id=notes_user), tag="work")] == ["w"]
-    assert await _tools().notes_list(AppContext(user_id="someone-else")) == []
+    assert [r["title"] for r in (await _tools().notes_list(AppContext(user_id=notes_user), tag="work"))["notes"]] == [
+        "w"
+    ]
+    assert (await _tools().notes_list(AppContext(user_id="someone-else")))["notes"] == []
 
 
 async def test_notes_update_tool_appends_to_the_body_on_a_new_line(notes_client, notes_user):
@@ -621,7 +623,7 @@ async def test_get_reads_the_whole_note_and_a_miss_lists_candidates(notes_client
         len(LONG + " cuối"),
         None,
     )
-    assert (await _tools().notes_list(c))[0]["body"] != out["body"]
+    assert ((await _tools().notes_list(c))["notes"])[0]["body"] != out["body"]
     miss = await _tools().notes_get(c, "0" * 24)
     assert (miss["error"], miss["entity"], [r["name"] for r in miss["candidates"]]) == ("not_found", "note", ["Dài"])
     assert await _tools().notes_get(AppContext(user_id="someone-else"), note["id"]) == not_found("note", [])

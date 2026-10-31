@@ -347,7 +347,7 @@ async def test_category_tools_create_rename_and_delete_by_key(expenses_client, e
         "moved_expenses": 1,
     }
     assert await t.expenses_category_delete(ctx(expenses_user), "other") == {"error": "category_locked"}
-    assert (await t.expenses_categories(ctx(expenses_user)))[-1]["key"] == "other"
+    assert (await t.expenses_categories(ctx(expenses_user)))["categories"][-1]["key"] == "other"
 
 
 async def test_a_category_gone_between_the_yes_and_the_delete_is_the_miss(expenses_client, expenses_user, monkeypatch):
@@ -585,13 +585,14 @@ async def test_accounts_lists_ids_assets_first_and_balance_set_takes_one(expense
                 "currency": "VND",
                 "balance": "2000000",
             },
-        ]
+        ],
+        "total": 2,
     }
     out = await t.expenses_balance_set(c, vcb["id"], Decimal("12000000"))
     assert (out["id"], out["balance"]) == (vcb["id"], "12000000")
     tool = t.expenses_accounts.__tool__
     assert tool.read_only and tool.params_schema["properties"] == {} and tool.description.isascii()
-    assert await t.expenses_accounts(ctx("someone-else")) == {"accounts": []}
+    assert await t.expenses_accounts(ctx("someone-else")) == {"accounts": [], "total": 0}
 
 
 async def test_balance_set_writes_the_balance_and_its_card_shows_the_account_and_the_net(
@@ -990,7 +991,7 @@ async def test_loans_lists_open_ones_unless_settled_are_asked_for(expenses_clien
     assert [r["id"] for r in (await t.expenses_loans(c, include_settled=True))["loans"]] == [nam["id"], lan["id"]]
     # No person filter (tool contract v2 §2.4): the list is small and carries ids.
     assert "person" not in t.expenses_loans.__tool__.params_schema["properties"]
-    assert await t.expenses_loans(ctx("someone-else")) == {"loans": []}
+    assert await t.expenses_loans(ctx("someone-else")) == {"loans": [], "total": 0}
 
 
 async def test_net_worth_counts_and_lists_the_open_loans(expenses_client, expenses_user, monkeypatch):
@@ -1333,7 +1334,7 @@ async def test_goals_lists_every_fund_compactly_in_the_views_order(expenses_clie
     t = tools()
     fixed_today(monkeypatch)
     c = ctx(expenses_user)
-    assert await t.expenses_funds(c) == {"funds": []}
+    assert await t.expenses_funds(c) == {"funds": [], "total": 0}
     await _fund(c, "Laptop")
     await _fund(c, "Tết", due=date(2027, 2, 6))
     xe = await _fund(c, "Xe", target="1")
@@ -1509,7 +1510,7 @@ async def test_loan_delete_asks_first_naming_the_amount_and_repayments_then_dele
     assert [r["error"] for r in await refusals(t.expenses_loan_delete, c, nam)] == ["confirm_needed"] * 2
     assert len((await t.expenses_loans(c))["loans"]) == 1
     assert await confirmed(t.expenses_loan_delete, c, nam) == {"deleted": nam}
-    assert await t.expenses_loans(c, include_settled=True) == {"loans": []}
+    assert await t.expenses_loans(c, include_settled=True) == {"loans": [], "total": 0}
     assert await t.expenses_loan_delete(c, nam) == not_found("loan", [])
 
 
@@ -1605,7 +1606,7 @@ async def test_account_delete_asks_first_naming_its_funds_then_deletes_it_with_i
     assert len((await t.expenses_accounts(c))["accounts"]) == 1
     out = await confirmed(t.expenses_account_delete, c, vcb["id"])
     assert out == {"deleted": vcb["id"], "funds_following": ["Nhà"]}
-    assert await t.expenses_accounts(c) == {"accounts": []}
+    assert await t.expenses_accounts(c) == {"accounts": [], "total": 0}
     assert await accounts_module().account_history(c) == {}
     # The fund stays, unlinked: its progress is what was put into it.
     assert [(g["name"], g["account"], g["progress"]) for g in (await t.expenses_funds(c))["funds"]] == [
@@ -1660,7 +1661,7 @@ async def test_goal_delete_asks_first_naming_its_expenses_and_keeps_them_out_of_
     assert [r["error"] for r in await refusals(t.expenses_fund_delete, c, tet)] == ["confirm_needed"] * 2
     assert len((await t.expenses_funds(c))["funds"]) == 1
     assert await confirmed(t.expenses_fund_delete, c, tet) == {"deleted": tet}
-    assert await t.expenses_funds(c) == {"funds": []}
+    assert await t.expenses_funds(c) == {"funds": [], "total": 0}
     # The expense stays, paid from a fund that has no name now, and the budget still leaves it out.
     [row] = (await t.expenses_list(c, month="2026-10"))["expenses"]
     assert (row["id"], row["fund"], row["fund_name"]) == (paid["id"], tet, None)
@@ -1990,7 +1991,7 @@ async def test_incomes_lists_a_months_incomes_newest_first_with_their_ids(expens
             {"id": second["id"], "amount": "300", "currency": "USD", "title": "Freelance", "received_on": "2026-10-09"},
             {"id": first["id"], "amount": "5000000", "currency": "VND", "title": "Thưởng", "received_on": "2026-10-02"},
         ],
-        "more": False,
+        "total": 2,
     }
     assert [r["id"] for r in (await t.expenses_incomes(c, month="2026-09"))["incomes"]] == [old["id"]]
     assert await t.expenses_incomes(ctx(expenses_user, timezone=None)) == {"error": "timezone_unknown"}
@@ -2015,7 +2016,7 @@ async def test_a_full_incomes_page_and_an_income_miss_fit_the_dispatchers_cap(ex
     )
     c = ctx(expenses_user)
     page = await dispatch(t.expenses_incomes.__tool__, c, {"month": "2026-09"})
-    assert len(page.payload["incomes"]) == t.INCOME_LIST_CAP and page.payload["more"] is True
+    assert len(page.payload["incomes"]) == t.INCOME_LIST_CAP and page.payload["total"] == t.INCOME_LIST_CAP + 1
     assert page.ok and not page.truncated and len(page.serialized) <= DEFAULT_MAX_RESULT_CHARS
     miss = await dispatch(t.expenses_income_update.__tool__, c, {"income_id": "0" * 24, "title": "x"})
     assert miss.error_code == "not_found" and len(miss.payload["candidates"]) == NEWEST_CANDIDATES
@@ -2248,7 +2249,7 @@ async def test_every_expenses_delete_asks_first_and_names_its_target(expenses_cl
     # Nothing was deleted or switched off.
     assert len((await t.expenses_list(c, month="2026-10"))["expenses"]) == 1
     assert len((await t.expenses_incomes(c, month="2026-10"))["incomes"]) == 1
-    assert made["key"] in [r["key"] for r in await t.expenses_categories(c)]
+    assert made["key"] in [r["key"] for r in (await t.expenses_categories(c))["categories"]]
     assert budgets_module().active_limits(await budgets_module().versions(c), "VND", "2026-10") is not None
 
 

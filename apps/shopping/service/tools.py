@@ -6,6 +6,7 @@ from server.sdk import (
     SearchQuery,
     confirm_gate,
     exists,
+    fit,
     matches,
     not_found,
     same_name,
@@ -77,8 +78,9 @@ async def shopping_add(ctx: AppContext, items: AddItems) -> dict:
 @tool(
     "shopping.list",
     "List the user's shopping list by aisle: each item's id, name, quantity and checked (bought)."
-    " Bought items are left out unless include_checked is true. At most 50 items; more is how many"
-    " further items were not shown. q keeps only the items whose name contains it, ignoring case and Vietnamese"
+    " Bought items are left out unless include_checked is true. Returns aisles (the items by aisle, at most 50) and"
+    " total (how many items match in all, so total above what the aisles hold means some were not shown; a list of"
+    " very long names shows fewer). q keeps only the items whose name contains it, ignoring case and Vietnamese"
     ' marks ("trung" finds "Trung ga"): use it to find one or a few items the user named, above all on a long list.'
     " It searches the whole list of up to 300 items. When nothing matches q, not_found lists the newest items still"
     " to buy as candidates.",
@@ -90,10 +92,15 @@ async def shopping_list(ctx: AppContext, include_checked: bool = False, q: Searc
         return await _miss(ctx, hint=SEARCH_MISS)
     # A stable sort: oldest first within an aisle, as the screen shows it.
     rows.sort(key=lambda i: AISLES.index(i.aisle))
-    aisles: dict[str, list[dict]] = {}
-    for item in rows[:LIST_CAP]:
-        aisles.setdefault(item.aisle, []).append(_row(item) | {"checked": item.checked})
-    return {"aisles": aisles, "more": max(0, len(rows) - LIST_CAP)}
+    shown = rows[:LIST_CAP]
+
+    def page(count: int) -> dict:
+        aisles: dict[str, list[dict]] = {}
+        for item in shown[:count]:
+            aisles.setdefault(item.aisle, []).append(_row(item) | {"checked": item.checked})
+        return {"aisles": aisles, "total": len(rows)}
+
+    return fit(page, len(shown))
 
 
 async def _to_buy(ctx: AppContext) -> tuple[list[dict], int]:

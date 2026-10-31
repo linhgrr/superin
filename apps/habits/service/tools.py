@@ -8,6 +8,7 @@ from server.sdk import (
     confirm_gate,
     day_range,
     exists,
+    fit,
     not_found,
     span,
     tool,
@@ -86,7 +87,8 @@ async def _miss(ctx: AppContext) -> dict:
 @tool(
     "habits.list",
     "List the user's habits with their state. Each habit's id and name are already in 'Your data'; call this for a"
-    " streak, whether a habit is checked today, or the week. Returns each habit's id, name, streak (consecutive days;"
+    " streak, whether a habit is checked today, or the week. Returns habits and total (how many habits there are in"
+    " all). Each habit has its id, name, streak (consecutive days;"
     " still alive when the last check-in was yesterday or every day since is paused), checked_today, week (the last"
     " 7 days, oldest first, true where checked in), paused (today is paused), resume_on (YYYY-MM-DD, the first day"
     " back; null while paused until the user resumes, or when not paused) and week_paused (aligned with week, true"
@@ -94,16 +96,17 @@ async def _miss(ctx: AppContext) -> dict:
     " over a period, the longest streak in a range or 'how did I do in September' use habits.stats instead." + _RENAME,
     read_only=True,
 )
-async def habits_list(ctx: AppContext) -> list[dict] | dict:
+async def habits_list(ctx: AppContext) -> dict:
     today = _today(ctx)
     if today is None:
         return {"error": "timezone_unknown"}
     habits = await all_habits(ctx)
     # Range-reads spec §4.1: the stored counters, added to the tool's rows only; the REST summary is unchanged.
-    return [
+    rows = [
         s.model_dump(mode="json") | {"best": h.best, "total": h.total}
         for h, s in zip(habits, await summaries(ctx, habits, today), strict=True)
     ]
+    return fit(lambda k: {"habits": rows[:k], "total": len(rows)}, len(rows))
 
 
 def _months(start: date, end: date) -> list[str]:

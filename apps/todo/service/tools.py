@@ -9,6 +9,7 @@ from server.sdk import (
     UtcMillis,
     as_utc,
     delete_set,
+    fit,
     matches,
     not_found,
     shorten,
@@ -100,13 +101,15 @@ async def todo_add(ctx: AppContext, title: TaskTitle, due_at: UtcMillis | None =
 @tool(
     "todo.list",
     "List the user's tasks, newest first. Each row has its id, which todo.update and todo.delete need. Returns"
-    " only unfinished tasks unless include_done is true."
-    " limit is capped at 50. due_before (the user's local date-time) returns only tasks with a deadline"
+    " tasks (the rows, at most limit) and total (how many tasks match in all, not only the rows shown), only"
+    " unfinished tasks unless include_done is true."
+    " limit is capped at 50, and a page of very long titles holds fewer rows: total says how many there are."
+    " due_before (the user's local date-time) returns only tasks with a deadline"
     " before it, soonest first, overdue included: use it for what is due today, this week or overdue."
     " q keeps only the tasks whose title contains it, ignoring case and Vietnamese marks ('bai tap' finds 'Nop bai"
     " tap'): use it to find the task the user named. It searches the newest 500 tasks (with include_done, done ones"
-    " too), and returns matches (at most limit, in the same order) and total, how many matched. When nothing"
-    " matches q, not_found lists the newest tasks as candidates.",
+    " too), and total then counts the matches among those. When nothing matches q, not_found lists the newest tasks as"
+    " candidates.",
     read_only=True,
 )
 async def todo_list(
@@ -115,7 +118,7 @@ async def todo_list(
     limit: int = 20,
     due_before: UtcMillis | None = None,
     q: SearchQuery | None = None,
-) -> list[dict] | dict:
+) -> dict:
     # Bounded on purpose: an unbounded list goes straight into the model's
     # context on every turn that calls this.
     capped = max(1, min(limit, 50))
@@ -130,11 +133,14 @@ async def todo_list(
         # $lt never matches a missing or null due_at (BSON type bracketing).
         query = query.find({"due_at": {"$lt": due_before}}).sort("due_at", "_id")
     if q is None:
-        return [_out(ctx, t) for t in await query.limit(capped).to_list()]
+        total = await query.count()
+        rows = await query.limit(capped).to_list()
+        return fit(lambda k: {"tasks": [_out(ctx, t) for t in rows[:k]], "total": total}, len(rows))
     found = [t for t in await query.limit(SEARCH_READ).to_list() if matches(q, t.title)]
     if not found:
         return await _miss(ctx, hint=SEARCH_MISS)
-    return {"matches": [_out(ctx, t) for t in found[:capped]], "total": len(found)}
+    shown = found[:capped]
+    return fit(lambda k: {"tasks": [_out(ctx, t) for t in shown[:k]], "total": len(found)}, len(shown))
 
 
 @tool(

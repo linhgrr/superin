@@ -16,6 +16,7 @@ from server.sdk import (
     Schedule,
     as_utc,
     delete_set,
+    fit,
     not_found,
     shorten,
     tool,
@@ -184,12 +185,16 @@ async def reminders_add(
 @tool(
     "reminders.list",
     "List the user's reminders with their next fire time. Their ids, texts and schedules are already in 'Your data';"
-    " call this for the next fire time or the full text. Each row has its id, which reminders.update (to change its"
-    " text, time, day or repeat) and reminders.delete need.",
+    " call this for the next fire time or the full text. Returns reminders (the rows, ordered by text then id, at"
+    " most limit; default 20, at most 50) and total (how many reminders there are in all). Each row has its id,"
+    " which reminders.update (to change its text, time, day or repeat) and reminders.delete need. Rows are long,"
+    " so a page may hold fewer than limit: total says how many there are.",
     read_only=True,
 )
-async def reminders_list(ctx: AppContext) -> list[dict]:
-    return [_result(ctx, schedule) for schedule in await ctx.schedules()]
+async def reminders_list(ctx: AppContext, limit: int = 20) -> dict:
+    schedules = _in_order(await ctx.schedules())
+    shown = schedules[: max(1, min(limit, 50))]
+    return fit(lambda k: {"reminders": [_result(ctx, s) for s in shown[:k]], "total": len(schedules)}, len(shown))
 
 
 # A miss's candidates (tool contract v2 section 1.1, plan ruling 4): 10, not 20. One reminder row at every field's cap
@@ -203,15 +208,20 @@ def _candidate(ctx: AppContext, schedule: Schedule) -> dict:
     return {"id": row.pop("id"), "name": row.pop("text"), **row}
 
 
+def _in_order(schedules: list[Schedule]) -> list[Schedule]:
+    """By text, then id, as the preloaded list is (apps/reminders/service/context.py): a fire never reorders it."""
+    return sorted(schedules, key=lambda s: (s.params.get("text", ""), s.key))
+
+
 def _named(schedule: Schedule) -> dict:
     """A reminder as a delete names it and reports it: the text cut, so 20 rows fit dispatch's 8,000 characters."""
     return {"id": schedule.key, "name": shorten(schedule.params.get("text", ""))}
 
 
 async def _miss(ctx: AppContext) -> dict:
-    """A reminder id that is no reminder of the user's: reminders.list's first rows, next to fire first, the text
-    under name. A schedule carries no creation time a tool can read (plan ruling 5)."""
-    schedules = await ctx.schedules()
+    """A reminder id that is no reminder of the user's: reminders.list's first rows, by text then id, the text under
+    name. A schedule carries no creation time a tool can read (plan ruling 5)."""
+    schedules = _in_order(await ctx.schedules())
     return not_found("reminder", [_candidate(ctx, s) for s in schedules[:MISS_ROWS]], total=len(schedules))
 
 

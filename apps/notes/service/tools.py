@@ -3,7 +3,7 @@ from typing import Annotated
 
 from pydantic import Field, StringConstraints, TypeAdapter, ValidationError
 
-from server.sdk import CONFIRM_RULE, AppContext, DeleteIds, delete_set, locate, not_found, shorten, tool, utc_now
+from server.sdk import CONFIRM_RULE, AppContext, DeleteIds, delete_set, fit, locate, not_found, shorten, tool, utc_now
 
 from .models import Note, NoteBody, NoteQuery, NoteTags, NoteTitle, to_out
 
@@ -42,6 +42,9 @@ EXCERPT_CHARS = 200
 # rows, but tags are what let the model answer "which of my #work notes" from one call,
 # and five hits is enough to answer from.
 SEARCH_LIMIT = 5
+# notes.list's and notes.search's limit: the default is SEARCH_LIMIT, this is the most a call may ask for. Rows at
+# every cap are about 1,460 characters, so a page of them is cut by `fit` at a whole row; usual notes all fit.
+LIST_CAP = 20
 
 
 # ChatCard.params values are capped at 200 characters (server/agent/protocol.py); a card
@@ -112,6 +115,13 @@ def _rows(notes: list[Note]) -> list[dict]:
     return [to_out(note).model_dump(mode="json") | {"body": _excerpt(note.body)} for note in notes]
 
 
+async def _page(query, limit: int) -> dict:
+    """notes.list's and notes.search's answer: the newest `limit` notes (1..LIST_CAP) and how many match."""
+    total = await query.count()
+    notes = await query.sort("-updated_at", "-_id").limit(max(1, min(limit, LIST_CAP))).to_list()
+    return fit(lambda k: {"notes": _rows(notes[:k]), "total": total}, len(notes))
+
+
 _MISS = (
     " The result not_found lists the most recently edited notes as candidates: pick the one the user meant and call"
     " again with its id, or ask them."
@@ -141,11 +151,13 @@ async def _miss(ctx: AppContext) -> dict:
 @tool(
     "notes.search",
     "Search the user's notes by words in the title or body. "
-    f"Returns at most {SEARCH_LIMIT} notes, newest first, with the body shortened. Each row has its id, which"
+    f"Returns notes (the rows, newest first, with the body shortened; {SEARCH_LIMIT} unless limit asks for more, at"
+    f" most {LIST_CAP}) and total (how many notes match in all). Notes with a very long body or many tags take more"
+    " room, so fewer rows may come back than limit: total says how many there are. Each row has its id, which"
     " notes.get, notes.update, notes.replace and notes.delete need; notes.get has the whole body.",
     read_only=True,
 )
-async def notes_search(ctx: AppContext, q: NoteQuery) -> list[dict]:
+async def notes_search(ctx: AppContext, q: NoteQuery, limit: int = SEARCH_LIMIT) -> dict:
     # A raw query dict through the scoped repo, which still applies `user_id == caller`.
     # Its own test rather than leaning on the REST one: this builds a second query dict,
     # so it could lose the scope on its own -- see
@@ -153,22 +165,23 @@ async def notes_search(ctx: AppContext, q: NoteQuery) -> list[dict]:
     #
     # Sorted the way the REST list is, not by textScore, so the tool and the screen agree
     # on what "newest" means; see list_notes for why relevance ordering is not used.
-    rows = (
-        await ctx.repo(Note).find({"$text": {"$search": q}}).sort("-updated_at", "-_id").limit(SEARCH_LIMIT).to_list()
-    )
-    return _rows(rows)
+    query = ctx.repo(Note).find({"$text": {"$search": q}})
+    return await _page(query, limit)
 
 
 @tool(
     "notes.list",
-    f"List the user's {SEARCH_LIMIT} most recently edited notes, newest first, with the body shortened. Each row"
-    " has its id, which notes.get, notes.update, notes.replace and notes.delete need; notes.get has the whole body."
-    " tag narrows it to notes with that tag. To find a note by its words, use notes.search.",
+    "List the user's most recently edited notes, newest first, with the body shortened. Returns notes (the rows;"
+    f" {SEARCH_LIMIT} unless limit asks for more, at most {LIST_CAP}) and total (how many notes there are in all, or"
+    " with that tag). Notes with a very long body or many tags take more room, so fewer rows may come back than"
+    " limit: total says how many there are. Each row has its id, which notes.get, notes.update, notes.replace and"
+    " notes.delete need; notes.get has the whole body. tag narrows it to notes with that tag. To find a note by its"
+    " words, use notes.search.",
     read_only=True,
 )
-async def notes_list(ctx: AppContext, tag: str | None = None) -> list[dict]:
+async def notes_list(ctx: AppContext, tag: str | None = None, limit: int = SEARCH_LIMIT) -> dict:
     query = ctx.repo(Note).find(Note.tags == tag) if tag else ctx.repo(Note).find()
-    return _rows(await query.sort("-updated_at", "-_id").limit(SEARCH_LIMIT).to_list())
+    return await _page(query, limit)
 
 
 def _page_end(body: str, start: int) -> int:

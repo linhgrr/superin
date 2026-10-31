@@ -18,6 +18,7 @@ from server.sdk import (
     day_range,
     delete_set,
     exists,
+    fit,
     matches,
     not_found,
     one_period,
@@ -62,7 +63,7 @@ from .goals import (
     to_goal_out,
     user_goals,
 )
-from .incomes import create_income, edit_income, income_totals, month_incomes, to_income_out
+from .incomes import count_incomes, create_income, edit_income, income_totals, month_incomes, to_income_out
 from .ledger import (
     CurrencyNet,
     figures_of,
@@ -583,11 +584,13 @@ async def expenses_delete(ctx: AppContext, expense_ids: DeleteIds, confirm: str 
 
 @tool(
     "expenses.categories",
-    "The user's expense categories in their order: key, name, emoji, and whether it is a default.",
+    "The user's expense categories in their order. Returns categories (key, name, emoji, and whether it is a"
+    " default) and total (how many there are).",
     read_only=True,
 )
-async def expenses_categories(ctx: AppContext) -> list[dict]:
-    return [_category_row(r) for r in await user_categories(ctx)]
+async def expenses_categories(ctx: AppContext) -> dict:
+    rows = [_category_row(r) for r in await user_categories(ctx)]
+    return {"categories": rows, "total": len(rows)}
 
 
 @tool(
@@ -928,24 +931,24 @@ async def expenses_net_worth(ctx: AppContext, currency: Currency | None = None) 
     "List the user's accounts with their ids; call it to get an id for expenses.balance_set, expenses.account_update,"
     " expenses.account_delete or expenses.fund_create."
     " Assets first then debts, each oldest first. Returns accounts: id, name, kind, type, currency and balance (a"
-    " decimal string in the account's currency). When none is the account the user named, call no other tool: name"
+    " decimal string in the account's currency), and total (how many accounts there are). When none is the account"
+    " the user named, call no other tool: name"
     " the accounts they have and ask whether to add it; never call expenses.account_create in the same turn.",
     read_only=True,
 )
 async def expenses_accounts(ctx: AppContext) -> dict:
-    return {
-        "accounts": [
-            {
-                "id": str(r.id),
-                "name": r.name,
-                "kind": r.kind,
-                "type": r.type,
-                "currency": r.currency,
-                "balance": f"{r.balance:f}",
-            }
-            for r in await user_accounts(ctx)
-        ]
-    }
+    rows = [
+        {
+            "id": str(r.id),
+            "name": r.name,
+            "kind": r.kind,
+            "type": r.type,
+            "currency": r.currency,
+            "balance": f"{r.balance:f}",
+        }
+        for r in await user_accounts(ctx)
+    ]
+    return fit(lambda k: {"accounts": rows[:k], "total": len(rows)}, len(rows))
 
 
 @tool(
@@ -1164,8 +1167,10 @@ _REPAY = (
 )
 _LOANS = (
     "List the user's loans with their ids; call before expenses.repay, expenses.loan_update or expenses.loan_delete."
-    " Returns each loan with its id, person, direction (lent: they owe the user, borrowed: the user owes them), what"
-    " remains, its repayments and its due date. Open loans only, unless include_settled."
+    " Returns loans and total (how many loans match in all). Each loan has its id, person, direction (lent: they owe"
+    " the user, borrowed: the user owes them), what remains, its repayments and its due date. Open loans only,"
+    " unless include_settled. A loan with very many repayments takes more room, so fewer loans may come back than"
+    " total says."
 )
 _LOAN_UPDATE = (
     "Fix a loan the user already recorded, by its id from 'Your data' (or expenses.loans), or a settled loan's id"
@@ -1316,7 +1321,7 @@ async def expenses_loans(ctx: AppContext, include_settled: bool = False) -> dict
     rows = order_loans(await user_loans(ctx))
     if not include_settled:
         rows = [r for r in rows if remaining(r) > 0]
-    return {"loans": [_loan_row(r) for r in rows]}
+    return fit(lambda k: {"loans": [_loan_row(r) for r in rows[:k]], "total": len(rows)}, len(rows))
 
 
 @tool("expenses.loan_update", _LOAN_UPDATE)
@@ -1454,7 +1459,8 @@ _GOAL_UPDATE = (
     " unlink=true, then make the change."
 )
 _GOALS = (
-    "The user's funds and savings goals, each with its id, which expenses.fund_add, expenses.fund_update and"
+    "The user's funds and savings goals, as funds and total (how many there are), each with its id, which"
+    " expenses.fund_add, expenses.fund_update and"
     " expenses.fund_delete need: each fund's progress toward its target, its due date, how much to save each"
     " month to make it in time (pace; quote it as given, in the fund's currency, and never convert it to other"
     " units), how many months it is overdue, whether it is reached, and the account it"
@@ -1685,7 +1691,8 @@ async def expenses_fund_delete(ctx: AppContext, fund_id: str, confirm: str | Non
 
 @tool("expenses.funds", _GOALS, read_only=True)
 async def expenses_funds(ctx: AppContext) -> dict:
-    return {"funds": [_goal_row(g) for g in (await goals_out(ctx, _net_today(ctx))).goals]}
+    rows = [_goal_row(g) for g in (await goals_out(ctx, _net_today(ctx))).goals]
+    return fit(lambda k: {"funds": rows[:k], "total": len(rows)}, len(rows))
 
 
 # Income-lite (Phase 4 spec §5.1). ASCII only, as every description here: the Vietnamese phrases are written unaccented.
@@ -1778,8 +1785,8 @@ async def _income_miss(ctx: AppContext) -> dict:
     "expenses.incomes",
     "List the user's incomes in one month, newest first, to find one to fix or remove: each row has its id (which"
     " expenses.income_update and expenses.income_delete need), amount (a decimal string), currency, title and"
-    " received_on (YYYY-MM-DD). At most 30 rows; more is true when the month has more. To log a new income use"
-    " expenses.income." + _MONTH,
+    " received_on (YYYY-MM-DD). Returns month, incomes (at most 30 rows) and total (how many incomes the month has"
+    " in all, so total above the rows means more were not shown). To log a new income use expenses.income." + _MONTH,
     read_only=True,
 )
 async def expenses_incomes(ctx: AppContext, month: Month | None = None) -> dict:
@@ -1787,12 +1794,16 @@ async def expenses_incomes(ctx: AppContext, month: Month | None = None) -> dict:
     if month is None:
         return {"error": "timezone_unknown"}
     start, end = month_range(month)
-    rows = await month_incomes(ctx, start, end, INCOME_LIST_CAP + 1)
-    return {
-        "month": month,
-        "incomes": [to_income_out(r).model_dump(mode="json") for r in rows[:INCOME_LIST_CAP]],
-        "more": len(rows) > INCOME_LIST_CAP,
-    }
+    rows = await month_incomes(ctx, start, end, INCOME_LIST_CAP)
+    total = await count_incomes(ctx, start, end)
+    return fit(
+        lambda k: {
+            "month": month,
+            "incomes": [to_income_out(r).model_dump(mode="json") for r in rows[:k]],
+            "total": total,
+        },
+        len(rows),
+    )
 
 
 @tool(

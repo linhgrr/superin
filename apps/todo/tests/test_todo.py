@@ -219,7 +219,7 @@ async def test_todo_update_changes_every_provided_field_and_list_includes_due_at
     assert updated["title"] == "Mới"
     assert updated["done"] is True
     assert updated["due_at"] == "2026-09-14T10:45:00Z"
-    listed = await tools_mod.todo_list(AppContext(user_id="dev-todo"), include_done=True)
+    listed = (await tools_mod.todo_list(AppContext(user_id="dev-todo"), include_done=True))["tasks"]
     assert listed[0]["id"] == task_id
     assert listed[0]["title"] == "Mới"
     assert listed[0]["done"] is True
@@ -440,7 +440,9 @@ async def test_todo_list_due_before_returns_only_earlier_deadlines_soonest_first
     done = await _task_due_in(todo_client, "done", 1)
     await todo_client.patch(f"/v1/apps/todo/tasks/{done['id']}", json={"done": True})
 
-    listed = await tools_mod.todo_list(AppContext(user_id="dev-todo"), due_before=utc_now() + timedelta(hours=24))
+    listed = (await tools_mod.todo_list(AppContext(user_id="dev-todo"), due_before=utc_now() + timedelta(hours=24)))[
+        "tasks"
+    ]
 
     assert [t["title"] for t in listed] == ["overdue", "soon", "tomorrow"]
 
@@ -493,8 +495,11 @@ async def test_q_finds_tasks_by_title_ignoring_case_and_marks_with_a_total(todo_
 
     found = await tools_mod.todo_list(c, q="bai tap", limit=1)
 
-    assert [t["id"] for t in found["matches"]] == [lab["id"]] and found["total"] == 2
-    assert [t["id"] for t in (await tools_mod.todo_list(c, q="bai tap"))["matches"]] == [lab["id"], essay["id"]]
+    assert [t["id"] for t in found["tasks"]] == [lab["id"]] and found["total"] == 2
+    assert [t["id"] for t in (await tools_mod.todo_list(c, q="bai tap"))["tasks"]] == [
+        lab["id"],
+        essay["id"],
+    ]
 
 
 async def test_q_reaches_done_tasks_only_with_include_done(todo_client):
