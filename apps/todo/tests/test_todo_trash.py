@@ -37,7 +37,8 @@ async def test_task_comes_back_with_its_due_push(todo_client):
     made = await tools.todo_add(ctx(), "Nộp báo cáo", utc_now() + timedelta(hours=3))
     before = await stored(made["id"])
     assert await due_job(made["id"]) is not None
-    assert await confirmed(tools.todo_delete, ctx(), made["id"]) == {"deleted": made["id"]}
+    out = await confirmed(tools.todo_delete, ctx(), [made["id"]])
+    assert [row["id"] for row in out["deleted"]] == [made["id"]]
     assert await stored(made["id"]) is None and await due_job(made["id"]) is None
 
     out = await restore(made["id"])

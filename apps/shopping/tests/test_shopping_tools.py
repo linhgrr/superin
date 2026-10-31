@@ -303,7 +303,7 @@ async def test_clear_checked_removes_only_the_callers_bought_items(tools, shoppi
     await tools.shopping_check(me, item_ids=[mine[0]["id"]])
     await tools.shopping_check(other, item_ids=[theirs[0]["id"]])
 
-    assert await confirmed(tools.shopping_clear_checked, me) == {"removed": 1}
+    assert await confirmed(tools.shopping_clear_checked, me) == {"deleted": 1}
 
     assert await stored(shopping_user) == {"Eggs": None}
     assert await stored(OTHER) == {"Milk": None}
@@ -458,7 +458,7 @@ async def test_clear_checked_asks_first_and_a_list_that_changed_asks_again(tools
     c = ctx(shopping_user)
     rows = (await add(tools, c, thing("Milk", "dairy_eggs"), thing("Eggs", "dairy_eggs"))).payload["added"]
     # Nothing bought: nothing to ask about (plan ruling 14).
-    assert await tools.shopping_clear_checked(c) == {"removed": 0}
+    assert await tools.shopping_clear_checked(c) == {"deleted": 0}
     await tools.shopping_check(c, item_ids=[rows[0]["id"]])
     asked = await tools.shopping_clear_checked(in_chat(c, "t1"))
     milk = {"id": rows[0]["id"], "name": "Milk", "quantity": None}

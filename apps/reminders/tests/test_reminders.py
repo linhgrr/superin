@@ -6,7 +6,7 @@ from server import schedules
 from server.models import ScheduledJob
 from server.schedules import fire_due
 from server.sdk import CONFIRM_HINT, HINTS, AppContext, not_found, utc_now
-from server.tests.confirming import confirmed, in_chat, refusals
+from server.tests.confirming import check_deletes_a_set, confirmed, in_chat, refusals
 from server.tests.conftest import auth_headers
 
 BASE = "/v1/apps/reminders/reminders"
@@ -121,15 +121,18 @@ async def test_the_tool_lists_and_deletes(reminders_app):
 
     listed = await tools.reminders_list(_ctx())
     assert [item["id"] for item in listed] == [added["id"]]
-    assert await confirmed(tools.reminders_delete, _ctx(), reminder_id=added["id"]) == {"deleted": added["id"]}
-    assert await tools.reminders_delete(_ctx(), reminder_id=added["id"]) == not_found("reminder", [])
+    assert await confirmed(tools.reminders_delete, _ctx(), reminder_ids=[added["id"]]) == {
+        "deleted": [{"id": added["id"], "name": "Đi tắm"}]
+    }
+    gone = await tools.reminders_delete(_ctx(), reminder_ids=[added["id"]])
+    assert gone == not_found("reminder", []) | {"ids": [added["id"]]}
 
 
 async def test_a_reminder_miss_lists_the_reminders_next_to_fire_with_a_total(reminders_app):
     tools = _tools()
     for n in range(11):
         await tools.reminders_add(_ctx(), text=f"r {n}", time=f"{7 + n:02d}:00", every="day")
-    out = await tools.reminders_delete(_ctx(), reminder_id="0" * 24)
+    out = await tools.reminders_delete(_ctx(), reminder_ids=["0" * 24])
     assert (out["error"], out["entity"], out["total"], out["hint"]) == ("not_found", "reminder", 11, HINTS["reminder"])
     # reminders.list's first 10 (plan ruling 4), in its order, the text under name.
     listed = await tools.reminders_list(_ctx())
@@ -220,10 +223,13 @@ async def test_restore_takes_only_a_reminder_id(reminders_client):
 async def test_the_tool_asks_before_deleting_and_refuses_a_bad_token(reminders_app):
     tools = _tools()
     added = await tools.reminders_add(_ctx(), text="Đi tắm", time="07:00", every="day")
-    asked = await tools.reminders_delete(in_chat(_ctx(), "t1"), reminder_id=added["id"])
-    assert (asked["error"], asked["target"]["id"], asked["target"]["name"]) == ("confirm_needed", added["id"], "Đi tắm")
+    asked = await tools.reminders_delete(in_chat(_ctx(), "t1"), reminder_ids=[added["id"]])
+    assert (asked["error"], asked["target"]) == (
+        "confirm_needed",
+        {"reminders": [{"id": added["id"], "name": "Đi tắm"}]},
+    )
     assert asked["hint"] == CONFIRM_HINT
-    refused = await refusals(tools.reminders_delete, _ctx(), reminder_id=added["id"])
+    refused = await refusals(tools.reminders_delete, _ctx(), reminder_ids=[added["id"]])
     assert [r["error"] for r in refused] == ["confirm_needed"] * 2
     assert [r["id"] for r in await tools.reminders_list(_ctx())] == [added["id"]]
 
@@ -632,3 +638,16 @@ async def test_the_descriptions_say_how_until_works(reminders_app):
         assert d.isascii()
     assert "clear_until=true" in update
     assert "schedule_ended after a changed every" in update
+
+
+async def test_reminders_delete_takes_a_set_behind_one_confirm(reminders_app):
+    tools, c = _tools(), _ctx()
+
+    async def make(n):
+        return (await tools.reminders_add(c, text=f"r {n}", time="07:00", every="day"))["id"]
+
+    async def live(ids):
+        return {s.key for s in await c.schedules()} & set(ids)
+
+    await check_deletes_a_set(tools.reminders_delete, c, "reminder_ids", make, live, "reminder")
+    assert [s.params["text"] for s in await c.schedules()] == ["r 3"]

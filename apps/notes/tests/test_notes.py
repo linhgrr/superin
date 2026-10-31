@@ -9,7 +9,7 @@ import pytest
 from server.agent.dispatch import DEFAULT_MAX_RESULT_CHARS, dispatch
 from server.models import Entitlement, UserApp
 from server.sdk import CONFIRM_HINT, HINTS, AppContext, not_found, utc_now
-from server.tests.confirming import confirmed, in_chat, refusals
+from server.tests.confirming import check_deletes_a_set, confirmed, in_chat, refusals
 from server.tests.conftest import auth_headers
 
 NOTES = "/v1/apps/notes/notes"
@@ -564,7 +564,7 @@ async def test_notes_update_and_delete_tools_report_another_users_note_as_not_fo
     stranger = AppContext(user_id="someone-else")
 
     assert await _tools().notes_update(stranger, note["id"], title="hack") == not_found("note", [])
-    assert await _tools().notes_delete(stranger, note["id"]) == not_found("note", [])
+    assert await _tools().notes_delete(stranger, [note["id"]]) == not_found("note", []) | {"ids": [note["id"]]}
     assert [n["title"] for n in (await notes_client.get(NOTES)).json()["items"]] == ["riêng tư"]
 
 
@@ -577,7 +577,7 @@ async def test_a_note_miss_lists_the_five_newest_notes_with_a_total(notes_client
         assert (out["error"], out["entity"], out["total"], out["hint"]) == ("not_found", "note", 7, HINTS["note"])
         # SEARCH_LIMIT rows, not 20 (plan ruling 4), each as notes.list shows it, the body excerpted.
         assert [r["name"] for r in out["candidates"]] == [f"note {n}" for n in range(6, 1, -1)]
-    gone = await _tools().notes_delete(c, "0" * 24)
+    gone = await _tools().notes_delete(c, ["0" * 24])
     assert list(gone["candidates"][0]) == ["id", "name", "body", "tags", "created_at", "updated_at"]
     assert gone["candidates"][0]["body"] == "b" * 200 + "…"
     for fn in (_tools().notes_update, _tools().notes_delete):
@@ -587,17 +587,18 @@ async def test_a_note_miss_lists_the_five_newest_notes_with_a_total(notes_client
 async def test_notes_delete_tool_removes_the_note(notes_client, notes_user):
     note = await _create(notes_client, title="bỏ")
 
-    assert await confirmed(_tools().notes_delete, AppContext(user_id=notes_user), note["id"]) == {"deleted": note["id"]}
+    out = await confirmed(_tools().notes_delete, AppContext(user_id=notes_user), [note["id"]])
+    assert out == {"deleted": [{"id": note["id"], "name": "bỏ"}]}
     assert (await notes_client.get(NOTES)).json()["items"] == []
 
 
 async def test_notes_delete_asks_first_with_the_note_and_refuses_a_bad_token(notes_client, notes_user):
     note = await _create(notes_client, title="bỏ")
     c = AppContext(user_id=notes_user)
-    asked = await _tools().notes_delete(in_chat(c, "t1"), note["id"])
-    assert (asked["error"], asked["target"]["id"], asked["target"]["name"]) == ("confirm_needed", note["id"], "bỏ")
+    asked = await _tools().notes_delete(in_chat(c, "t1"), [note["id"]])
+    assert (asked["error"], asked["target"]) == ("confirm_needed", {"notes": [{"id": note["id"], "name": "bỏ"}]})
     assert asked["hint"] == CONFIRM_HINT and len(asked["confirm"]) == 22
-    assert [r["error"] for r in await refusals(_tools().notes_delete, c, note["id"])] == ["confirm_needed"] * 2
+    assert [r["error"] for r in await refusals(_tools().notes_delete, c, [note["id"]])] == ["confirm_needed"] * 2
     assert len((await notes_client.get(NOTES)).json()["items"]) == 1
 
 
@@ -822,3 +823,15 @@ async def test_the_descriptions_send_word_edits_to_replace_and_name_get(notes_cl
         assert phrase in replace, phrase
     for fn in t.TOOLS:
         assert fn.__tool__.description.isascii(), fn.__tool__.name
+
+
+async def test_notes_delete_takes_a_set_behind_one_confirm(notes_client, notes_user):
+    t, c = _tools(), AppContext(user_id=notes_user)
+
+    async def make(n):
+        return (await t.notes_add(c, title=f"note {n}"))["id"]
+
+    async def live(ids):
+        return {i for i in ids if await c.repo(t.Note).get(i) is not None}
+
+    await check_deletes_a_set(t.notes_delete, c, "note_ids", make, live, "note")

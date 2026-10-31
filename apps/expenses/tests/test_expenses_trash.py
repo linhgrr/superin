@@ -46,11 +46,12 @@ async def trash_of(item_id: str) -> TrashItem | None:
     return await TrashItem.find_one(TrashItem.item_id == item_id)
 
 
-async def deleted_and_back(model, delete, user_id: str, doc_id: str) -> tuple[dict, dict]:
-    """The stored row before the delete and after the restore, with the trash checked on the way."""
+async def deleted_and_back(model, delete, user_id: str, doc_id: str, *, many: bool = False) -> tuple[dict, dict]:
+    """The stored row before the delete and after the restore, with the trash checked on the way. `many`: the tool
+    takes a list of ids and answers the rows it deleted."""
     before = await stored(model, doc_id)
-    out = await confirmed(delete, ctx(user_id), doc_id)
-    assert out.get("deleted") == doc_id, out
+    out = await confirmed(delete, ctx(user_id), [doc_id] if many else doc_id)
+    assert (out["deleted"][0]["id"] if many else out.get("deleted")) == doc_id, out
     assert await stored(model, doc_id) is None
     assert await trash_of(doc_id) is not None
     back = await restore(user_id, doc_id)
@@ -62,7 +63,7 @@ async def deleted_and_back(model, delete, user_id: str, doc_id: str) -> tuple[di
 async def test_expense_comes_back_as_it_was(expenses_client, expenses_user):
     t = tools()
     made = await t.expenses_log(ctx(expenses_user), Decimal("45000"), "Phở", "food", "VND", date(2026, 10, 2))
-    before, after = await deleted_and_back(models().Expense, t.expenses_delete, expenses_user, made["id"])
+    before, after = await deleted_and_back(models().Expense, t.expenses_delete, expenses_user, made["id"], many=True)
     assert after == before
 
 
@@ -70,7 +71,8 @@ async def test_expense_in_a_category_gone_since_comes_back_in_other(expenses_cli
     t = tools()
     made = await t.expenses_category_create(ctx(expenses_user), "Pets", "🐶")
     spent = await t.expenses_log(ctx(expenses_user), Decimal("9"), "Kibble", made["key"], "USD", date(2026, 10, 2))
-    assert await confirmed(t.expenses_delete, ctx(expenses_user), spent["id"]) == {"deleted": spent["id"]}
+    out = await confirmed(t.expenses_delete, ctx(expenses_user), [spent["id"]])
+    assert out["deleted"][0]["id"] == spent["id"]
     category = models().ExpenseCategory
     await category.find(category.key == made["key"]).delete()
     out = await restore(expenses_user, spent["id"])
@@ -81,7 +83,9 @@ async def test_expense_in_a_category_gone_since_comes_back_in_other(expenses_cli
 async def test_income_comes_back_as_it_was(expenses_client, expenses_user):
     t = tools()
     made = await t.expenses_income(ctx(expenses_user), Decimal("1000"), "Lương", "USD", date(2026, 10, 1))
-    before, after = await deleted_and_back(models().ExpenseIncome, t.expenses_income_delete, expenses_user, made["id"])
+    before, after = await deleted_and_back(
+        models().ExpenseIncome, t.expenses_income_delete, expenses_user, made["id"], many=True
+    )
     assert after == before
 
 

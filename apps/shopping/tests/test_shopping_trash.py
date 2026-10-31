@@ -53,7 +53,7 @@ async def test_every_item_a_clear_of_the_bought_deleted_is_restorable(shopping_c
     ids = [row["id"] for row in made["added"]]
     await tools().shopping_check(c, item_ids=ids[:2])
     before = {i: await stored(i) for i in ids}
-    assert (await confirmed(tools().shopping_clear_checked, c))["removed"] == 2
+    assert (await confirmed(tools().shopping_clear_checked, c))["deleted"] == 2
     assert await stored(ids[0]) is None and await stored(ids[1]) is None and await stored(ids[2]) is not None
     for i in ids[:2]:
         assert await TrashItem.find_one(TrashItem.item_id == i) is not None

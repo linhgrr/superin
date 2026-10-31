@@ -9,8 +9,11 @@ the user's words.
 
 import json
 import secrets
+from collections.abc import Awaitable, Callable
 from datetime import timedelta
-from typing import Any
+from typing import Annotated, Any
+
+from pydantic import Field
 
 from server.logging_config import get_logger
 from server.sdk.context import AppContext
@@ -109,3 +112,58 @@ async def confirm_gate(
         expires_at=now + CONFIRM_TTL,
     )
     return {"error": "confirm_needed", "confirm": token, "target": target, "hint": CONFIRM_HINT}
+
+
+# The ids a delete tool takes (consistency spec §3): one call deletes one to twenty things, behind one confirm.
+DeleteIds = Annotated[list[str], Field(min_length=1, max_length=20)]
+
+
+async def delete_set(
+    ctx: AppContext,
+    *,
+    tool: str,
+    arg: str,
+    plural: str,
+    ids: list[str],
+    confirm: str | None,
+    get: Callable[[str], Awaitable[Any | None]],
+    remove: Callable[[Any], Awaitable[dict | None]],
+    show: Callable[[Any], dict],
+    miss: Callable[[], Awaitable[dict]],
+    ident: Callable[[Any], str] = lambda row: str(row.id),
+) -> dict:
+    """The delete tools' one shape for a set of ids (consistency spec §3), as shopping.delete answers it.
+
+    `get` reads a row by id (None: no such row), `ident` is a row's id, `show` names a row in the confirm target,
+    `remove` deletes one row with the app's own side effects and answers the row as it went (None: it was gone
+    already), `miss` is the app's not_found with candidates. Any id that misses: nothing is asked or deleted, and the
+    result is `miss` with the missed ids under `ids`. One token covers the whole set (the key is the sorted ids). A
+    yes after which every row had vanished is the miss again, not a success. Success is `{"deleted": [rows that
+    went]}`.
+    """
+    found = {item_id: await get(item_id) for item_id in dict.fromkeys(ids)}
+    missed = [item_id for item_id, row in found.items() if row is None]
+    if missed:
+        return await miss() | {"ids": missed}
+    # Two spellings of one id are one row.
+    rows = list({ident(row): row for row in found.values()}.values())
+    asked = await confirm_gate(
+        ctx,
+        tool=tool,
+        key={arg: sorted(ident(row) for row in rows)},
+        target={plural: [show(row) for row in rows]},
+        confirm=confirm,
+    )
+    if asked is not None:
+        return asked
+    gone = [out for out in [await remove(row) for row in rows] if out is not None]
+    if not gone:
+        # Every row went between the yes and the delete: nothing was deleted, so it is the miss, not a success.
+        return await miss() | {"ids": [ident(row) for row in rows]}
+    return {"deleted": gone}
+
+
+def shorten(text: str, limit: int = 80) -> str:
+    """A name as a delete's target and result list it: twenty rows of 500-character titles would pass dispatch's
+    8,000 characters."""
+    return text if len(text) <= limit else text[: limit - 3] + "..."

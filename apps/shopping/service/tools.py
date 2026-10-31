@@ -226,8 +226,8 @@ async def shopping_delete(ctx: AppContext, item_ids: ItemIds, confirm: str | Non
 
 @tool(
     "shopping.clear_checked",
-    "Remove every bought (checked) item from the shopping list, only when the user asks. Returns removed, how many;"
-    " removed 0 means nothing was bought and nothing was asked."
+    "Remove every bought (checked) item from the shopping list, only when the user asks. Returns deleted, how many;"
+    " deleted 0 means nothing was bought and nothing was asked."
     " They stay in the trash for 30 days: trash.restore puts them back. "
     + CONFIRM_RULE
     + " confirm_needed's target has count and the bought items; if the list changed since, the call asks again.",
@@ -235,7 +235,7 @@ async def shopping_delete(ctx: AppContext, item_ids: ItemIds, confirm: str | Non
 async def shopping_clear_checked(ctx: AppContext, confirm: str | None = None) -> dict:
     bought = [item for item in await all_items(ctx) if item.checked]
     if not bought:
-        return {"removed": 0}
+        return {"deleted": 0}
     # The bought items at ask time: a yes clears those, and an item bought since makes it ask again (plan ruling 14).
     ids = sorted(str(item.id) for item in bought)
     asked = await confirm_gate(
@@ -247,7 +247,7 @@ async def shopping_clear_checked(ctx: AppContext, confirm: str | None = None) ->
     )
     if asked is not None:
         return asked
-    return {"removed": await clear_checked(ctx, only=ids)}
+    return {"deleted": await clear_checked(ctx, only=ids)}
 
 
 TOOLS = [shopping_add, shopping_list, shopping_update, shopping_check, shopping_delete, shopping_clear_checked]

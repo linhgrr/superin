@@ -11,11 +11,13 @@ from server.sdk import (
     CONFIRM_RULE,
     AppContext,
     AppError,
+    DeleteIds,
     Repeat,
     Schedule,
     as_utc,
-    confirm_gate,
+    delete_set,
     not_found,
+    shorten,
     tool,
     utc_now,
 )
@@ -201,6 +203,11 @@ def _candidate(ctx: AppContext, schedule: Schedule) -> dict:
     return {"id": row.pop("id"), "name": row.pop("text"), **row}
 
 
+def _named(schedule: Schedule) -> dict:
+    """A reminder as a delete names it and reports it: the text cut, so 20 rows fit dispatch's 8,000 characters."""
+    return {"id": schedule.key, "name": shorten(schedule.params.get("text", ""))}
+
+
 async def _miss(ctx: AppContext) -> dict:
     """A reminder id that is no reminder of the user's: reminders.list's first rows, next to fire first, the text
     under name. A schedule carries no creation time a tool can read (plan ruling 5)."""
@@ -308,26 +315,33 @@ async def reminders_update(
 
 @tool(
     "reminders.delete",
-    "Delete one reminder by its id (from 'Your data' or reminders.list), only when the user asks. Returns the"
-    " deleted id."
-    " It stays in the trash for 30 days: trash.restore puts it back. "
+    "Delete reminders by their ids (from 'Your data' or reminders.list), one to 20, only when the user asks. Returns"
+    " deleted: id and name (the text, cut to 80 characters) of each reminder this call deleted."
+    " They stay in the trash for 30 days: trash.restore puts them back. "
     + CONFIRM_RULE
-    + " The result not_found lists the reminders as candidates: pick the one the user meant and call again with its"
-    " id, or ask them. To change a reminder instead, use reminders.update; never delete it and add it again.",
+    + " One token covers every id in the call, and confirm_needed's target lists the reminders. When any id matches"
+    " no reminder, nothing changed: the result not_found lists the reminders as candidates, with the missed ids"
+    " under ids: pick the one the user meant and call again with its id, or ask them. To change a reminder"
+    " instead, use reminders.update; never delete it and add it again.",
 )
-async def reminders_delete(ctx: AppContext, reminder_id: str, confirm: str | None = None) -> dict:
-    schedule = await _stored(ctx, reminder_id)
-    if schedule is None:
-        return await _miss(ctx)
-    target = _candidate(ctx, schedule)
-    asked = await confirm_gate(
-        ctx, tool="reminders.delete", key={"reminder_id": schedule.key}, target=target, confirm=confirm
+async def reminders_delete(ctx: AppContext, reminder_ids: DeleteIds, confirm: str | None = None) -> dict:
+    async def remove(schedule: Schedule) -> dict | None:
+        # False: gone since the read.
+        return _named(schedule) if await delete_reminder_row(ctx, schedule.key) else None
+
+    return await delete_set(
+        ctx,
+        tool="reminders.delete",
+        arg="reminder_ids",
+        plural="reminders",
+        ids=reminder_ids,
+        confirm=confirm,
+        get=lambda reminder_id: _stored(ctx, reminder_id),
+        remove=remove,
+        show=_named,
+        miss=lambda: _miss(ctx),
+        ident=lambda schedule: schedule.key,
     )
-    if asked is not None:
-        return asked
-    if not await delete_reminder_row(ctx, schedule.key):
-        return await _miss(ctx)
-    return {"deleted": schedule.key}
 
 
 TOOLS = [reminders_add, reminders_list, reminders_update, reminders_delete]

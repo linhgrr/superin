@@ -29,7 +29,8 @@ async def test_note_comes_back_as_it_was(notes_client, notes_user):
     tools = sys.modules["superin_apps.notes.service.tools"]
     made = await tools.notes_add(ctx(notes_user), "Shopping ideas", "Milk, eggs", ["home", "food"])
     before = await stored(made["id"])
-    assert await confirmed(tools.notes_delete, ctx(notes_user), made["id"]) == {"deleted": made["id"]}
+    out = await confirmed(tools.notes_delete, ctx(notes_user), [made["id"]])
+    assert [row["id"] for row in out["deleted"]] == [made["id"]]
     assert await stored(made["id"]) is None
     item = await TrashItem.find_one(TrashItem.item_id == made["id"])
     assert item is not None and item.snapshot["title"] == "Shopping ideas"

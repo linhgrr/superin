@@ -11,10 +11,12 @@ from server.sdk import (
     SEARCH_MISS,
     AppContext,
     AppError,
+    DeleteIds,
     SearchQuery,
     add_to_trash_extra,
     confirm_gate,
     day_range,
+    delete_set,
     exists,
     matches,
     not_found,
@@ -60,7 +62,7 @@ from .goals import (
     to_goal_out,
     user_goals,
 )
-from .incomes import create_income, delete_income, edit_income, income_totals, month_incomes, to_income_out
+from .incomes import create_income, edit_income, income_totals, month_incomes, to_income_out
 from .ledger import (
     CurrencyNet,
     figures_of,
@@ -234,6 +236,18 @@ def _expense_candidate(expense: Expense, names: dict[str, str]) -> dict:
     """An expense as a miss lists it and a delete names it: expenses.list's row, the title under name."""
     row = _row(expense, names)
     return {"id": row.pop("id"), "name": row.pop("title"), **row}
+
+
+def _gone(expense: Expense) -> dict:
+    """An expense as a delete names it and reports it: a row at every field's cap is 428 characters, so 20 of them
+    would pass dispatch's 8,000; these five fields are about 160."""
+    return {
+        "id": str(expense.id),
+        "name": expense.title,
+        "amount": str(expense.amount),
+        "currency": expense.currency,
+        "spent_on": expense.spent_on.isoformat(),
+    }
 
 
 async def _expense_miss(ctx: AppContext, hint: str | None = None) -> dict:
@@ -537,25 +551,34 @@ async def expenses_update(
 
 @tool(
     "expenses.delete",
-    "Remove one logged expense by its id (from expenses.list), only when the user asks. Returns the deleted id."
-    + " It stays in the trash for 30 days: trash.restore puts it back. "
+    "Remove logged expenses by their ids (from expenses.list), one to 20, only when the user asks. Returns deleted:"
+    " id, name (the title), amount, currency and spent_on of each expense this call deleted."
+    + " They stay in the trash for 30 days: trash.restore puts them back. "
     + CONFIRM_RULE
+    + " One token covers every id in the call, and confirm_needed's target lists the expenses. When any id matches no"
+    " expense, nothing changed: the result is the not_found error with the missed ids under ids."
     + _EXPENSE_MISS
     + _NOT_AN_INCOME_EDIT,
 )
-async def expenses_delete(ctx: AppContext, expense_id: str, confirm: str | None = None) -> dict:
-    expense = await ctx.repo(Expense).get(expense_id)
-    if expense is None:
-        return await _expense_miss(ctx)
-    target = _expense_candidate(expense, await fund_names(ctx))
-    asked = await confirm_gate(
-        ctx, tool="expenses.delete", key={"expense_id": target["id"]}, target=target, confirm=confirm
+async def expenses_delete(ctx: AppContext, expense_ids: DeleteIds, confirm: str | None = None) -> dict:
+    repo = ctx.repo(Expense)
+
+    async def remove(expense: Expense) -> dict | None:
+        # None: gone since the read.
+        return _gone(expense) if await repo.delete(str(expense.id)) is not None else None
+
+    return await delete_set(
+        ctx,
+        tool="expenses.delete",
+        arg="expense_ids",
+        plural="expenses",
+        ids=expense_ids,
+        confirm=confirm,
+        get=repo.get,
+        remove=remove,
+        show=_gone,
+        miss=lambda: _expense_miss(ctx),
     )
-    if asked is not None:
-        return asked
-    if await ctx.repo(Expense).delete(target["id"]) is None:  # gone since the read
-        return await _expense_miss(ctx)
-    return {"deleted": target["id"]}
 
 
 @tool(
@@ -1819,30 +1842,33 @@ async def expenses_income_update(
 
 @tool(
     "expenses.income_delete",
-    "Delete an income for good, by its id (from expenses.incomes or expenses.income's result), only when the user"
-    " asks to remove it. Returns deleted (its id) and the income as it was."
-    + " It stays in the trash for 30 days: trash.restore puts it back. "
+    "Delete incomes for good, by their ids (from expenses.incomes or expenses.income's result), one to 20, only when"
+    " the user asks to remove them. Returns deleted: id, amount, currency, title and received_on of each income this"
+    " call deleted."
+    + " They stay in the trash for 30 days: trash.restore puts them back. "
     + CONFIRM_RULE
-    + _INCOME_MISS,
+    + " One token covers every id in the call, and confirm_needed's target lists the incomes. When any id matches no"
+    " income, nothing changed: the result is the not_found error with the missed ids under ids." + _INCOME_MISS,
 )
-async def expenses_income_delete(ctx: AppContext, income_id: str, confirm: str | None = None) -> dict:
-    row = await ctx.repo(ExpenseIncome).get(income_id)
-    if row is None:
-        return await _income_miss(ctx)
-    target = _income_candidate(row)
-    asked = await confirm_gate(
-        ctx, tool="expenses.income_delete", key={"income_id": target["id"]}, target=target, confirm=confirm
+async def expenses_income_delete(ctx: AppContext, income_ids: DeleteIds, confirm: str | None = None) -> dict:
+    repo = ctx.repo(ExpenseIncome)
+
+    async def remove(row: ExpenseIncome) -> dict | None:
+        # None: gone since the read.
+        return to_income_out(row).model_dump(mode="json") if await repo.delete(str(row.id)) is not None else None
+
+    return await delete_set(
+        ctx,
+        tool="expenses.income_delete",
+        arg="income_ids",
+        plural="incomes",
+        ids=income_ids,
+        confirm=confirm,
+        get=repo.get,
+        remove=remove,
+        show=_income_candidate,
+        miss=lambda: _income_miss(ctx),
     )
-    if asked is not None:
-        return asked
-    try:
-        gone = await delete_income(ctx, target["id"])
-    except AppError as e:
-        # ScopedRepo.delete can also raise invalid_token (a deleted account): only a missing income is a miss.
-        if e.code != "expenses_not_found":
-            return _error(e)
-        return await _income_miss(ctx)
-    return {"deleted": gone.id} | gone.model_dump(mode="json", exclude={"id"})
 
 
 TOOLS = [

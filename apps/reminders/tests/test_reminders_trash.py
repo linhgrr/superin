@@ -40,7 +40,8 @@ async def test_repeating_reminder_with_until_comes_back_through_the_tool(reminde
     made = await tools().reminders_add(ctx(), text="Uống thuốc", time="07:00", every="day", until=until)
     key = made["id"]
     before = await job(key)
-    assert await confirmed(tools().reminders_delete, ctx(), key) == {"deleted": key}
+    out = await confirmed(tools().reminders_delete, ctx(), [key])
+    assert [row["id"] for row in out["deleted"]] == [key]
     assert await job(key) is None
     item = await TrashItem.find_one(TrashItem.item_id == key)
     assert item is not None and item.collection == "scheduled_jobs"
@@ -91,7 +92,7 @@ async def test_one_time_reminder_whose_time_passed_answers_schedule_ended(remind
 async def test_repeat_past_its_until_answers_schedule_ended(reminders_client):
     until = date.today() + timedelta(days=5)
     made = await tools().reminders_add(ctx(), text="Uống thuốc", time="07:00", every="day", until=until)
-    await confirmed(tools().reminders_delete, ctx(), made["id"])
+    await confirmed(tools().reminders_delete, ctx(), [made["id"]])
     yesterday = (date.today() - timedelta(days=1)).isoformat()
     await TrashItem.get_motor_collection().update_one(
         {"item_id": made["id"]}, {"$set": {"snapshot.repeat.until": yesterday}}

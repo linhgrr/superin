@@ -7,7 +7,7 @@ import pytest
 
 from server.agent.dispatch import DEFAULT_MAX_RESULT_CHARS, dispatch
 from server.sdk import HINTS, NEWEST_CANDIDATES, SEARCH_MISS, AppContext, not_found
-from server.tests.confirming import confirmed, in_chat, refusals
+from server.tests.confirming import check_deletes_a_set, confirmed, in_chat, refusals
 
 ZONE = "Asia/Ho_Chi_Minh"
 
@@ -111,7 +111,7 @@ async def test_an_expense_miss_lists_the_newest_expenses_with_a_total(expenses_c
     for out in (
         await t.expenses_update(c, "0" * 24, title="x"),
         await t.expenses_update(c, "garbage", currency="USD"),
-        await t.expenses_delete(c, "0" * 24),
+        await t.expenses_delete(c, ["0" * 24]),
     ):
         assert (out["error"], out["entity"], out["total"]) == ("not_found", "expense", 17)
         assert out["hint"] == HINTS["expense"]
@@ -130,7 +130,7 @@ async def test_another_users_tools_cannot_touch_my_expense(expenses_client, expe
     logged = await t.expenses_log(ctx(expenses_user), Decimal("14"), "Lunch", "food", "USD", date(2026, 10, 5))
     other = ctx("someone-else")
     assert await t.expenses_update(other, logged["id"], title="x") == not_found("expense", [])
-    assert await t.expenses_delete(other, logged["id"]) == not_found("expense", [])
+    assert await t.expenses_delete(other, [logged["id"]]) == not_found("expense", []) | {"ids": [logged["id"]]}
     assert (await t.expenses_list(other, month="2026-10"))["expenses"] == []
 
 
@@ -138,7 +138,9 @@ async def test_delete_removes(expenses_client, expenses_user):
     t = tools()
     c = ctx(expenses_user)
     logged = await t.expenses_log(c, Decimal("14"), "Lunch", "food", "USD", date(2026, 10, 5))
-    assert await confirmed(t.expenses_delete, c, logged["id"]) == {"deleted": logged["id"]}
+    assert await confirmed(t.expenses_delete, c, [logged["id"]]) == {
+        "deleted": [{"id": logged["id"], "name": "Lunch", "amount": "14", "currency": "USD", "spent_on": "2026-10-05"}]
+    }
     assert (await t.expenses_list(c, month="2026-10"))["expenses"] == []
 
 
@@ -2107,7 +2109,7 @@ async def test_an_income_miss_lists_the_newest_incomes_in_any_month(expenses_cli
     for out in (
         await t.expenses_income_update(c, "0" * 24, title="x"),
         await t.expenses_income_update(c, "garbage", amount=Decimal("1")),
-        await t.expenses_income_delete(c, "0" * 24),
+        await t.expenses_income_delete(c, ["0" * 24]),
     ):
         assert (out["error"], out["entity"], out["total"], out["hint"]) == ("not_found", "income", 22, HINTS["income"])
         assert [r["name"] for r in out["candidates"]] == titles[::-1][:NEWEST_CANDIDATES]
@@ -2137,17 +2139,21 @@ async def test_income_delete_answers_the_income_as_it_was_and_it_is_gone(expense
     logged = await t.expenses_income(c, Decimal("20000000"), "Lương", "VND", date(2026, 10, 5))
     other = ctx("someone-else")
     assert await t.expenses_income_update(other, logged["id"], title="x") == not_found("income", [])
-    assert await t.expenses_income_delete(other, logged["id"]) == not_found("income", [])
+    assert await t.expenses_income_delete(other, [logged["id"]]) == not_found("income", []) | {"ids": [logged["id"]]}
     assert (await t.expenses_incomes(other, month="2026-10"))["incomes"] == []
-    assert await confirmed(t.expenses_income_delete, c, logged["id"]) == {
-        "deleted": logged["id"],
-        "amount": "20000000",
-        "currency": "VND",
-        "title": "Lương",
-        "received_on": "2026-10-05",
+    assert await confirmed(t.expenses_income_delete, c, [logged["id"]]) == {
+        "deleted": [
+            {
+                "id": logged["id"],
+                "amount": "20000000",
+                "currency": "VND",
+                "title": "Lương",
+                "received_on": "2026-10-05",
+            }
+        ]
     }
     assert (await t.expenses_incomes(c))["incomes"] == []
-    assert await t.expenses_income_delete(c, logged["id"]) == not_found("income", [])
+    assert await t.expenses_income_delete(c, [logged["id"]]) == not_found("income", []) | {"ids": [logged["id"]]}
 
 
 @pytest.mark.parametrize(
@@ -2183,7 +2189,7 @@ async def test_the_income_tools_fix_and_remove_and_the_expense_tools_point_to_th
     for phrase in ("never converts it", "future_date", "date_too_old", "not_found lists the user's newest incomes"):
         assert phrase in update.description, phrase
     delete = t.expenses_income_delete.__tool__
-    assert "only when the user asks to remove it" in delete.description and not delete.read_only
+    assert "only when the user asks to remove them" in delete.description and not delete.read_only
     listing = t.expenses_incomes.__tool__
     assert listing.read_only
     for phrase in ("expenses.income_update", "expenses.income_delete", "To log a new income use expenses.income."):
@@ -2209,14 +2215,34 @@ async def test_every_expenses_delete_asks_first_and_names_its_target(expenses_cl
     monkeypatch.setattr(categories_module(), "CUSTOM_CATEGORIES", True)
     made = await t.expenses_category_create(c, "Coffee", "☕")
     for call, target in (
-        (lambda x: t.expenses_delete(x, logged["id"]), {"id": logged["id"], "name": "Lunch", "amount": "14"}),
-        (lambda x: t.expenses_income_delete(x, income["id"]), {"id": income["id"], "name": "Lương"}),
+        (
+            lambda x: t.expenses_delete(x, [logged["id"]]),
+            {
+                "expenses": [
+                    {"id": logged["id"], "name": "Lunch", "amount": "14", "currency": "USD", "spent_on": "2026-10-05"}
+                ]
+            },
+        ),
+        (
+            lambda x: t.expenses_income_delete(x, [income["id"]]),
+            {
+                "incomes": [
+                    {
+                        "id": income["id"],
+                        "name": "Lương",
+                        "amount": "20000000",
+                        "currency": "VND",
+                        "received_on": "2026-10-05",
+                    }
+                ]
+            },
+        ),
         (lambda x: t.expenses_category_delete(x, made["key"]), {"id": made["key"], "name": "Coffee", "emoji": "☕"}),
         (lambda x: t.expenses_budget_off(x, "VND", "2026-10"), {"currency": "VND", "from_month": "2026-10"}),
     ):
         asked = await call(in_chat(c, "t1"))
         assert asked["error"] == "confirm_needed" and asked["target"].items() >= target.items(), asked
-    assert [r["error"] for r in await refusals(t.expenses_delete, c, logged["id"])] == ["confirm_needed"] * 2
+    assert [r["error"] for r in await refusals(t.expenses_delete, c, [logged["id"]])] == ["confirm_needed"] * 2
     # Other answers before any token: there is nothing to say yes to (plan ruling 15).
     assert await t.expenses_category_delete(in_chat(c, "t1"), "other") == {"error": "category_locked"}
     # Nothing was deleted or switched off.
@@ -2262,3 +2288,30 @@ async def test_a_q_that_matches_nothing_lists_the_newest_expenses_with_the_searc
 
     assert (missed["error"], missed["entity"], missed["hint"]) == ("not_found", "expense", SEARCH_MISS)
     assert [row["name"] for row in missed["candidates"]] == ["Phở"]
+
+
+async def test_expenses_delete_takes_a_set_behind_one_confirm(expenses_client, expenses_user):
+    t, c = tools(), ctx(expenses_user)
+    model = expense_models().Expense
+
+    async def make(n):
+        return (await t.expenses_log(c, Decimal("1"), f"e{n}", "food", "VND", date(2026, 10, 2)))["id"]
+
+    async def live(ids):
+        return {i for i in ids if await c.repo(model).get(i) is not None}
+
+    await check_deletes_a_set(t.expenses_delete, c, "expense_ids", make, live, "expense")
+
+
+async def test_expenses_income_delete_takes_a_set_behind_one_confirm(expenses_client, expenses_user, monkeypatch):
+    t, c = tools(), ctx(expenses_user)
+    fixed_today(monkeypatch)
+    model = expense_models().ExpenseIncome
+
+    async def make(n):
+        return (await t.expenses_income(c, Decimal("1000"), f"i{n}", "VND", date(2026, 10, 2)))["id"]
+
+    async def live(ids):
+        return {i for i in ids if await c.repo(model).get(i) is not None}
+
+    await check_deletes_a_set(t.expenses_income_delete, c, "income_ids", make, live, "income")

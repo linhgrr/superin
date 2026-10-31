@@ -4,12 +4,14 @@ from server.sdk import (
     CONFIRM_RULE,
     SEARCH_MISS,
     AppContext,
+    DeleteIds,
     SearchQuery,
     UtcMillis,
     as_utc,
-    confirm_gate,
+    delete_set,
     matches,
     not_found,
+    shorten,
     tool,
 )
 
@@ -55,6 +57,11 @@ def _candidate(ctx: AppContext, task: TodoTask) -> dict:
     """A task as a miss lists it and a delete names it: todo.list's row, the title under name."""
     row = _out(ctx, task)
     return {"id": row.pop("id"), "name": row.pop("title"), **row}
+
+
+def _named(task: TodoTask) -> dict:
+    """A task as a delete names it and reports it: the title cut, so 20 rows fit dispatch's 8,000 characters."""
+    return {"id": str(task.id), "name": shorten(task.title), "done": task.done}
 
 
 async def _miss(ctx: AppContext, hint: str | None = None) -> dict:
@@ -168,23 +175,35 @@ async def todo_update(
 
 @tool(
     "todo.delete",
-    "Delete a task by its id (from todo.list), only when the user asks. To finish a task, use todo.update with done"
-    " instead. Returns the deleted id."
-    " It stays in the trash for 30 days: trash.restore puts it back. " + CONFIRM_RULE + _MISS,
+    "Delete tasks by their ids (from todo.list), one to 20, only when the user asks. To finish a task, use"
+    " todo.update with done instead. Returns deleted: id, name (the title, cut to 80 characters) and done of each"
+    " task this call deleted."
+    " They stay in the trash for 30 days: trash.restore puts them back. "
+    + CONFIRM_RULE
+    + " One token covers every id in the call, and confirm_needed's target lists the tasks. When any id matches no"
+    " task, nothing changed: the result is the not_found error with the missed ids under ids." + _MISS,
 )
-async def todo_delete(ctx: AppContext, task_id: str, confirm: str | None = None) -> dict:
-    task = await ctx.repo(TodoTask).get(task_id)
-    if task is None:
-        return await _miss(ctx)
-    target = _candidate(ctx, task)
-    asked = await confirm_gate(ctx, tool="todo.delete", key={"task_id": target["id"]}, target=target, confirm=confirm)
-    if asked is not None:
-        return asked
-    if await ctx.repo(TodoTask).delete(target["id"]) is None:
-        return await _miss(ctx)
-    await drop_due_schedule(ctx, target["id"])
-    # The stored id, whatever spelling of it the model passed.
-    return {"deleted": target["id"]}
+async def todo_delete(ctx: AppContext, task_ids: DeleteIds, confirm: str | None = None) -> dict:
+    repo = ctx.repo(TodoTask)
+
+    async def remove(task: TodoTask) -> dict | None:
+        if await repo.delete(str(task.id)) is None:  # gone since the read
+            return None
+        await drop_due_schedule(ctx, str(task.id))
+        return _named(task)
+
+    return await delete_set(
+        ctx,
+        tool="todo.delete",
+        arg="task_ids",
+        plural="tasks",
+        ids=task_ids,
+        confirm=confirm,
+        get=repo.get,
+        remove=remove,
+        show=_named,
+        miss=lambda: _miss(ctx),
+    )
 
 
 TOOLS = [todo_add, todo_list, todo_update, todo_delete]

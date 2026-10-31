@@ -3,7 +3,7 @@ from typing import Annotated
 
 from pydantic import Field, StringConstraints, TypeAdapter, ValidationError
 
-from server.sdk import CONFIRM_RULE, AppContext, confirm_gate, locate, not_found, tool, utc_now
+from server.sdk import CONFIRM_RULE, AppContext, DeleteIds, delete_set, locate, not_found, shorten, tool, utc_now
 
 from .models import Note, NoteBody, NoteQuery, NoteTags, NoteTitle, to_out
 
@@ -122,6 +122,12 @@ def _candidate(note: Note) -> dict:
     """A note as a miss lists it and a delete names it: notes.list's row, the title under name."""
     row = _rows([note])[0]
     return {"id": row.pop("id"), "name": row.pop("title"), **row}
+
+
+def _named(note: Note) -> dict:
+    """A note as a delete names it and reports it: the title cut, so 20 rows fit dispatch's 8,000 characters (a
+    candidate row, body excerpt and tags, is about 1,460)."""
+    return {"id": str(note.id), "name": shorten(note.title)}
 
 
 async def _miss(ctx: AppContext) -> dict:
@@ -304,20 +310,32 @@ async def notes_replace(ctx: AppContext, note_id: str, old: Passage, new: Replac
 
 @tool(
     "notes.delete",
-    "Delete a note by its id (from notes.list or notes.search). Only when the user asks. Returns the deleted id."
-    " It stays in the trash for 30 days: trash.restore puts it back. " + CONFIRM_RULE + _MISS,
+    "Delete notes by their ids (from notes.list or notes.search), one to 20. Only when the user asks. Returns"
+    " deleted: id and name (the title, cut to 80 characters) of each note this call deleted."
+    " They stay in the trash for 30 days: trash.restore puts them back. "
+    + CONFIRM_RULE
+    + " One token covers every id in the call, and confirm_needed's target lists the notes. When any id matches no"
+    " note, nothing changed: the result is the not_found error with the missed ids under ids." + _MISS,
 )
-async def notes_delete(ctx: AppContext, note_id: str, confirm: str | None = None) -> dict:
-    note = await ctx.repo(Note).get(note_id)
-    if note is None:
-        return await _miss(ctx)
-    target = _candidate(note)
-    asked = await confirm_gate(ctx, tool="notes.delete", key={"note_id": target["id"]}, target=target, confirm=confirm)
-    if asked is not None:
-        return asked
-    if await ctx.repo(Note).delete(target["id"]) is None:
-        return await _miss(ctx)
-    return {"deleted": target["id"]}
+async def notes_delete(ctx: AppContext, note_ids: DeleteIds, confirm: str | None = None) -> dict:
+    repo = ctx.repo(Note)
+
+    async def remove(note: Note) -> dict | None:
+        # None: gone since the read.
+        return _named(note) if await repo.delete(str(note.id)) is not None else None
+
+    return await delete_set(
+        ctx,
+        tool="notes.delete",
+        arg="note_ids",
+        plural="notes",
+        ids=note_ids,
+        confirm=confirm,
+        get=repo.get,
+        remove=remove,
+        show=_named,
+        miss=lambda: _miss(ctx),
+    )
 
 
 TOOLS = [notes_add, notes_search, notes_list, notes_get, notes_update, notes_replace, notes_delete]

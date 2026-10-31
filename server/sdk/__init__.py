@@ -1,6 +1,6 @@
 from server.errors import AppError
 from server.pagination import DEFAULT_LIMIT, MAX_LIMIT, Page, decode_cursor, encode_cursor
-from server.sdk.confirm import CONFIRM_HINT, CONFIRM_RULE, CONFIRM_TTL, confirm_gate
+from server.sdk.confirm import CONFIRM_HINT, CONFIRM_RULE, CONFIRM_TTL, DeleteIds, confirm_gate, delete_set, shorten
 from server.sdk.context import AppContext, ScopedRepo, get_app_context
 from server.sdk.context_lists import ContextHook, ContextList
 from server.sdk.datetime_utils import UtcMillis, as_utc, utc_now
@@ -39,6 +39,7 @@ __all__ = [
     "AppManifest",
     "ContextHook",
     "ContextList",
+    "DeleteIds",
     "Page",
     "Repeat",
     "Schedule",
@@ -54,6 +55,7 @@ __all__ = [
     "confirm_gate",
     "day_range",
     "decode_cursor",
+    "delete_set",
     "drop_from_trash",
     "encode_cursor",
     "exists",
@@ -66,6 +68,7 @@ __all__ = [
     "one_period",
     "put_in_trash",
     "same_name",
+    "shorten",
     "span",
     "tool",
     "utc_now",

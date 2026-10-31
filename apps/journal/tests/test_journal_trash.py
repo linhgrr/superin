@@ -33,7 +33,8 @@ async def test_entry_comes_back_as_it_was(journal_client, journal_user):
     tools = sys.modules["superin_apps.journal.service.tools"]
     made = await tools.journal_write(ctx(journal_user), "Hôm nay đi Đà Lạt " + "x" * 80, "good", date(2026, 10, 4))
     before = await stored(made["id"])
-    assert await confirmed(tools.journal_delete, ctx(journal_user), made["id"]) == {"deleted": made["id"]}
+    out = await confirmed(tools.journal_delete, ctx(journal_user), [made["id"]])
+    assert [row["id"] for row in out["deleted"]] == [made["id"]]
     assert await stored(made["id"]) is None
     assert await TrashItem.find_one(TrashItem.item_id == made["id"]) is not None
 
