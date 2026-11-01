@@ -51,5 +51,10 @@ for a in $(seq 1 40); do
 done
 [ "${R:-}" = "OK $TAG" ] || { echo "deploy did not report a result in time"; exit 1; }
 
-for i in 1 2 3 4 5 6; do curl -fsS https://superin-api.rinkuzu.app/health && { echo; exit 0; }; sleep 5; done
-echo "public health check failed"; exit 1
+HEALTHY=
+for i in 1 2 3 4 5 6; do curl -fsS https://superin-api.rinkuzu.app/health && { echo; HEALTHY=1; break; }; sleep 5; done
+[ -n "$HEALTHY" ] || { echo "public health check failed"; exit 1; }
+
+# Every deploy leaves a ~650 MB image here; keep only this one and the rollback target.
+docker images --format '{{.Repository}}:{{.Tag}}' | grep '^superin-api:' \
+  | grep -v -e ":$TAG\$" -e ":$PREV\$" | xargs -r docker rmi >/dev/null || true

@@ -119,3 +119,21 @@ The Android app (`app/`, `apps/*/ui`) and the web PWA (`web/`) are two clients o
 - `tools/lint/check_parity.py` stays green: a Kotlin test with a web port keeps its title
   there, or `tools/lint/parity_exceptions.txt` says why not. Port the test or give the reason;
   never add a reason-free line.
+
+## Cleaning up
+
+The general rule lives in each agent's own instructions: a finished task removes what it left behind. In this repo
+that means:
+
+- Test Mongo runs as `docker run -d --rm --tmpfs /data/db:rw,size=1g mongo:7`, like `tools/local/gate.sh` does, and
+  is stopped when the task ends. Keep `superin-mongo-1` and its `superin_mongo-data` volume: that is the local
+  dev database.
+- `tools/local/deploy-server.sh` keeps only the deployed `superin-api` image and its rollback target. An image you
+  built by hand goes when you are done with it.
+- Worktrees live in `.claude/worktrees/` or `C:/dev/superin-*`. After a merge, remove the worktree and its branch.
+  Copy any `.superpowers/` notes worth keeping to `.superpowers/archive/worktrees/<name>/` in the main checkout
+  first. `.env`, `local.properties`, `server/secrets/` and `app/upload-keystore.jks` are copies of the main
+  checkout's files: check the main checkout has them, never delete the last copy of the upload keystore.
+- Docker Desktop's `docker_data.vhdx` never shrinks by itself. After a large prune, compact it: quit Docker
+  Desktop, `wsl --shutdown`, then `diskpart` with `select vdisk file=…`, `attach vdisk readonly`,
+  `compact vdisk`, `detach vdisk` (needs admin). Ask first: it stops every container, other projects' too.
