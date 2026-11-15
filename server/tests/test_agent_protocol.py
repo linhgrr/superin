@@ -115,6 +115,12 @@ def test_a_card_param_at_the_limit_is_accepted():
     assert len(card.params["taskId"]) == 200
 
 
+def test_twelve_card_params_are_accepted():
+    # The expense card carries ten keys plus its period's periodFrom/periodTo.
+    card = ChatCard(app_id="expenses", title="t", params={f"k{i}": "v" for i in range(12)})
+    assert len(card.params) == 12
+
+
 def test_message_out_carries_the_turns_cards_and_steps():
     message = Message(
         user_id="u1",

@@ -6,12 +6,15 @@ from .goals import user_goals
 from .loans import order_loans, remaining, user_loans
 from .period import period_of, period_range, previous_month
 from .settings import read_start_day
-from .tools import _today, currency_counts
+from .tools import currency_counts
 
 
 async def _month_line(ctx: AppContext) -> str:
     """15; 2026-11 = 2026-11-15..2026-12-14; 2026-10 = 2026-10-15..2026-11-14. The start day alone without a zone."""
     start_day = await read_start_day(ctx)
+    # Read at call time, so a test that patches tools._today also moves this line.
+    from .tools import _today
+
     today = _today(ctx)
     if today is None:
         return str(start_day)
