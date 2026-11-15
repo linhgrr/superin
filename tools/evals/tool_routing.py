@@ -63,6 +63,8 @@ _COLLECTIONS = (
     "notes.notes",
     "todo.tasks",
     "expenses.budgets",
+    # A month start set by one case (vi-period/set) must not move every later case's month.
+    "expenses.settings",
     "scheduled_jobs",
     # A token from one run must never reach the next.
     "pending_confirms",
