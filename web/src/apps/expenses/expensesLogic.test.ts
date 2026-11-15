@@ -24,7 +24,7 @@ import {
   incomeTargetOf, incomeToInput, type IncomeDraft,
   GOAL_EVENT_KEYS, LOAN_EVENT_KEYS, NET_WORTH_EVENT_KEYS,
   budgetAppliesFrom, budgetDailyLeft, budgetScopeFrom, cardMonth, changeSinceDay, expenseMonthLine, inPeriod, LAST_DAY, lastDaySelected,
-  monthStartCanSave, monthStartNote, monthStartPreview, monthStartValue, nextFallback, periodDay, periodLabel, periodPreview,
+  monthStartCanSave, monthStartNote, monthStartSaveState, monthStartPreview, monthStartValue, nextFallback, periodDay, periodLabel, periodPreview,
   startDaySavedText, switcherLabel, type BudgetCard,
 } from "./expensesLogic";
 
@@ -1529,6 +1529,13 @@ describe("the month-start sheet", () => {
     expect(monthStartCanSave(15, 1)).toBe(true);
     expect(monthStartCanSave(20, 15)).toBe(true);
     expect(monthStartCanSave(15, 15)).toBe(false);
+  });
+  test("while a Save is out, Save is disabled and busy, and dismissing asks nothing for the pending choice", () => {
+    expect(monthStartSaveState(15, 1, false)).toEqual({ enabled: true, busy: false, dirty: true });
+    expect(monthStartSaveState(15, 1, true)).toEqual({ enabled: false, busy: true, dirty: false });
+    expect(monthStartSaveState(1, 1, false)).toEqual({ enabled: false, busy: false, dirty: false });
+    // A failed Save ends the wait: the choice is the user's to retry or discard again.
+    expect(monthStartSaveState(15, 1, false).dirty).toBe(true);
   });
   test("Last day is 31, and shows selected whenever 31 is", () => {
     expect(LAST_DAY).toBe(31);

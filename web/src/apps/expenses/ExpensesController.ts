@@ -1,6 +1,7 @@
 import { addMonths, deviceTimeZone, monthOf, ymdIn } from "@/platform/dates";
 import { PluginController } from "@/platform/PluginController";
 import { refreshing } from "@/platform/screenState";
+import { canSnapshot, snapshotEpoch, writeSnapshot } from "@/platform/snapshots";
 import type {
   BudgetIn, CategoryDeleted, CategoryIn, CategoryOut, CurrencyBudget, CurrencyTotal, Expense, ExpenseIn, ExpenseMonth,
   ExpenseSettingsChange, ExpensesApi, ExpenseUpdate, FundOption, IncomeIn, IncomeOut, MonthFigures,
@@ -94,6 +95,9 @@ function mostFrequent(items: readonly Expense[]): string | null {
   return best;
 }
 
+/** The current month's offline copy, whatever its key (plan review ruling); see snapshotKey(). */
+const CURRENT_COPY = "expenses:current";
+
 /**
  * ExpensesViewModel.kt, line for line. `today` is the device's calendar day ("YYYY-MM-DD"); `initialMonth`
  * ("YYYY-MM") is the month a chat card opens on.
@@ -121,12 +125,17 @@ export class ExpensesController extends PluginController<ExpensesContent> {
   }
 
   /**
-   * One copy per month for offline (Plan 5): a chat card's month opens on its own copy, and the current month, asked
-   * for by none, on `expenses:current` (plan review ruling). After a start-day change the other months' copies are
-   * stale until they are read again, which is accepted.
+   * One copy per month for offline (Plan 5): a chat card's month opens on its own copy, and the current month on
+   * `expenses:current` (plan review ruling), which a cold open asks for by none. Every reload of the current month, by
+   * key once an answer named it, saves there too, so a write just made is in it. After a start-day change the other
+   * months' copies are stale until they are read again, which is accepted.
    */
   protected override snapshotKey(): string | null {
-    return `expenses:${this.month ?? "current"}`;
+    return this.month === null || this.month === this.loadedCurrent() ? CURRENT_COPY : `expenses:${this.month}`;
+  }
+
+  private loadedCurrent(): string | null {
+    return this.state.kind === "data" ? this.state.value.currentMonth : null;
   }
 
   refresh(): void {
@@ -151,7 +160,7 @@ export class ExpensesController extends PluginController<ExpensesContent> {
    * chat card's month on arrival) the key goes out as given, and the answer clamps it.
    */
   showMonth(target: string): void {
-    const current = this.state.kind === "data" ? this.state.value.currentMonth : null;
+    const current = this.loadedCurrent();
     const calendar = monthOf(this.today());
     const ceiling = current === null ? null : current > calendar ? current : calendar;
     const clamped = ceiling !== null && target > ceiling ? ceiling : target;
@@ -165,8 +174,14 @@ export class ExpensesController extends PluginController<ExpensesContent> {
     if (this.month !== null) this.showMonth(addMonths(this.month, -1));
   }
 
+  /**
+   * Nothing from the loaded current month: while the user's month lags the calendar (start day 15 on 10/11 is 2026-10),
+   * showMonth's calendar ceiling would let the next key out, only for the answer to clamp it back.
+   */
   nextMonth(): void {
-    if (this.month !== null) this.showMonth(addMonths(this.month, 1));
+    const current = this.loadedCurrent();
+    if (this.month === null || (current !== null && this.month >= current)) return;
+    this.showMonth(addMonths(this.month, 1));
   }
 
   selectCurrency(code: string): void {
@@ -269,8 +284,14 @@ export class ExpensesController extends PluginController<ExpensesContent> {
    * other writes still go one at a time. A second call while one of its own is in flight is the same Save tapped
    * twice, and is ignored: the first answer closes the sheet.
    */
-  setStartDay(day: number, onDone?: (change: ExpenseSettingsChange) => void): void {
-    if (this.settingStartDay || this.refusedOffline()) return;
+  setStartDay(day: number, onDone?: (change: ExpenseSettingsChange) => void, onSettled?: () => void): void {
+    // A second tap: the first Save's own settling is the one the sheet waits for.
+    if (this.settingStartDay) return;
+    // Refused offline, it is over before it began: the sheet's Save comes back with "Needs a connection".
+    if (this.refusedOffline()) {
+      onSettled?.();
+      return;
+    }
     this.settingStartDay = true;
     const before = this.write;
     this.write = this.guarded(async (signal) => {
@@ -284,6 +305,8 @@ export class ExpensesController extends PluginController<ExpensesContent> {
         this.load(false);
       } finally {
         this.settingStartDay = false;
+        // Landed or failed: the sheet's Save is no longer pending (monthStartSaveState).
+        onSettled?.();
       }
     });
   }
@@ -291,6 +314,9 @@ export class ExpensesController extends PluginController<ExpensesContent> {
   /** The one GET: `launchLoad` supersedes any older one, so a slower, older GET can never land last. */
   private load(reload: boolean): void {
     const target = this.month;
+    // What launchLoad saves under, read as it does, before the request.
+    const savedAs = canSnapshot() ? this.snapshotKey() : null;
+    const epoch = snapshotEpoch();
     void this.launchLoad(async (signal) => {
       let asked = target;
       let page: ExpenseMonth;
@@ -309,8 +335,14 @@ export class ExpensesController extends PluginController<ExpensesContent> {
       }
       if (signal.aborted) return;
       const shown = this.keyOf(page, asked);
+      const current = this.currentOf(page);
       this.month = shown;
-      this.show(shown, this.currentOf(page), page);
+      this.show(shown, current, page);
+      // A key asked before the current month was known (a card's on arrival, or one the answer clamped) that turns out
+      // to be the current one: its own copy is saved by launchLoad, and the current copy a cold open reads here.
+      if (savedAs !== null && savedAs !== CURRENT_COPY && shown === current && this.state.kind === "data") {
+        void writeSnapshot(CURRENT_COPY, this.state.value, epoch);
+      }
     }, { reload });
   }
 

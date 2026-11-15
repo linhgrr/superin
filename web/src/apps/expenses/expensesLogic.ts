@@ -1590,6 +1590,15 @@ export function periodPreview(startDay: number, today: string): [string, string]
 /** The sheet's Save: disabled while the stored day is still selected. */
 export const monthStartCanSave = (selected: number, current: number): boolean => selected !== current;
 
+/**
+ * The sheet's Save while `pending` (its PUT is out): disabled and busy, and the sheet does not ask "Discard changes?"
+ * for a choice already on its way; the answer closes the sheet, or a failure gives the choice back.
+ */
+export function monthStartSaveState(selected: number, current: number, pending: boolean): { enabled: boolean; busy: boolean; dirty: boolean } {
+  const changed = monthStartCanSave(selected, current);
+  return { enabled: changed && !pending, busy: pending, dirty: changed && !pending };
+}
+
 /** The "Last day" chip shows selected whenever 31 is: they are one choice. */
 export const lastDaySelected = (selected: number): boolean => selected === LAST_DAY;
 

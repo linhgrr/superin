@@ -123,6 +123,17 @@ test("nextMonth from the current month asks for nothing", async () => {
   expect(content(c).month).toBe("2026-10");
 });
 
+test("nextMonth asks for nothing from the current month while the user's month lags the calendar", async () => {
+  // November 10th with the month starting on the 15th: the current month is 2026-10 (Oct 15 - Nov 14).
+  const { c, gets } = await server({ "2026-10": { ...page([]), ...period("2026-10", "2026-10") } }, row("x", "1"), () => "2026-11-10");
+  c.refresh();
+  await flush();
+  c.nextMonth();
+  await flush();
+  expect(gets()).toEqual([`GET ${EXPENSES}?today=2026-11-10`]);
+  expect(content(c).month).toBe("2026-10");
+});
+
 test("previousMonth steps the key back from the server's month", async () => {
   const { c, gets } = await server({
     "2026-10": { ...page([]), ...period("2026-10", "2026-10") },
@@ -615,6 +626,41 @@ test("each month is saved under its own key, the current one asked for by none, 
   expect(coldCurrent.getState()).toMatchObject({ kind: "data", value: { month: "2026-10", items: [{ id: "now" }] } });
 });
 
+test("the current month's copy follows every reload of it, so a cold offline open paints a write just made", async () => {
+  const saved = memSnapshots();
+  let added = false;
+  const { http } = await fakeHttp((req) => {
+    if (req.method === "POST") {
+      added = true;
+      return json(200, row("new", "5"));
+    }
+    return json(200, { ...page(added ? [row("old", "1"), row("new", "5")] : [row("old", "1")]), ...period("2026-10", "2026-10") });
+  });
+  const c = new ExpensesController(createExpensesApi(http), clock);
+  c.refresh();
+  await flush();
+  c.create({ amount: "5", currency: "USD", title: "Tea", category: "food", spent_on: "2026-10-05", fund: null });
+  await flush();
+  c.refresh();
+  await flush();
+  // The current month, asked for by key after the first answer, is still the current one's copy.
+  expect([...saved.keys()]).toEqual(["expenses:current"]);
+  const { http: silent } = await fakeHttp(() => new Promise<Response>(() => {}));
+  const cold = new ExpensesController(createExpensesApi(silent), clock);
+  cold.refresh();
+  await flush();
+  expect(cold.getState()).toMatchObject({ kind: "data", value: { month: "2026-10", items: [{ id: "old" }, { id: "new" }] } });
+});
+
+test("a card's month that is the current one also saves the current copy", async () => {
+  const saved = memSnapshots();
+  const { http } = await fakeHttp(() => json(200, { ...page([row("1", "5")]), ...period("2026-10", "2026-10") }));
+  const c = new ExpensesController(createExpensesApi(http), clock, "2026-10");
+  c.refresh();
+  await flush();
+  expect([...saved.keys()].sort()).toEqual(["expenses:2026-10", "expenses:current"]);
+});
+
 test("the month read sends the device's day and carries the budgets", async () => {
   const { c, gets } = await server({ "2026-10": page([], [], [], [budget("VND", { active: true, spent: "500000" })]) });
   c.refresh();
@@ -674,10 +720,37 @@ test("a failed start-day PUT never calls onDone and carries the error", async ()
   c.refresh();
   await flush();
   let done = false;
-  c.setStartDay(15, () => (done = true));
+  let settled = 0;
+  c.setStartDay(15, () => (done = true), () => settled++);
   await flush();
   expect(done).toBe(false);
+  // The sheet hears the Save is over, so its Save comes back.
+  expect(settled).toBe(1);
   expect(data(c).error).toEqual({ key: "expenses_bad_day" });
+});
+
+test("offline, a start day sends nothing, says it needs a connection, and settles at once", async () => {
+  const { c, log } = await server();
+  c.refresh();
+  await flush();
+  setOnline(false);
+  let settled = 0;
+  c.setStartDay(15, undefined, () => settled++);
+  await flush();
+  setOnline(true);
+  expect(log.filter((l) => !l.startsWith("GET"))).toEqual([]);
+  expect(settled).toBe(1);
+  expect(data(c).error).toEqual(OFFLINE_WRITE);
+});
+
+test("a landed start day settles after onDone, once", async () => {
+  const { c } = await server({}, { ...CHANGE, budgets_from: [] });
+  c.refresh();
+  await flush();
+  const heard: string[] = [];
+  c.setStartDay(15, () => heard.push("done"), () => heard.push("settled"));
+  await flush();
+  expect(heard).toEqual(["done", "settled"]);
 });
 
 test("a start day saved while another write is in flight waits for it, and a double tap PUTs once", async () => {

@@ -10,7 +10,7 @@ import { InsetRow } from "@/platform/ui/InsetGroup";
 import { fast } from "@/platform/ui/motion";
 import { InlineError } from "@/platform/ui/ScreenContent";
 import { resolve, type UserMessage } from "@/platform/userMessage";
-import { LAST_DAY, lastDaySelected, monthStartCanSave, monthStartNote, monthStartPreview, monthStartValue } from "./expensesLogic";
+import { LAST_DAY, lastDaySelected, monthStartNote, monthStartPreview, monthStartSaveState, monthStartValue } from "./expensesLogic";
 
 /** The days 1 to 31; the grid lays them a week to a row, so they read like a calendar page (spec §5.3). */
 const DAYS = Array.from({ length: LAST_DAY }, (_, i) => i + 1);
@@ -24,11 +24,13 @@ const DAYS = Array.from({ length: LAST_DAY }, (_, i) => i + 1);
  * @param current the stored start day: the selection opens on it, and Save stays disabled while it is still selected.
  * @param today the device's day, which the note's fallback month and the preview count from.
  * @param error a failed Save, drawn here because the scrim hides the screen's snackbar; passed only once one was tried.
+ * @param pending a Save is out: Save is dimmed, disabled and busy, and dismissing asks nothing (monthStartSaveState).
  */
-export function MonthStartSheet({ open, current, selected, today, error, onSelect, onSave, onDismiss }: {
+export function MonthStartSheet({ open, current, selected, pending, today, error, onSelect, onSave, onDismiss }: {
   open: boolean;
   current: number;
   selected: number;
+  pending: boolean;
   today: string;
   error: UserMessage | null;
   onSelect(day: number): void;
@@ -38,25 +40,33 @@ export function MonthStartSheet({ open, current, selected, today, error, onSelec
   const translator = useT();
   const { t } = translator;
   const title = t("expenses_month_start_title");
-  const changed = monthStartCanSave(selected, current);
+  const save = monthStartSaveState(selected, current, pending);
   return (
-    // A changed pick asks "Discard changes?" on a swipe or a scrim tap, as every editor does.
-    <EditorSheet open={open} title={title} dirty={changed} onDismiss={onDismiss}>
+    // A changed pick asks "Discard changes?" on a swipe or a scrim tap, as every editor does; one on its way does not.
+    <EditorSheet open={open} title={title} dirty={save.dirty} onDismiss={onDismiss}>
       {/* No gap: a row that comes and goes brings its own, so the gap eases with it. */}
       <div className="flex flex-col pb-8">
         <div className="flex items-center gap-2 px-4">
           {/* The sheet's title already names it for assistive tech. */}
           <p aria-hidden className="min-w-0 flex-1 text-title-large text-label">{title}</p>
-          {/* A 40px pill inside a 48px target, as the budget editor's; it eases to and from disabled. */}
-          <button type="button" onClick={onSave} disabled={!changed} className="group flex min-h-12 items-center">
+          {/* A 40px pill inside a 48px target, as the budget editor's; it eases to and from disabled, which a Save on
+              its way also is. */}
+          <button
+            type="button"
+            onClick={onSave}
+            disabled={!save.enabled}
+            aria-busy={save.busy || undefined}
+            className="group flex min-h-12 items-center"
+          >
             <span className="flex h-10 items-center rounded-full bg-tint px-5 text-label-large text-grouped transition-opacity duration-200 group-disabled:opacity-38">
               {t("expenses_save")}
             </span>
           </button>
         </div>
-        {/* First: "cuối tháng" is how many people are paid, and it saves them reasoning about 31. */}
-        <div role="radiogroup" aria-label={title} className="flex px-4 pt-2">
-          <CapsuleChip single selected={lastDaySelected(selected)} onClick={() => onSelect(LAST_DAY)} label={t("expenses_month_start_last_day")} />
+        {/* First: "cuối tháng" is how many people are paid, and it saves them reasoning about 31. A toggle, not a
+            second radio group: it is pressed whenever 31, one of the grid's radios, is checked. */}
+        <div className="flex px-4 pt-2">
+          <CapsuleChip selected={lastDaySelected(selected)} onClick={() => onSelect(LAST_DAY)} label={t("expenses_month_start_last_day")} />
         </div>
         <div role="radiogroup" aria-label={title} className="grid grid-cols-7 px-4 pt-1">
           {DAYS.map((day) => <DayCell key={day} day={day} selected={day === selected} onClick={() => onSelect(day)} />)}

@@ -137,9 +137,10 @@ const sameIncomeDraft = (a: IncomeDraft, b: IncomeDraft) =>
 
 /**
  * The month-start sheet (ExpensesScreen.kt monthStartOpen, pay-period spec §5.3): the stored day it opened on, the day
- * picked since, and whether Save was tried in it. Closing keeps it with `open` false, as the other sheets.
+ * picked since, whether Save was tried in it, and whether that Save is still out. Closing keeps it with `open` false,
+ * as the other sheets.
  */
-export type MonthStartEditor = { current: number; selected: number; attempted: boolean; open: boolean };
+export type MonthStartEditor = { current: number; selected: number; attempted: boolean; pending: boolean; open: boolean };
 
 /**
  * Expenses' integration half (ExpensesScreen.kt ExpensesRoute, ExpensesAppEntry.kt Content): the controller's state
@@ -500,7 +501,7 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
     if (accountOpen) closeAccount(accountAttempted);
     if (loanOpen) closeLoan(loanAttempted);
     if (goalOpen) closeGoal(goalAttempted);
-    setMonthStart({ current: month.startDay, selected: month.startDay, attempted: false, open: true });
+    setMonthStart({ current: month.startDay, selected: month.startDay, attempted: false, pending: false, open: true });
   }
 
   // The budget card's Open: that currency's editor, over that currency's month, once it is in the loaded budgets; then
@@ -767,19 +768,24 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
     if (a.getState().kind === "data") a.refresh();
   };
   // Closed only once the PUT landed, so a failed Save keeps the sheet with its error; the controller then reloads the
-  // current month the server names. Undo PUTs the day before back. A new snackbar replaces the one up.
+  // current month the server names. Pending until it settles, either way. Undo PUTs the day before back. A new snackbar
+  // replaces the one up.
   const saveStartDay = () => {
     if (!monthStart) return;
-    setMonthStart({ ...monthStart, attempted: true });
-    c.setStartDay(monthStart.selected, (change) => {
-      closeMonthStart();
-      recutAssets();
-      snackbar.show({
-        text: startDaySavedText(change, today, translator),
-        action: { label: t("expenses_undo"), onClick: () => c.setStartDay(change.previous_start_day, recutAssets) },
-        long: true,
-      });
-    });
+    setMonthStart({ ...monthStart, attempted: true, pending: true });
+    c.setStartDay(
+      monthStart.selected,
+      (change) => {
+        closeMonthStart();
+        recutAssets();
+        snackbar.show({
+          text: startDaySavedText(change, today, translator),
+          action: { label: t("expenses_undo"), onClick: () => c.setStartDay(change.previous_start_day, recutAssets) },
+          long: true,
+        });
+      },
+      () => setMonthStart((x) => x && { ...x, pending: false }),
+    );
   };
   // Hidden after the Tết table's last date (deviation 14).
   const tetStart = goalDraftWithTet(newGoal(), t("expenses_goal_tet"), today);
@@ -1160,6 +1166,7 @@ export function ExpensesScreen({
           open={monthStart.open}
           current={monthStart.current}
           selected={monthStart.selected}
+          pending={monthStart.pending}
           today={today}
           // Only once Save was tried in this sheet: before that, a standing error is a refresh's.
           error={monthStart.attempted ? error : null}
