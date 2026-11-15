@@ -157,6 +157,7 @@
     <string name="expenses_view_funds">Quỹ</string>
     <string name="expenses_assets_net_worth">Tài sản ròng</string>
     <string name="expenses_assets_change">%1$s so với cuối %2$s</string>
+    <string name="expenses_assets_change_day">%1$s so với %2$s</string>
     <string name="expenses_assets_split">Tài sản %1$s · Nợ %2$s</string>
     <string name="expenses_assets_title">Tài sản</string>
     <string name="expenses_debts_title">Nợ</string>

@@ -78,7 +78,7 @@ internal fun incomeTargetOf(params: Map<String, String>): IncomeTarget? {
     if (params["event"] !in INCOME_EVENTS) return null
     val income = params["incomeId"]?.ifEmpty { null } ?: return null
     val day = params["day"]?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return null
-    return IncomeTarget(income, YearMonth.from(day))
+    return IncomeTarget(income, cardMonth(params, day))
 }
 
 /**
@@ -295,7 +295,7 @@ class ExpensesAppEntry : AppEntry {
             viewModel { FundsViewModel(ExpensesApi(platform.http)) },
             editExpenseId = params["expenseId"],
             editMonth = income?.month
-                ?: params["spentOn"]?.let { runCatching { YearMonth.from(LocalDate.parse(it)) }.getOrNull() },
+                ?: params["spentOn"]?.let { runCatching { cardMonth(params, LocalDate.parse(it)) }.getOrNull() },
             openBudget = params["openBudget"],
             openAssets = assetsTargetOf(params),
             openFunds = fundsTargetOf(params),

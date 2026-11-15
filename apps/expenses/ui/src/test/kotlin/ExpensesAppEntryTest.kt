@@ -361,6 +361,10 @@ class ExpensesAppEntryTest {
         assertEquals(IncomeTarget(income = "i1", month = YearMonth.of(2026, 9)), incomeTargetOf(card))
         assertEquals(IncomeTarget("i1", YearMonth.of(2026, 9)), incomeTargetOf(card + ("event" to "income_updated")))
         assertNull(incomeTargetOf(card - "event"))
+        // Under a month starting on the 15th, a 10/11 income lives in October (pay-period spec §2.6).
+        val shifted = card + ("day" to "2026-11-10") + ("periodFrom" to "2026-10-15") + ("periodTo" to "2026-11-14")
+        assertEquals(IncomeTarget("i1", YearMonth.of(2026, 10)), incomeTargetOf(shifted))
+        assertEquals(IncomeTarget("i1", YearMonth.of(2026, 11)), incomeTargetOf(shifted - "periodFrom" - "periodTo"))
         assertNull(incomeTargetOf(card - "day"))
         assertNull(incomeTargetOf(card + ("event" to "logged")))
         // It opens neither Assets nor Funds.

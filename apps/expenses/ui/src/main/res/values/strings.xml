@@ -159,6 +159,7 @@
     <string name="expenses_view_funds">Funds</string>
     <string name="expenses_assets_net_worth">Net worth</string>
     <string name="expenses_assets_change">%1$s vs end of %2$s</string>
+    <string name="expenses_assets_change_day">%1$s vs %2$s</string>
     <string name="expenses_assets_split">Assets %1$s · Debts %2$s</string>
     <string name="expenses_assets_title">Assets</string>
     <string name="expenses_debts_title">Debts</string>

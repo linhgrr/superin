@@ -379,6 +379,7 @@
   "expenses_view_funds": "Quỹ",
   "expenses_assets_net_worth": "Tài sản ròng",
   "expenses_assets_change": "%1$s so với cuối %2$s",
+  "expenses_assets_change_day": "%1$s so với %2$s",
   "expenses_assets_split": "Tài sản %1$s · Nợ %2$s",
   "expenses_assets_title": "Tài sản",
   "expenses_debts_title": "Nợ",

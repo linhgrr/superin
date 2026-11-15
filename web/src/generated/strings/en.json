@@ -385,6 +385,7 @@
   "expenses_view_funds": "Funds",
   "expenses_assets_net_worth": "Net worth",
   "expenses_assets_change": "%1$s vs end of %2$s",
+  "expenses_assets_change_day": "%1$s vs %2$s",
   "expenses_assets_split": "Assets %1$s · Debts %2$s",
   "expenses_assets_title": "Assets",
   "expenses_debts_title": "Debts",
