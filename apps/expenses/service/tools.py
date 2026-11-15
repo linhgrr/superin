@@ -109,11 +109,12 @@ from .models import (
     LoanPerson,
     Month,
     SignedAmount,
+    StartDay,
     to_mongo,
     to_out,
 )
 from .period import period_of, period_range, previous_month
-from .settings import read_start_day
+from .settings import change, read_start_day
 
 # Wave 2 part 1 (capture smarts spec §1): the model always names the currency, judged from raw counts; the server
 # never decides or asks. Each tool appends how its own wrong currency is fixed.
@@ -822,6 +823,30 @@ async def expenses_budget_off(
         return asked
     await write_limits(ctx, currency, month, None)
     return {"turned_off": currency, "from_month": month, "from_day": span(*period_range(month, start_day))["from_day"]}
+
+
+# Pay-period spec §4.1: no confirm gate, as for budget_set. The change destroys nothing and is undone by calling again
+# with previous_start_day.
+@tool(
+    "expenses.month_start_set",
+    "Set the day the user's month starts on, usually their payday ('luong ve ngay 15', 'tinh thang tu ngay 25')."
+    " Every month in Expenses then runs from that day to the day before it in the next month: budgets, their warnings"
+    " and amount left per day, summaries, figures, funds' pace and net worth. Past months are re-cut the same way;"
+    " nothing stored changes, and setting it back restores every number. day is a whole number from 1 to 31; a month"
+    " shorter than day starts on its last day, and 1 is the calendar month. For 'the last day of the month' pass 31."
+    " Use this only when the user wants their month to start on a day from now on: for one report over some dates use"
+    " from_day/to_day on expenses.list or expenses.summary instead. If the user reports money received ('luong ve 20"
+    " trieu hom nay'), that is expenses.income, not this tool. Returns start_day, previous_start_day, changed (false"
+    " when it already was that day), current_month with its from_day and to_day, and budgets_from: currencies whose"
+    " budget now starts on a later day, with that day. Tell the user the new month's dates and any budgets_from. To"
+    " undo, call again with previous_start_day.",
+)
+async def expenses_month_start_set(ctx: AppContext, day: StartDay) -> dict:
+    out = (await change(ctx, day, _today(ctx))).model_dump(mode="json")
+    out["changed"] = out["start_day"] != out["previous_start_day"]
+    if out["current_month"] is None:
+        out["hint"] = "timezone unknown, dates not shown"
+    return out
 
 
 _ACCOUNT = (
@@ -1951,6 +1976,7 @@ TOOLS = [
     expenses_budget,
     expenses_budget_set,
     expenses_budget_off,
+    expenses_month_start_set,
     expenses_net_worth,
     expenses_accounts,
     expenses_account_create,

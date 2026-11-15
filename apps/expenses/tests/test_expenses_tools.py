@@ -1,3 +1,4 @@
+import json
 import sys
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -254,6 +255,7 @@ async def test_every_expenses_tool_is_registered(expenses_client):
         "expenses.account_update",
         "expenses.account_delete",
         "expenses.fund_delete",
+        "expenses.month_start_set",
     } <= names
 
 
@@ -2431,6 +2433,64 @@ async def test_incomes_answer_the_users_months_days(expenses_client, expenses_us
     out = await t.expenses_incomes(c, month="2026-10")
     assert (out["month"], out["from_day"], out["to_day"]) == ("2026-10", "2026-10-15", "2026-11-14")
     assert [r["id"] for r in out["incomes"]] == [inside["id"]]
+
+
+async def test_month_start_set_saves_the_day_and_answers_the_new_month(expenses_client, expenses_user, monkeypatch):
+    t, c = tools(), ctx(expenses_user)
+    today_is(monkeypatch, date(2026, 11, 10))
+    assert await t.expenses_month_start_set(c, 15) == {
+        "start_day": 15,
+        "previous_start_day": 1,
+        "current_month": "2026-10",
+        "from_day": "2026-10-15",
+        "to_day": "2026-11-14",
+        "budgets_from": [],
+        "changed": True,
+    }
+    again = await t.expenses_month_start_set(c, 15)
+    assert again["changed"] is False and again["previous_start_day"] == 15
+    assert (await t.expenses_summary(c))["from_day"] == "2026-10-15"  # every read now cuts the user's month
+
+
+async def test_month_start_set_names_a_budget_that_now_starts_later(expenses_client, expenses_user, monkeypatch):
+    # Spec §1.3: a budget from 2026-11 set on 10/11 starts on 15/11 once the month starts on the 15th.
+    t, c = tools(), ctx(expenses_user)
+    today_is(monkeypatch, date(2026, 11, 10))
+    await budgets_module().write_limits(c, "VND", "2026-11", {"food": Decimal("10")})
+    out = await t.expenses_month_start_set(c, 15)
+    assert out["budgets_from"] == [{"currency": "VND", "from_day": "2026-11-15"}]
+
+
+async def test_month_start_set_without_a_zone_saves_and_says_the_dates_are_unknown(expenses_client, expenses_user):
+    t = tools()
+    out = await t.expenses_month_start_set(ctx(expenses_user, timezone=None), 25)
+    assert (out["start_day"], out["previous_start_day"], out["changed"]) == (25, 1, True)
+    assert (out["current_month"], out["from_day"], out["to_day"]) == (None, None, None)
+    assert out["hint"] == "timezone unknown, dates not shown"
+    assert await sys.modules["superin_apps.expenses.service.settings"].read_start_day(ctx(expenses_user)) == 25
+
+
+@pytest.mark.parametrize("day", [0, 32, "15th"])
+async def test_dispatch_refuses_a_start_day_out_of_bounds(expenses_client, expenses_user, day):
+    tool_def = tools().expenses_month_start_set.__tool__
+    result = await dispatch(tool_def, ctx(expenses_user), {"day": day})
+    assert result.ok is False and result.error_code == "tool_invalid_arguments"
+    assert json.loads(result.serialized) == {"error": "invalid_arguments", "fields": ["day"]}
+    assert await sys.modules["superin_apps.expenses.service.settings"].read_start_day(ctx(expenses_user)) == 1
+
+
+async def test_month_start_set_is_a_write_whose_description_keeps_it_apart(expenses_client):
+    tool = tools().expenses_month_start_set.__tool__
+    assert tool.read_only is False and tool.description.isascii()
+    assert tool.params_schema["properties"]["day"]["minimum"] == 1
+    assert tool.params_schema["properties"]["day"]["maximum"] == 31
+    for phrase in (
+        "that is expenses.income, not this tool",
+        "use from_day/to_day on expenses.list or expenses.summary instead",
+        "For 'the last day of the month' pass 31.",
+        "To undo, call again with previous_start_day.",
+    ):
+        assert phrase in tool.description, phrase
 
 
 async def test_the_month_tools_say_the_month_is_the_users(expenses_client):
