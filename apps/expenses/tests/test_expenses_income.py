@@ -317,7 +317,8 @@ async def test_month_totals_split_a_span_by_the_users_months_clipped_to_it(expen
     await spend(expenses_client, "10", day="2026-10-10")
     await spend(expenses_client, "20", day="2026-10-20")
     await spend(expenses_client, "0.05", day="2026-11-20")
-    await spend(expenses_client, "0.10", day="2026-11-20")
+    # Another day, so the exact add is Python's, not $sum's (task 3 review).
+    await spend(expenses_client, "0.10", day="2026-11-21")
     rows = await ledger().month_totals(zoned(expenses_user), date(2026, 10, 1), date(2026, 12, 1), 15)
     assert rows == [
         {"month": "2026-09", "from_day": "2026-10-01", "to_day": "2026-10-14", "currency": "VND", "total": "10"},
