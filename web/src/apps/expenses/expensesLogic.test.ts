@@ -859,13 +859,15 @@ test("an income card opens Spending on its month with its sheet", () => {
   const card = {
     incomeId: "i1", title: "Lương", amount: "20000000", currency: "VND", day: "2026-09-30", left: "17000000", event: "income_logged",
   };
-  expect(incomeTargetOf(card)).toEqual({ income: "i1", month: "2026-09" });
-  expect(incomeTargetOf({ ...card, event: "income_updated" })).toEqual({ income: "i1", month: "2026-09" });
+  expect(incomeTargetOf(card)).toEqual({ income: "i1", month: "2026-09", day: "2026-09-30" });
+  expect(incomeTargetOf({ ...card, event: "income_updated" })).toEqual({ income: "i1", month: "2026-09", day: "2026-09-30" });
   expect(incomeTargetOf(without(card, "event"))).toBeNull();
-  // Under a month starting on the 15th, a 10/11 income lives in October (pay-period spec §2.6).
+  // Under a month starting on the 15th, a 10/11 income lives in October (pay-period spec §2.6). The day goes along as
+  // the anchor that corrects the month once the start day has changed since (final review I1).
   const shifted = { ...card, day: "2026-11-10", periodFrom: "2026-10-15", periodTo: "2026-11-14" };
-  expect(incomeTargetOf(shifted)).toEqual({ income: "i1", month: "2026-10" });
-  expect(incomeTargetOf(without(without(shifted, "periodFrom"), "periodTo"))).toEqual({ income: "i1", month: "2026-11" });
+  expect(incomeTargetOf(shifted)).toEqual({ income: "i1", month: "2026-10", day: "2026-11-10" });
+  expect(incomeTargetOf(without(without(shifted, "periodFrom"), "periodTo")))
+    .toEqual({ income: "i1", month: "2026-11", day: "2026-11-10" });
   expect(incomeTargetOf(without(card, "day"))).toBeNull();
   expect(incomeTargetOf({ ...card, event: "logged" })).toBeNull();
   // It opens neither Assets nor Funds.
@@ -1531,11 +1533,16 @@ describe("the month-start sheet", () => {
     expect(monthStartCanSave(15, 15)).toBe(false);
   });
   test("while a Save is out, Save is disabled and busy, and dismissing asks nothing for the pending choice", () => {
-    expect(monthStartSaveState(15, 1, false)).toEqual({ enabled: true, busy: false, dirty: true });
-    expect(monthStartSaveState(15, 1, true)).toEqual({ enabled: false, busy: true, dirty: false });
-    expect(monthStartSaveState(1, 1, false)).toEqual({ enabled: false, busy: false, dirty: false });
+    expect(monthStartSaveState(15, 1, false)).toEqual({ enabled: true, busy: false, dirty: true, picking: true });
+    expect(monthStartSaveState(15, 1, true)).toEqual({ enabled: false, busy: true, dirty: false, picking: false });
+    expect(monthStartSaveState(1, 1, false)).toEqual({ enabled: false, busy: false, dirty: false, picking: true });
     // A failed Save ends the wait: the choice is the user's to retry or discard again.
     expect(monthStartSaveState(15, 1, false).dirty).toBe(true);
+  });
+  test("the days and Last day take no pick while a Save is out, so none is silently dropped (final review M3)", () => {
+    expect(monthStartSaveState(15, 1, true).picking).toBe(false);
+    expect(monthStartSaveState(1, 1, true).picking).toBe(false);
+    expect(monthStartSaveState(15, 1, false).picking).toBe(true);
   });
   test("Last day is 31, and shows selected whenever 31 is", () => {
     expect(LAST_DAY).toBe(31);

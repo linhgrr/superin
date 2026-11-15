@@ -128,7 +128,7 @@ private val SegmentInset = 2.dp
 private const val FADE_STRENGTH = 0.985f
 
 /** M3's disabled content alpha. */
-private const val DISABLED_ALPHA = 0.38f
+internal const val DISABLED_ALPHA = 0.38f
 
 /** Where a swapped-in trailing control grows from, and a swapped-out one shrinks to. */
 private const val SWAP_SCALE = 0.8f

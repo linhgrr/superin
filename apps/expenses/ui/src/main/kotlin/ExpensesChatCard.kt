@@ -81,7 +81,9 @@ private fun periodOf(params: Map<String, String>): Pair<LocalDate, LocalDate>? {
 
 /**
  * The month a card opens (spec §2.6): the one holding `periodFrom`, so a card under a month starting on the 15th
- * lands on the month its day belongs to; without it, [day]'s calendar month, as before.
+ * lands on the month its day belongs to; without it, [day]'s calendar month, as before. Either is a snapshot of the
+ * start day then in force: [day] goes along as the anchor that settles the month the screen shows now (final review I1,
+ * ExpensesViewModel.showMonth).
  */
 internal fun cardMonth(params: Map<String, String>, day: LocalDate): YearMonth =
     YearMonth.from(periodOf(params)?.first ?: day)

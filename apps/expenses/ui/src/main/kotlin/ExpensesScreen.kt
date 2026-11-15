@@ -150,6 +150,8 @@ private val RowTextIndent = Spacing.base + CategoryTileSize + Spacing.md
  * @param openFunds comes from a link or a goal card: the Funds view, perhaps a goal's sheet.
  * @param editIncomeId an income to open in its sheet once it is in the loaded month, from an income card; [editMonth]
  *   carries its month.
+ * @param editDay the card's own day (an expense's `spentOn`, an income's `day`): [editMonth] is a snapshot of the start
+ *   day then in force, so the month shown is the one holding this day now (final review I1).
  */
 @Composable
 fun ExpensesRoute(
@@ -162,14 +164,15 @@ fun ExpensesRoute(
     openAssets: AssetsTarget? = null,
     openFunds: FundsTarget? = null,
     editIncomeId: String? = null,
+    editDay: LocalDate? = null,
 ) {
     // A card's Edit lands here with the expense's month; jump there once per arrival. Spent in the
     // effect and saved, so recreating the Activity does not snap the user back to it.
-    var pendingMonth by rememberSaveable(editMonth) { mutableStateOf(editMonth?.toString()) }
-    LaunchedEffect(editMonth) {
+    var pendingMonth by rememberSaveable(editMonth, editDay) { mutableStateOf(editMonth?.toString()) }
+    LaunchedEffect(editMonth, editDay) {
         val month = pendingMonth
         pendingMonth = null
-        if (month != null) vm.showMonth(YearMonth.parse(month)) else vm.refreshIfUnloaded()
+        if (month != null) vm.showMonth(YearMonth.parse(month), editDay) else vm.refreshIfUnloaded()
     }
     var pendingEdit by rememberSaveable(editExpenseId) { mutableStateOf(editExpenseId) }
     var pendingIncome by rememberSaveable(editIncomeId) { mutableStateOf(editIncomeId) }

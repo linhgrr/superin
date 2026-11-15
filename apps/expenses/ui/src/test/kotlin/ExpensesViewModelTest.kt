@@ -328,6 +328,162 @@ class ExpensesViewModelTest {
             assertEquals(YearMonth.of(2026, 9), content(vm).month)
         }
 
+    // Final review I1: a card's key is a snapshot of the start day then in force; its day says which month holds it now.
+
+    /** A month with its own days, for a start day other than the 15th [period] draws. */
+    private fun days(key: String, from: String, to: String, current: String, start: Int) = month(
+        emptyList(),
+        tail = ""","month":"$key","from_day":"$from","to_day":"$to","start_day":$start,"current_month":"$current"""",
+    )
+
+    private val nov16 = { LocalDate.of(2026, 11, 16) }
+    private val nov10 = LocalDate.of(2026, 11, 10)
+
+    @Test
+    fun `a card's day before the answer's first day re-asks the month before, and lands there`() = runTest(dispatcher) {
+        // An older card (no periodFrom) for 10/11 names 2026-11; under day 15 that is 15/11 - 14/12.
+        val server = Server(
+            mapOf(
+                "2026-11" to month(emptyList(), tail = period("2026-11", "2026-11")),
+                "2026-10" to month(listOf(row("e1", "5", day = "2026-11-10")), tail = period("2026-10", "2026-11")),
+            ),
+            current = "2026-11",
+        )
+        val vm = vmOver(server, today = nov16)
+
+        vm.showMonth(YearMonth.of(2026, 11), anchor = nov10)
+        idle()
+
+        assertEquals(
+            listOf("GET $EXPENSES?month=2026-11&today=2026-11-16", "GET $EXPENSES?month=2026-10&today=2026-11-16"),
+            server.gets,
+        )
+        assertEquals(oct, content(vm).month)
+        assertEquals("e1", content(vm).items.single().id)
+    }
+
+    @Test
+    fun `a card's day after the answer's last day re-asks the month after, up to the current one`() =
+        runTest(dispatcher) {
+            // Minted under day 15 (periodFrom 15/10), read under day 1: 2026-10 is 1/10 - 31/10, and 10/11 is November's.
+            val server = Server(
+                mapOf(
+                    "2026-10" to days("2026-10", "2026-10-01", "2026-10-31", "2026-11", 1),
+                    "2026-11" to days("2026-11", "2026-11-01", "2026-11-30", "2026-11", 1),
+                ),
+                current = "2026-11",
+            )
+            val vm = vmOver(server, today = nov16)
+
+            vm.showMonth(oct, anchor = nov10)
+            idle()
+
+            assertEquals(
+                listOf("GET $EXPENSES?month=2026-10&today=2026-11-16", "GET $EXPENSES?month=2026-11&today=2026-11-16"),
+                server.gets,
+            )
+            assertEquals(YearMonth.of(2026, 11), content(vm).month)
+        }
+
+    @Test
+    fun `a card's day after the current month's last day re-asks nothing`() = runTest(dispatcher) {
+        // Not a real card (no expense is in the future), but the step must never pass the current month.
+        val server = Server(
+            mapOf("2026-11" to days("2026-11", "2026-11-01", "2026-11-30", "2026-11", 1)),
+            current = "2026-11",
+        )
+        val vm = vmOver(server, today = nov16)
+
+        vm.showMonth(YearMonth.of(2026, 11), anchor = LocalDate.of(2026, 12, 2))
+        idle()
+
+        assertEquals(1, server.gets.size)
+        assertEquals(YearMonth.of(2026, 11), content(vm).month)
+    }
+
+    @Test
+    fun `a card's day inside the answer's days asks once`() = runTest(dispatcher) {
+        val server =
+            Server(mapOf("2026-10" to month(emptyList(), tail = period("2026-10", "2026-11"))), current = "2026-11")
+        val vm = vmOver(server, today = nov16)
+
+        vm.showMonth(oct, anchor = nov10)
+        idle()
+
+        assertEquals(listOf("GET $EXPENSES?month=2026-10&today=2026-11-16"), server.gets)
+        assertEquals(oct, content(vm).month)
+    }
+
+    @Test
+    fun `an older server's answer has no days, so a card's day is not checked and the month is asked once`() =
+        runTest(dispatcher) {
+            val server = Server(mapOf("2026-11" to month(emptyList())), current = "2026-11")
+            val vm = vmOver(server, today = nov16)
+
+            vm.showMonth(YearMonth.of(2026, 11), anchor = LocalDate.of(2026, 10, 3))
+            idle()
+
+            assertEquals(1, server.gets.size)
+            assertEquals(YearMonth.of(2026, 11), content(vm).month)
+        }
+
+    @Test
+    fun `a card for the month on screen whose day is outside it still re-asks`() = runTest(dispatcher) {
+        val server = Server(
+            mapOf(
+                "2026-11" to month(emptyList(), tail = period("2026-11", "2026-11")),
+                "2026-10" to month(emptyList(), tail = period("2026-10", "2026-11")),
+            ),
+            current = "2026-11",
+        )
+        val vm = vmOver(server, today = nov16)
+        vm.refresh()
+        idle()
+
+        vm.showMonth(YearMonth.of(2026, 11), anchor = nov10)
+        idle()
+
+        assertEquals(oct, content(vm).month)
+        // Then a plain step does not carry the card's day along.
+        vm.nextMonth()
+        idle()
+        assertEquals(YearMonth.of(2026, 11), content(vm).month)
+    }
+
+    @Test
+    fun `a card for the month on screen whose day is inside it asks for nothing`() = runTest(dispatcher) {
+        val server =
+            Server(mapOf("2026-11" to month(emptyList(), tail = period("2026-11", "2026-11"))), current = "2026-11")
+        val vm = vmOver(server, today = nov16)
+        vm.refresh()
+        idle()
+
+        vm.showMonth(YearMonth.of(2026, 11), anchor = LocalDate.of(2026, 11, 15))
+        idle()
+
+        assertEquals(1, server.gets.size)
+    }
+
+    @Test
+    fun `a card's key past the current month and a day outside the answer still makes two GETs at most`() =
+        runTest(dispatcher) {
+            // Day 15 on 16/10: 2026-11 has not begun; its answer is 15/11 - 14/12, and 20/10 is before it.
+            val server = Server(
+                mapOf(
+                    "2026-11" to month(emptyList(), tail = period("2026-11", "2026-10")),
+                    "2026-10" to month(emptyList(), tail = period("2026-10", "2026-10")),
+                ),
+                current = "2026-10",
+            )
+            val vm = vmOver(server, today = { LocalDate.of(2026, 10, 20) })
+
+            vm.showMonth(YearMonth.of(2026, 11), anchor = LocalDate.of(2026, 10, 20))
+            idle()
+
+            assertEquals(2, server.gets.size)
+            assertEquals(oct, content(vm).month)
+        }
+
     @Test
     fun `the selected currency defaults to the one with the most expenses`() = runTest(dispatcher) {
         val server = Server(

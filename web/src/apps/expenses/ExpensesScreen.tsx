@@ -154,12 +154,14 @@ export type MonthStartEditor = { current: number; selected: number; attempted: b
  */
 export function ExpensesRoute({ platform, params }: { platform: PlatformContext; params: Record<string, string> }) {
   // A card lands here with its day: an expense card's `spentOn`, an income card's `day` (incomeTargetOf); the month is
-  // the user's month holding it, from the card's `periodFrom` (cardMonth, pay-period spec §5.1).
+  // the user's month holding it, from the card's `periodFrom` (cardMonth, pay-period spec §5.1). That is a snapshot of
+  // the start day then in force, so the day goes along as the anchor that settles the month shown (final review I1).
   const c = usePluginController(() => {
     const income = incomeTargetOf(params);
-    const day = dayOrNull(params.spentOn);
-    const month = income?.month ?? (day === null ? undefined : cardMonth(params, day));
-    return new ExpensesController(createExpensesApi(platform.http), undefined, month);
+    const spentOn = dayOrNull(params.spentOn);
+    const day = income?.day ?? spentOn;
+    const month = income?.month ?? (spentOn === null ? undefined : cardMonth(params, spentOn));
+    return new ExpensesController(createExpensesApi(platform.http), undefined, month, day ?? undefined);
   });
   const state = useControllerState(c);
   const translator = useT();

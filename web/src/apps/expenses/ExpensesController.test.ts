@@ -661,6 +661,123 @@ test("a card's month that is the current one also saves the current copy", async
   expect([...saved.keys()].sort()).toEqual(["expenses:2026-10", "expenses:current"]);
 });
 
+// Final review I1: a card's key is a snapshot of the start day then in force; its day says which month holds it now.
+
+/** A month with its own days, for a start day other than the 15th `period` draws. */
+const days = (key: string, from: string, to: string, current: string, start: number) =>
+  ({ month: key, from_day: from, to_day: to, start_day: start, current_month: current });
+const nov16 = () => "2026-11-16";
+
+/** A controller opened by a card on `key` with its day `anchor`, over `months`, as `server` answers them. */
+async function cardOver(months: Record<string, ReturnType<typeof page>>, key: string, anchor: string, today = nov16) {
+  const log: string[] = [];
+  const { http } = await fakeHttp(async (req) => {
+    const url = new URL(req.url);
+    log.push(`${req.method} ${url.pathname}${url.search}`);
+    return json(200, months[url.searchParams.get("month") ?? "2026-11"] ?? page([]));
+  });
+  return { c: new ExpensesController(createExpensesApi(http), today, key, anchor), gets: () => log.filter((l) => l.startsWith("GET")) };
+}
+
+test("a card's day before the answer's first day re-asks the month before, and lands there with its expense", async () => {
+  // An older card (no periodFrom) for 10/11 names 2026-11; under day 15 that is 15/11 - 14/12.
+  const { c, gets } = await cardOver({
+    "2026-11": { ...page([]), ...period("2026-11", "2026-11") },
+    "2026-10": { ...page([row("e1", "5", "USD", "2026-11-10")]), ...period("2026-10", "2026-11") },
+  }, "2026-11", "2026-11-10");
+  c.refreshIfUnloaded();
+  await flush();
+  expect(gets()).toEqual([`GET ${EXPENSES}?month=2026-11&today=2026-11-16`, `GET ${EXPENSES}?month=2026-10&today=2026-11-16`]);
+  // The screen's Edit opens the editor for an id in the loaded items (ExpensesRoute's pendingEdit).
+  expect(content(c)).toMatchObject({ month: "2026-10", items: [{ id: "e1" }] });
+});
+
+test("a card's day after the answer's last day re-asks the month after, up to the current one", async () => {
+  // Minted under day 15 (periodFrom 15/10), read under day 1: 2026-10 is 1/10 - 31/10, and 10/11 is November's.
+  const { c, gets } = await cardOver({
+    "2026-10": { ...page([]), ...days("2026-10", "2026-10-01", "2026-10-31", "2026-11", 1) },
+    "2026-11": { ...page([]), ...days("2026-11", "2026-11-01", "2026-11-30", "2026-11", 1) },
+  }, "2026-10", "2026-11-10");
+  c.refreshIfUnloaded();
+  await flush();
+  expect(gets()).toEqual([`GET ${EXPENSES}?month=2026-10&today=2026-11-16`, `GET ${EXPENSES}?month=2026-11&today=2026-11-16`]);
+  expect(content(c).month).toBe("2026-11");
+});
+
+test("a card's day after the current month's last day re-asks nothing", async () => {
+  const { c, gets } = await cardOver(
+    { "2026-11": { ...page([]), ...days("2026-11", "2026-11-01", "2026-11-30", "2026-11", 1) } }, "2026-11", "2026-12-02",
+  );
+  c.refreshIfUnloaded();
+  await flush();
+  expect(gets()).toHaveLength(1);
+  expect(content(c).month).toBe("2026-11");
+});
+
+test("a card's day inside the answer's days asks once", async () => {
+  const { c, gets } = await cardOver({ "2026-10": { ...page([]), ...period("2026-10", "2026-11") } }, "2026-10", "2026-11-10");
+  c.refreshIfUnloaded();
+  await flush();
+  expect(gets()).toEqual([`GET ${EXPENSES}?month=2026-10&today=2026-11-16`]);
+  expect(content(c).month).toBe("2026-10");
+});
+
+test("an older server's answer has no days, so a card's day is not checked and the month is asked once", async () => {
+  const { c, gets } = await cardOver({ "2026-11": page([]) }, "2026-11", "2026-10-03");
+  c.refreshIfUnloaded();
+  await flush();
+  expect(gets()).toHaveLength(1);
+  expect(content(c).month).toBe("2026-11");
+});
+
+test("a card's key past the current month and a day outside the answer still makes two GETs at most", async () => {
+  // Day 15 on 20/10: 2026-11 has not begun; its answer is 15/11 - 14/12, and 20/10 is before it.
+  const { c, gets } = await cardOver({
+    "2026-11": { ...page([]), ...period("2026-11", "2026-10") },
+    "2026-10": { ...page([]), ...period("2026-10", "2026-10") },
+  }, "2026-11", "2026-10-20", () => "2026-10-20");
+  c.refreshIfUnloaded();
+  await flush();
+  expect(gets()).toHaveLength(2);
+  expect(content(c).month).toBe("2026-10");
+});
+
+test("once a card's month landed, its day is not carried into the next step", async () => {
+  const { c, gets } = await cardOver({
+    "2026-11": { ...page([]), ...period("2026-11", "2026-11") },
+    "2026-10": { ...page([]), ...period("2026-10", "2026-11") },
+  }, "2026-11", "2026-11-10");
+  c.refreshIfUnloaded();
+  await flush();
+  c.nextMonth();
+  await flush();
+  expect(gets()).toHaveLength(3);
+  expect(content(c).month).toBe("2026-11");
+});
+
+test("a card's month that its day moved is saved under the key that landed, not the card's", async () => {
+  const saved = memSnapshots();
+  const { c } = await cardOver({
+    "2026-11": { ...page([]), ...period("2026-11", "2026-11") },
+    "2026-10": { ...page([row("e1", "5", "USD", "2026-11-10")]), ...period("2026-10", "2026-11") },
+  }, "2026-11", "2026-11-10");
+  c.refreshIfUnloaded();
+  await flush();
+  expect([...saved.keys()]).toEqual(["expenses:2026-10"]);
+  expect(saved.get("expenses:2026-10")).toMatchObject({ value: { month: "2026-10", items: [{ id: "e1" }] } });
+});
+
+test("a card's month that its day moved onto the current one is saved as the current copy", async () => {
+  const saved = memSnapshots();
+  const { c } = await cardOver({
+    "2026-10": { ...page([]), ...days("2026-10", "2026-10-01", "2026-10-31", "2026-11", 1) },
+    "2026-11": { ...page([]), ...days("2026-11", "2026-11-01", "2026-11-30", "2026-11", 1) },
+  }, "2026-10", "2026-11-10");
+  c.refreshIfUnloaded();
+  await flush();
+  expect([...saved.keys()]).toEqual(["expenses:current"]);
+});
+
 test("the month read sends the device's day and carries the budgets", async () => {
   const { c, gets } = await server({ "2026-10": page([], [], [], [budget("VND", { active: true, spent: "500000" })]) });
   c.refresh();

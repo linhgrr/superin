@@ -1475,8 +1475,11 @@ export function incomeCardOf(card: components["schemas"]["ChatCard"]): IncomeCar
   return { incomeId, title, amount, currency, day, left, event, cardId: card.id ?? null };
 }
 
-/** ExpensesAppEntry.kt IncomeTarget: Spending on `month` ("YYYY-MM"), with `income`'s sheet once it is loaded. */
-export type IncomeTarget = { income: string; month: string };
+/**
+ * ExpensesAppEntry.kt IncomeTarget: Spending on `month` ("YYYY-MM"), with `income`'s sheet once it is loaded. `day` is
+ * the income's own, which corrects `month` once the start day has changed since the card (final review I1).
+ */
+export type IncomeTarget = { income: string; month: string; day: string };
 
 /**
  * An income card's params (`incomeId` and `day`, parallel to an expense card's `expenseId` and `spentOn`), else null.
@@ -1486,7 +1489,7 @@ export function incomeTargetOf(params: Readonly<Record<string, string>>): Income
   if (!INCOME_EVENTS.includes(params.event ?? "")) return null;
   const income = params.incomeId || null;
   const day = dayOrNull(params.day);
-  return income !== null && day !== null ? { income, month: cardMonth(params, day) } : null;
+  return income !== null && day !== null ? { income, month: cardMonth(params, day), day } : null;
 }
 
 /** ExpensesAppEntry.kt FundsTarget (spec §4.4): a goal whose sheet opens once it is in the loaded view. */
@@ -1592,11 +1595,14 @@ export const monthStartCanSave = (selected: number, current: number): boolean =>
 
 /**
  * The sheet's Save while `pending` (its PUT is out): disabled and busy, and the sheet does not ask "Discard changes?"
- * for a choice already on its way; the answer closes the sheet, or a failure gives the choice back.
+ * for a choice already on its way; the answer closes the sheet, or a failure gives the choice back. `picking`: the days
+ * and "Last day" take no pick while it is out, which the answer would silently drop (final review M3).
  */
-export function monthStartSaveState(selected: number, current: number, pending: boolean): { enabled: boolean; busy: boolean; dirty: boolean } {
+export function monthStartSaveState(
+  selected: number, current: number, pending: boolean,
+): { enabled: boolean; busy: boolean; dirty: boolean; picking: boolean } {
   const changed = monthStartCanSave(selected, current);
-  return { enabled: changed && !pending, busy: pending, dirty: changed && !pending };
+  return { enabled: changed && !pending, busy: pending, dirty: changed && !pending, picking: !pending };
 }
 
 /** The "Last day" chip shows selected whenever 31 is: they are one choice. */

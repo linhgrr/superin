@@ -122,8 +122,12 @@ export abstract class PluginController<C> extends Observable<ScreenState<C>> {
   /** `guarded` as the screen's one load: it supersedes the load before it, and `block`'s signal also
    *  aborts when a later load starts, so a stale response is dropped at its next signal check. Never refused
    *  offline: a load that fails offline over content keeps it, quietly. A first load paints the saved copy
-   *  (snapshotKey) before it asks, and a load that lands saves what it shows. */
-  protected async launchLoad(block: (signal: AbortSignal) => Promise<void>, { reload = false } = {}): Promise<boolean> {
+   *  (snapshotKey) before it asks, and a load that lands saves what it shows: under that key, or under the one
+   *  `landedKey` names once `block` is done, when the content it landed on is not the one that key names. */
+  protected async launchLoad(
+    block: (signal: AbortSignal) => Promise<void>,
+    { reload = false, landedKey }: { reload?: boolean; landedKey?: (started: string) => string } = {},
+  ): Promise<boolean> {
     this.loadJob?.abort();
     const job = new AbortController();
     this.loadJob = job;
@@ -141,7 +145,9 @@ export abstract class PluginController<C> extends Observable<ScreenState<C>> {
         if (saved !== undefined && this.state.kind === "loading") this.set({ kind: "data", value: saved });
       }
       const ok = await this.attempt(() => block(job.signal), { reload, current: () => !job.signal.aborted }, true);
-      if (ok && key !== null && this.state.kind === "data") void writeSnapshot(key, this.snapshotOf(this.state.value), epoch);
+      if (ok && key !== null && this.state.kind === "data") {
+        void writeSnapshot(landedKey ? landedKey(key) : key, this.snapshotOf(this.state.value), epoch);
+      }
       return ok;
     } finally {
       if (this.loadJob === job) this.loadJob = null;

@@ -62,6 +62,9 @@ private const val WEEK = 7
 /** The day that stands for "each month's last day": 31 falls back to it in every shorter month (spec §1, decision 3). */
 internal const val LAST_DAY = 31
 
+/** M3's disabled content alpha, as CapsuleChip's: the days and "Last day" while a Save is out. */
+private const val DISABLED_ALPHA = 0.38f
+
 /** The busy circle in Save: about a text line tall. */
 private val SavingMark = 16.dp
 
@@ -90,20 +93,30 @@ internal fun periodPreview(startDay: Int, today: LocalDate): Pair<LocalDate, Loc
     return start(key) to start(key.plusMonths(1)).minusDays(1)
 }
 
-/** The sheet's Save: whether it can be pressed, whether it shows busy, and whether leaving asks to discard. */
+/**
+ * The sheet's Save: whether it can be pressed, whether it shows busy, and whether leaving asks to discard; and whether
+ * the days and "Last day" take a pick.
+ */
 internal data class MonthStartSaveState(
     val enabled: Boolean,
     val busy: Boolean,
     val dirty: Boolean,
+    val picking: Boolean,
 )
 
 /**
  * Save while [pending] (its PUT is out, or waits behind another write): disabled and busy, and leaving the sheet does
- * not ask "Discard changes?" for a choice already on its way. The same rule as the web sheet's `monthStartSaveState`.
+ * not ask "Discard changes?" for a choice already on its way. The days and "Last day" take no pick then, which the
+ * answer would silently drop (final review M3). The same rule as the web sheet's `monthStartSaveState`.
  */
 internal fun monthStartSaveState(selected: Int, current: Int, pending: Boolean): MonthStartSaveState {
     val changed = selected != current
-    return MonthStartSaveState(enabled = changed && !pending, busy = pending, dirty = changed && !pending)
+    return MonthStartSaveState(
+        enabled = changed && !pending,
+        busy = pending,
+        dirty = changed && !pending,
+        picking = !pending,
+    )
 }
 
 /** The busy mark inside Save. */
@@ -168,8 +181,9 @@ internal fun MonthStartSheet(
                 label = stringResource(R.string.expenses_month_start_last_day),
                 modifier = MonthStartEdge,
                 singleChoice = true,
+                enabled = save.picking,
             )
-            DayGrid(selected, onSelect = { selected = it })
+            DayGrid(selected, save.picking, onSelect = { selected = it })
             // The note names the concrete fallback for 29 to 31, cross-faded as the selection moves in and out of them.
             val fallback = nextFallback(selected, today)
             val note = if (fallback == null) {
@@ -188,13 +202,13 @@ internal fun MonthStartSheet(
     }
 }
 
-/** The days 1 to 31, a week to a row, one of them selected. */
+/** The days 1 to 31, a week to a row, one of them selected; none takes a tap unless [enabled]. */
 @Composable
-private fun DayGrid(selected: Int, onSelect: (Int) -> Unit) {
+private fun DayGrid(selected: Int, enabled: Boolean, onSelect: (Int) -> Unit) {
     Column(MonthStartEdge.fillMaxWidth().selectableGroup()) {
         (1..LAST_DAY).chunked(WEEK).forEach { week ->
             Row(Modifier.fillMaxWidth()) {
-                week.forEach { day -> DayCell(day, day == selected, { onSelect(day) }, Modifier.weight(1f)) }
+                week.forEach { day -> DayCell(day, day == selected, enabled, { onSelect(day) }, Modifier.weight(1f)) }
                 // The last row's empty cells keep its days in their columns.
                 repeat(WEEK - week.size) { Spacer(Modifier.weight(1f)) }
             }
@@ -204,17 +218,18 @@ private fun DayGrid(selected: Int, onSelect: (Int) -> Unit) {
 
 /**
  * One day: a circle that fills as it is selected and empties as it is left, never snapping. The chip's colours, so 31
- * and "Last day" read as the one choice they are.
+ * and "Last day" read as the one choice they are; disabled, its number eases to the chip's disabled alpha.
  */
 @Composable
-private fun DayCell(day: Int, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun DayCell(day: Int, selected: Boolean, enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val c = SuperinTheme.colors
     val fill = animatedColor(if (selected) c.tintSoft else Color.Transparent, "dayFill")
-    val ink = animatedColor(if (selected) c.tint else c.label, "dayInk")
+    val tone = if (selected) c.tint else c.label
+    val ink = animatedColor(if (enabled) tone else tone.copy(alpha = DISABLED_ALPHA), "dayInk")
     Box(
         modifier
             .heightIn(min = 48.dp)
-            .selectable(selected, role = Role.RadioButton, onClick = onClick),
+            .selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Box(Modifier.size(DayCircle).clip(CircleShape).background(fill), contentAlignment = Alignment.Center) {

@@ -68,6 +68,10 @@ data class ExpensesContent(
     val selectedTotal: CurrencyTotal? get() = totals.firstOrNull { it.currency == selectedCurrency }
     val previousTotal: CurrencyTotal? get() = previousTotals.firstOrNull { it.currency == selectedCurrency }
     val canGoNext: Boolean get() = month < currentMonth
+
+    /** Whether [day] is in this month; true for no day, or with no days from an older server, which cannot say. */
+    internal fun holds(day: LocalDate?): Boolean =
+        day == null || fromDay == null || toDay == null || day in fromDay..toDay
 }
 
 class ExpensesViewModel(private val api: ExpensesApi, private val today: () -> LocalDate = LocalDate::now) :
@@ -77,6 +81,10 @@ class ExpensesViewModel(private val api: ExpensesApi, private val today: () -> L
 
     // Null until the first answer names it: the server works out the current month from the user's start day.
     private var month: YearMonth? = null
+
+    // A chat card's day, until a load lands: its key is a snapshot of the start day then in force, and the day says
+    // which month holds it now (final review I1); see settled().
+    private var anchor: LocalDate? = null
     private var chosenCurrency: String? = null
 
     // Cancelled by every newer load or mutation, so a slower, older GET can never land last.
@@ -128,12 +136,16 @@ class ExpensesViewModel(private val api: ExpensesApi, private val today: () -> L
      * loaded one alone goes stale once the user's month rolls over while this ViewModel lives, and would swallow a
      * card's month that has since begun; no current key is ever past today's calendar month, so that one never does.
      * With nothing loaded yet (a chat card's month on arrival) the key goes out as given, and the answer clamps it.
+     *
+     * [anchor] is a card's own day: the answer for the key is checked against it, and the month before or after is read
+     * instead when it does not hold the day. The month already on screen is asked again unless it holds it.
      */
-    fun showMonth(target: YearMonth) {
-        val current = (state.value as? ScreenState.Data)?.value?.currentMonth
-        val clamped = current?.let { minOf(target, maxOf(it, YearMonth.from(today()))) } ?: target
-        if (clamped == month && state.value is ScreenState.Data) return
+    fun showMonth(target: YearMonth, anchor: LocalDate? = null) {
+        val loaded = (state.value as? ScreenState.Data)?.value
+        val clamped = loaded?.let { minOf(target, maxOf(it.currentMonth, YearMonth.from(today()))) } ?: target
+        if (clamped == month && loaded != null && loaded.holds(anchor)) return
         month = clamped
+        this.anchor = anchor
         refresh()
     }
 
@@ -240,17 +252,20 @@ class ExpensesViewModel(private val api: ExpensesApi, private val today: () -> L
     private fun load(reload: Boolean) {
         loadJob?.cancel()
         val target = month
+        val anchor = anchor
         loadJob = launchGuarded(reload) {
             try {
                 var asked = target
                 var page = api.month(asked, today())
-                // A card's month asked before anything loaded can lie past the user's current one: read that instead.
-                if (page.key(asked) > page.current()) {
-                    asked = page.current()
+                // One more GET at most: the month the answer says to read instead.
+                val settled = page.settled(asked, anchor)
+                if (settled != page.key(asked)) {
+                    asked = settled
                     page = api.month(asked, today())
                 }
                 val shown = page.key(asked)
                 month = shown
+                this.anchor = null
                 show(shown, page.current(), page)
             } catch (e: CancellationException) {
                 throw e
@@ -281,6 +296,25 @@ class ExpensesViewModel(private val api: ExpensesApi, private val today: () -> L
         this.month?.let(YearMonth::parse) ?: asked ?: YearMonth.from(today())
 
     private fun ExpenseMonth.current(): YearMonth = currentMonth?.let(YearMonth::parse) ?: YearMonth.from(today())
+
+    /**
+     * The key to read instead of this answer's, or the answer's own. A card's month asked before anything loaded can lie
+     * past the user's current one: that one instead. A card's [anchor] before the answer's first day is the month
+     * before's, after its last day the month after's, never past the current one (final review I1). A server older than
+     * the start day sends no days, and the anchor goes unchecked.
+     */
+    private fun ExpenseMonth.settled(asked: YearMonth?, anchor: LocalDate?): YearMonth {
+        val key = key(asked)
+        val from = fromDay?.let(LocalDate::parse)
+        val to = toDay?.let(LocalDate::parse)
+        val step = when {
+            anchor == null || from == null || to == null -> key
+            anchor < from -> key.minusMonths(1)
+            anchor > to -> key.plusMonths(1)
+            else -> key
+        }
+        return minOf(step, current())
+    }
 
     // Not `apply`: a member by that name would shadow the stdlib scope function in this class.
     private fun show(shown: YearMonth, current: YearMonth, page: ExpenseMonth) {

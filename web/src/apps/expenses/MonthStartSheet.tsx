@@ -24,7 +24,8 @@ const DAYS = Array.from({ length: LAST_DAY }, (_, i) => i + 1);
  * @param current the stored start day: the selection opens on it, and Save stays disabled while it is still selected.
  * @param today the device's day, which the note's fallback month and the preview count from.
  * @param error a failed Save, drawn here because the scrim hides the screen's snackbar; passed only once one was tried.
- * @param pending a Save is out: Save is dimmed, disabled and busy, and dismissing asks nothing (monthStartSaveState).
+ * @param pending a Save is out: Save is dimmed, disabled and busy, the days and "Last day" are dimmed and take no pick,
+ *   and dismissing asks nothing (monthStartSaveState).
  */
 export function MonthStartSheet({ open, current, selected, pending, today, error, onSelect, onSave, onDismiss }: {
   open: boolean;
@@ -66,10 +67,17 @@ export function MonthStartSheet({ open, current, selected, pending, today, error
         {/* First: "cuối tháng" is how many people are paid, and it saves them reasoning about 31. A toggle, not a
             second radio group: it is pressed whenever 31, one of the grid's radios, is checked. */}
         <div className="flex px-4 pt-2">
-          <CapsuleChip selected={lastDaySelected(selected)} onClick={() => onSelect(LAST_DAY)} label={t("expenses_month_start_last_day")} />
+          <CapsuleChip
+            selected={lastDaySelected(selected)}
+            onClick={() => onSelect(LAST_DAY)}
+            label={t("expenses_month_start_last_day")}
+            disabled={!save.picking}
+          />
         </div>
         <div role="radiogroup" aria-label={title} className="grid grid-cols-7 px-4 pt-1">
-          {DAYS.map((day) => <DayCell key={day} day={day} selected={day === selected} onClick={() => onSelect(day)} />)}
+          {DAYS.map((day) => (
+            <DayCell key={day} day={day} selected={day === selected} disabled={!save.picking} onClick={() => onSelect(day)} />
+          ))}
         </div>
         {/* The note names the concrete fallback for 29 to 31, cross-faded as the selection moves in and out of them. */}
         <SwapLine text={monthStartNote(selected, today, translator)} className="px-4 pt-3" />
@@ -84,11 +92,18 @@ export function MonthStartSheet({ open, current, selected, pending, today, error
 
 /**
  * One day: a 40px circle in a 48px row that fills as it is selected and empties as it is left, never snapping. The
- * chip's colours, so 31 and "Last day" read as the one choice they are.
+ * chip's colours, so 31 and "Last day" read as the one choice they are; disabled, dimmed as the chip is.
  */
-function DayCell({ day, selected, onClick }: { day: number; selected: boolean; onClick(): void }) {
+function DayCell({ day, selected, disabled, onClick }: { day: number; selected: boolean; disabled: boolean; onClick(): void }) {
   return (
-    <button type="button" role="radio" aria-checked={selected} onClick={onClick} className="grid min-h-12 place-items-center">
+    <button
+      type="button"
+      role="radio"
+      aria-checked={selected}
+      disabled={disabled}
+      onClick={onClick}
+      className="grid min-h-12 place-items-center transition-opacity duration-200 disabled:opacity-38"
+    >
       <span
         className={`grid size-10 place-items-center rounded-full text-body-large transition-colors duration-200 ${
           selected ? "bg-tint-soft text-tint" : "bg-transparent text-label"

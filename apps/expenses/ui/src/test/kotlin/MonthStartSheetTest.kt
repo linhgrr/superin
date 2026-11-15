@@ -1,6 +1,9 @@
 package com.superin.apps.expenses
 
 import androidx.annotation.StringRes
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -104,20 +107,42 @@ class MonthStartSheetTest {
 
     @Test
     fun `the save state is enabled only for a changed day with nothing in flight`() {
-        fun state(enabled: Boolean, busy: Boolean, dirty: Boolean) = MonthStartSaveState(enabled, busy, dirty)
-        assertEquals(state(false, false, false), monthStartSaveState(15, 15, false))
-        assertEquals(state(true, false, true), monthStartSaveState(20, 15, false))
-        // Pending: disabled and busy, and no longer a draft to discard.
-        assertEquals(state(false, true, false), monthStartSaveState(20, 15, true))
+        fun state(enabled: Boolean, busy: Boolean, dirty: Boolean, picking: Boolean) =
+            MonthStartSaveState(enabled, busy, dirty, picking)
+        assertEquals(state(false, false, false, true), monthStartSaveState(15, 15, false))
+        assertEquals(state(true, false, true, true), monthStartSaveState(20, 15, false))
+        // Pending: disabled and busy, no longer a draft to discard, and no new pick a Save on its way would drop.
+        assertEquals(state(false, true, false, false), monthStartSaveState(20, 15, true))
     }
 
     @Test
     fun `Save is disabled and busy while saving, though the day changed`() {
-        sheet(current = 1, saving = true)
+        var saving by mutableStateOf(false)
+        compose.setContent {
+            SuperinTheme { MonthStartSheet(1, NOV_20, null, saving, onSave = {}, onDismiss = {}) }
+        }
         compose.onNodeWithText("15").performClick()
+        saving = true
 
         save().assertIsNotEnabled()
         compose.onNodeWithTag(MONTH_START_SAVING_TAG, useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `the days and Last day take no pick while saving, so none is silently dropped`() {
+        sheet(current = 1, saving = true)
+
+        compose.onNodeWithText("15").assertIsNotEnabled().performClick()
+        compose.onNodeWithText("15").assertIsNotSelected()
+        compose.onNodeWithText("1").assertIsSelected()
+        compose.onNodeWithText(string(R.string.expenses_month_start_last_day)).assertIsNotEnabled()
+    }
+
+    @Test
+    fun `the days and Last day take picks when not saving`() {
+        sheet(current = 1)
+        compose.onNodeWithText("15").assertIsEnabled()
+        compose.onNodeWithText(string(R.string.expenses_month_start_last_day)).assertIsEnabled()
     }
 
     @Test

@@ -100,7 +100,8 @@ const CURRENT_COPY = "expenses:current";
 
 /**
  * ExpensesViewModel.kt, line for line. `today` is the device's calendar day ("YYYY-MM-DD"); `initialMonth`
- * ("YYYY-MM") is the month a chat card opens on.
+ * ("YYYY-MM") is the month a chat card opens on, and `anchor` ("YYYY-MM-DD") the card's own day, which settles the
+ * month shown (final review I1; see settledOf).
  */
 export class ExpensesController extends PluginController<ExpensesContent> {
   // The key asked for; null asks for the current one, which only the server can name (pay-period spec §5.1).
@@ -112,16 +113,21 @@ export class ExpensesController extends PluginController<ExpensesContent> {
   private write: Promise<unknown> | null = null;
   // The start-day PUT in flight, if any; see setStartDay().
   private settingStartDay = false;
+  // A chat card's day, until a load lands: its key is a snapshot of the start day then in force, and the day says
+  // which month holds it now (final review I1); see settledOf().
+  private anchor: string | null;
 
   constructor(
     private readonly api: ExpensesApi,
     private readonly today: () => string = () => ymdIn(Date.now(), deviceTimeZone()),
     initialMonth?: string,
+    anchor?: string,
   ) {
     super(EXPENSES_MESSAGES);
     // A chat card's month, asked for as given: no current month is known before an answer names one, and the
     // answer clamps it (load). The first load (refreshIfUnloaded) shows it.
     this.month = initialMonth ?? null;
+    this.anchor = anchor ?? null;
   }
 
   /**
@@ -166,6 +172,8 @@ export class ExpensesController extends PluginController<ExpensesContent> {
     const clamped = ceiling !== null && target > ceiling ? ceiling : target;
     if (clamped === this.month && this.state.kind === "data") return;
     this.month = clamped;
+    // A step of the user's own: a card's day that has not landed yet no longer applies.
+    this.anchor = null;
     this.refresh();
   }
 
@@ -314,18 +322,27 @@ export class ExpensesController extends PluginController<ExpensesContent> {
   /** The one GET: `launchLoad` supersedes any older one, so a slower, older GET can never land last. */
   private load(reload: boolean): void {
     const target = this.month;
+    const anchor = this.anchor;
     // What launchLoad saves under, read as it does, before the request.
     const savedAs = canSnapshot() ? this.snapshotKey() : null;
     const epoch = snapshotEpoch();
+    // Where the copy goes when a card's day moved the month: the key that landed, not the card's (final review I1).
+    let movedTo: string | null = null;
+    const landedKey = (started: string) => movedTo ?? started;
     void this.launchLoad(async (signal) => {
       let asked = target;
       let page: ExpenseMonth;
       try {
         page = await this.api.month(asked, this.today());
-        // A card's month asked before anything loaded can lie past the user's current one: read that instead.
-        if (!signal.aborted && this.keyOf(page, asked) > this.currentOf(page)) {
-          asked = this.currentOf(page);
+        // One more GET at most: the month the answer says to read instead.
+        const first = this.keyOf(page, asked);
+        const settled = this.settledOf(page, asked, anchor);
+        if (!signal.aborted && settled !== first) {
+          // The anchor's step, not only the current month's clamp: the copy goes under the key that lands.
+          const moved = this.stepOf(page, asked, anchor) !== first;
+          asked = settled;
           page = await this.api.month(asked, this.today());
+          if (moved) movedTo = this.copyOf(this.keyOf(page, asked), this.currentOf(page));
         }
       } catch (e) {
         // A failed switch leaves the old month on screen; month must keep matching it. A load a newer one
@@ -337,13 +354,45 @@ export class ExpensesController extends PluginController<ExpensesContent> {
       const shown = this.keyOf(page, asked);
       const current = this.currentOf(page);
       this.month = shown;
+      this.anchor = null;
       this.show(shown, current, page);
       // A key asked before the current month was known (a card's on arrival, or one the answer clamped) that turns out
       // to be the current one: its own copy is saved by launchLoad, and the current copy a cold open reads here.
-      if (savedAs !== null && savedAs !== CURRENT_COPY && shown === current && this.state.kind === "data") {
+      const savedTo = savedAs === null ? null : landedKey(savedAs);
+      if (savedTo !== null && savedTo !== CURRENT_COPY && shown === current && this.state.kind === "data") {
         void writeSnapshot(CURRENT_COPY, this.state.value, epoch);
       }
-    }, { reload });
+    }, { reload, landedKey });
+  }
+
+  /** The offline copy's key for the month `shown`, by snapshotKey's rule. */
+  private copyOf(shown: string, current: string): string {
+    return shown === current ? CURRENT_COPY : `expenses:${shown}`;
+  }
+
+  /**
+   * A card's `anchor` against the answer's days: the month before for a day before its first, the month after for one
+   * after its last, else the answer's own key. A server older than the start day sends no days: unchecked.
+   */
+  private stepOf(page: ExpenseMonth, asked: string | null, anchor: string | null): string {
+    const key = this.keyOf(page, asked);
+    const from = page.from_day ?? null;
+    const to = page.to_day ?? null;
+    if (anchor === null || from === null || to === null) return key;
+    if (anchor < from) return addMonths(key, -1);
+    if (anchor > to) return addMonths(key, 1);
+    return key;
+  }
+
+  /**
+   * The key to read instead of this answer's, or the answer's own (ExpensesViewModel.kt settled): the anchor's step,
+   * never past the current one. So a card's month asked before anything loaded that lies past the user's current one
+   * reads that instead.
+   */
+  private settledOf(page: ExpenseMonth, asked: string | null, anchor: string | null): string {
+    const step = this.stepOf(page, asked, anchor);
+    const current = this.currentOf(page);
+    return step > current ? current : step;
   }
 
   // The month an answer is for. It names it, the first load's too; a server older than the start day names none and
