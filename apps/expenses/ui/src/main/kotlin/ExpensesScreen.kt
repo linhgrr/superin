@@ -233,6 +233,7 @@ fun ExpensesRoute(
         onDeleteIncome = vm::deleteIncome,
         onRestoreIncome = vm::restoreIncome,
         onSetStartDay = vm::setStartDay,
+        startDaySaving = vm.startDaySaving.collectAsStateWithLifecycle().value,
     )
 }
 
@@ -274,6 +275,7 @@ fun ExpensesRoute(
  * @param onDeleteIncome hands back what DELETE returned, which is what Undo sends to [onRestoreIncome].
  * @param onSetStartDay sets the day the user's months start on and hands back the change, whose `previousStartDay` is
  *   what Undo sends back through it (pay-period spec §5.3).
+ * @param startDaySaving whether that call is waiting on the server (or on a write ahead of it): the sheet's busy Save.
  */
 @Composable
 fun ExpensesScreen(
@@ -339,6 +341,7 @@ fun ExpensesScreen(
     onDeleteIncome: (String, (IncomeOut) -> Unit) -> Unit = { _, _ -> },
     onRestoreIncome: (IncomeOut) -> Unit = {},
     onSetStartDay: (Int, (ExpenseSettingsChange) -> Unit) -> Unit = { _, _ -> },
+    startDaySaving: Boolean = false,
 ) {
     val locale = LocalConfiguration.current.locales[0]
     val data = state as? ScreenState.Data
@@ -1179,6 +1182,7 @@ fun ExpensesScreen(
             today = today,
             // Read off the state: the sheet's scrim hides the snackbar, and a failed save never closes it.
             error = if (monthStartAttempted) data?.error else null,
+            saving = startDaySaving,
             onSave = ::setStartDay,
             onDismiss = ::closeMonthStart,
         )

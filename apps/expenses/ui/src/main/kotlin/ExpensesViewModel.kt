@@ -88,6 +88,11 @@ class ExpensesViewModel(private val api: ExpensesApi, private val today: () -> L
     // The start-day PUT in flight, if any; see setStartDay().
     private var startDayJob: Job? = null
 
+    private val _startDaySaving = MutableStateFlow(false)
+
+    /** True from the Save tap until the start-day answer lands or fails: the month-start sheet's busy Save. */
+    val startDaySaving: StateFlow<Boolean> = _startDaySaving
+
     private inline fun launchGuarded(reload: Boolean = false, crossinline block: suspend () -> Unit): Job =
         viewModelScope.launch {
             try {
@@ -137,7 +142,12 @@ class ExpensesViewModel(private val api: ExpensesApi, private val today: () -> L
     }
 
     fun nextMonth() {
-        month?.let { showMonth(it.plusMonths(1)) }
+        val shown = month ?: return
+        // At or past the loaded current month there is no next one: asking would send a GET the answer clamps back, and
+        // the screen would reload the month it already shows (the user's month lags the calendar's before their day).
+        val current = (state.value as? ScreenState.Data)?.value?.currentMonth
+        if (current != null && shown >= current) return
+        showMonth(shown.plusMonths(1))
     }
 
     fun selectCurrency(code: String) {
@@ -210,11 +220,17 @@ class ExpensesViewModel(private val api: ExpensesApi, private val today: () -> L
     fun setStartDay(day: Int, onDone: (ExpenseSettingsChange) -> Unit = {}) {
         if (startDayJob?.isActive == true) return
         val before = mutation
+        // Saving from the tap: the wait for that write is part of it, as the PUT is.
+        _startDaySaving.value = true
         val job = launchGuarded {
-            before?.join()
-            val change = api.putSettings(day, today())
-            month = null
-            onDone(change)
+            try {
+                before?.join()
+                val change = api.putSettings(day, today())
+                month = null
+                onDone(change)
+            } finally {
+                _startDaySaving.value = false
+            }
             load(reload = false)
         }
         startDayJob = job

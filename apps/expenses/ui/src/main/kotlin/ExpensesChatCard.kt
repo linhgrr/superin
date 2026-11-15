@@ -87,14 +87,17 @@ internal fun cardMonth(params: Map<String, String>, day: LocalDate): YearMonth =
     YearMonth.from(periodOf(params)?.first ?: day)
 
 /** Whether [today] is in the card's month: null without a readable `periodFrom`/`periodTo` (the caller then falls back). */
-internal fun inPeriod(params: Map<String, String>, today: LocalDate): Boolean? =
-    inPeriod(periodOf(params)?.first, periodOf(params)?.second, today)
+internal fun inPeriod(params: Map<String, String>, today: LocalDate): Boolean? {
+    val period = periodOf(params)
+    return inPeriod(period?.first, period?.second, today)
+}
 
 internal fun inPeriod(from: LocalDate?, to: LocalDate?, today: LocalDate): Boolean? =
     if (from == null || to == null) null else today in from..to
 
 internal fun expenseCardOf(card: ChatCard): ExpenseCard? {
     val p = card.params.orEmpty()
+    val period = periodOf(p)
     return ExpenseCard(
         expenseId = p["expenseId"] ?: return null,
         title = card.title,
@@ -109,8 +112,8 @@ internal fun expenseCardOf(card: ChatCard): ExpenseCard? {
         monthLimit = p["monthLimit"]?.takeIf { it.toBigDecimalOrNull() != null },
         event = if (p["event"] == "updated") ExpenseCardEvent.Updated else ExpenseCardEvent.Logged,
         cardId = card.id,
-        periodFrom = periodOf(p)?.first,
-        periodTo = periodOf(p)?.second,
+        periodFrom = period?.first,
+        periodTo = period?.second,
     )
 }
 
@@ -273,6 +276,7 @@ internal data class BudgetCard(
 /** A budget_set card with every field readable, else null (and the AppEntry falls back to the default card). */
 internal fun budgetCardOf(card: ChatCard): BudgetCard? {
     val p = card.params.orEmpty()
+    val period = periodOf(p)
     if (p["event"] != "budget_set") return null
     fun decimal(key: String) = p[key]?.takeIf { it.toBigDecimalOrNull() != null }
     return BudgetCard(
@@ -284,9 +288,23 @@ internal fun budgetCardOf(card: ChatCard): BudgetCard? {
         fromMonth = p["fromMonth"]?.let { runCatching { YearMonth.parse(it) }.getOrNull() } ?: return null,
         categoryCount = p["categoryCount"]?.toIntOrNull() ?: return null,
         cardId = card.id,
-        periodFrom = periodOf(p)?.first,
-        periodTo = periodOf(p)?.second,
+        periodFrom = period?.first,
+        periodTo = period?.second,
     )
+}
+
+/**
+ * The budget card's "From …" (spec §5.4): the period's first day when the user's month starts after the 1st, since such
+ * a month has no name of its own ("From Oct 15"); else, and on an older card, `fromMonth`'s name as before. Only a
+ * period of `fromMonth` itself is named, so the line never says another month than the budget's. As the web card's.
+ */
+internal fun budgetScopeFrom(card: BudgetCard, today: LocalDate, locale: Locale): String {
+    val from = card.periodFrom
+    return if (from != null && from.dayOfMonth != 1 && YearMonth.from(from) == card.fromMonth) {
+        periodDay(from, today, locale)
+    } else {
+        DateTimeFormatter.ofPattern("LLLL yyyy", locale).format(card.fromMonth)
+    }
 }
 
 /**
@@ -316,7 +334,7 @@ internal fun BudgetChatCard(card: BudgetCard, today: LocalDate, onOpen: (() -> U
             pluralStringResource(
                 R.plurals.expenses_card_budget_scope,
                 card.categoryCount,
-                DateTimeFormatter.ofPattern("LLLL yyyy", locale).format(card.fromMonth),
+                budgetScopeFrom(card, today, locale),
                 card.categoryCount,
             ),
             style = MaterialTheme.typography.bodyMedium,

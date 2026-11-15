@@ -215,6 +215,22 @@ class ExpensesViewModelTest {
     }
 
     @Test
+    fun `nextMonth asks for nothing while the shown month is the current one, even when it lags the calendar`() =
+        runTest(dispatcher) {
+            // Start day 15 on 2026-11-10: the user's current month is still 2026-10.
+            val server = Server(mapOf("2026-10" to month(emptyList(), tail = period("2026-10", "2026-10"))))
+            val vm = vmOver(server, today = { LocalDate.of(2026, 11, 10) })
+            vm.refresh()
+            idle()
+
+            vm.nextMonth()
+            idle()
+
+            assertEquals(1, server.gets.size)
+            assertEquals(oct, content(vm).month)
+        }
+
+    @Test
     fun `previousMonth steps the key back from the server's month`() = runTest(dispatcher) {
         val server = Server(
             mapOf(
@@ -842,6 +858,57 @@ class ExpensesViewModelTest {
             assertTrue(log.indexOf("PUT") > log.indexOf("POST"))
             assertEquals(1, done)
         }
+
+    @Test
+    fun `startDaySaving covers the wait for an in-flight write and the PUT, and ends with the answer`() =
+        runTest(dispatcher) {
+            val held = CompletableDeferred<Unit>()
+            val change = """{"start_day":15,"previous_start_day":1,"current_month":"2026-10",""" +
+                """"from_day":null,"to_day":null,"budgets_from":[]}"""
+            val http = platformHttp(dispatcher) { request ->
+                when (request.method) {
+                    HttpMethod.Post -> {
+                        held.await()
+                        respond(row("1", "14.00"), HttpStatusCode.OK, JSON_HEADERS)
+                    }
+                    HttpMethod.Put -> respond(change, HttpStatusCode.OK, JSON_HEADERS)
+                    else -> respond(month(emptyList()), HttpStatusCode.OK, JSON_HEADERS)
+                }
+            }
+            val vm = ExpensesViewModel(ExpensesApi(http), clock)
+            vm.refresh()
+            idle()
+            assertFalse(vm.startDaySaving.value)
+
+            vm.create(ExpenseIn("14.00", "USD", "Lunch", "food", "2026-10-05", fund = null))
+            dispatcher.scheduler.runCurrent()
+            vm.setStartDay(15)
+            dispatcher.scheduler.runCurrent()
+            // Waiting behind the expense already counts as saving.
+            assertTrue(vm.startDaySaving.value)
+
+            held.complete(Unit)
+            idle()
+            assertFalse(vm.startDaySaving.value)
+        }
+
+    @Test
+    fun `startDaySaving ends when the PUT fails`() = runTest(dispatcher) {
+        val http = platformHttp(dispatcher) { request ->
+            when (request.method) {
+                HttpMethod.Put -> respond("""{"detail":"bad"}""", HttpStatusCode.UnprocessableEntity, JSON_HEADERS)
+                else -> respond(month(emptyList()), HttpStatusCode.OK, JSON_HEADERS)
+            }
+        }
+        val vm = ExpensesViewModel(ExpensesApi(http), clock)
+        vm.refresh()
+        idle()
+
+        vm.setStartDay(15)
+        idle()
+
+        assertFalse(vm.startDaySaving.value)
+    }
 
     @Test
     fun `saving a budget PUTs every limit for the viewed month, then the month reloads`() = runTest(dispatcher) {

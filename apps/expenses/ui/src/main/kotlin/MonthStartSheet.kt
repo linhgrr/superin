@@ -2,6 +2,7 @@ package com.superin.apps.expenses
 
 import android.content.res.Resources
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.fadeIn
@@ -25,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -60,6 +62,9 @@ private const val WEEK = 7
 /** The day that stands for "each month's last day": 31 falls back to it in every shorter month (spec §1, decision 3). */
 internal const val LAST_DAY = 31
 
+/** The busy circle in Save: about a text line tall. */
+private val SavingMark = 16.dp
+
 /** A day's selection circle; its row keeps the 48 dp touch height. */
 private val DayCircle = 40.dp
 
@@ -85,6 +90,25 @@ internal fun periodPreview(startDay: Int, today: LocalDate): Pair<LocalDate, Loc
     return start(key) to start(key.plusMonths(1)).minusDays(1)
 }
 
+/** The sheet's Save: whether it can be pressed, whether it shows busy, and whether leaving asks to discard. */
+internal data class MonthStartSaveState(
+    val enabled: Boolean,
+    val busy: Boolean,
+    val dirty: Boolean,
+)
+
+/**
+ * Save while [pending] (its PUT is out, or waits behind another write): disabled and busy, and leaving the sheet does
+ * not ask "Discard changes?" for a choice already on its way. The same rule as the web sheet's `monthStartSaveState`.
+ */
+internal fun monthStartSaveState(selected: Int, current: Int, pending: Boolean): MonthStartSaveState {
+    val changed = selected != current
+    return MonthStartSaveState(enabled = changed && !pending, busy = pending, dirty = changed && !pending)
+}
+
+/** The busy mark inside Save. */
+internal const val MONTH_START_SAVING_TAG = "monthStartSaving"
+
 /**
  * The month-start sheet (pay-period spec §5.3): a "Last day" chip, the days 1 to 31 as a calendar-like grid, a note
  * that names the fallback month for 29 to 31, and a preview of this month's days under the selection. The selection
@@ -93,19 +117,21 @@ internal fun periodPreview(startDay: Int, today: LocalDate): Pair<LocalDate, Loc
  * @param current the stored start day: the selection opens on it, and Save stays disabled while it is still selected.
  * @param today the device's day, which the note's fallback month and the preview count from.
  * @param error a failed Save, drawn here because the scrim hides the screen's snackbar.
+ * @param saving whether a Save is waiting on the server: Save shows busy and the sheet leaves without asking.
  */
 @Composable
 internal fun MonthStartSheet(
     current: Int,
     today: LocalDate,
     error: UserMessage?,
+    saving: Boolean,
     onSave: (Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val locale = LocalConfiguration.current.locales[0]
     var selected by rememberSaveable(current) { mutableIntStateOf(current) }
-    val changed = selected != current
-    SuperinEditorSheet(dirty = changed, onDismiss = onDismiss) {
+    val save = monthStartSaveState(selected, current, saving)
+    SuperinEditorSheet(dirty = save.dirty, onDismiss = onDismiss) {
         Column(
             Modifier
                 .fillMaxWidth()
@@ -121,10 +147,20 @@ internal fun MonthStartSheet(
                 )
                 Button(
                     onClick = { onSave(selected) },
-                    enabled = changed,
+                    enabled = save.enabled,
                     shape = PillShape,
-                    colors = ButtonDefaults.buttonColors().animatedEnabled(changed),
-                ) { Text(stringResource(R.string.expenses_save)) }
+                    colors = ButtonDefaults.buttonColors().animatedEnabled(save.enabled),
+                ) {
+                    // The standard progress circle grows in beside the label while the answer is awaited.
+                    AnimatedVisibility(save.busy) {
+                        CircularProgressIndicator(
+                            Modifier.padding(end = Spacing.sm).size(SavingMark).testTag(MONTH_START_SAVING_TAG),
+                            color = LocalContentColor.current,
+                            strokeWidth = 2.dp,
+                        )
+                    }
+                    Text(stringResource(R.string.expenses_save))
+                }
             }
             CapsuleChip(
                 selected = selected == LAST_DAY,
@@ -251,11 +287,25 @@ private fun SwapLine(text: String) {
 @Preview(name = "Month start, light", showBackground = true, widthDp = 360, heightDp = 800)
 @Composable
 private fun MonthStartPreviewLight() = SuperinTheme(darkTheme = false) {
-    MonthStartSheet(current = 15, today = LocalDate.of(2026, 11, 20), error = null, onSave = {}, onDismiss = {})
+    MonthStartSheet(
+        current = 15,
+        today = LocalDate.of(2026, 11, 20),
+        error = null,
+        saving = false,
+        onSave = {},
+        onDismiss = {},
+    )
 }
 
 @Preview(name = "Month start, dark", showBackground = true, widthDp = 360, heightDp = 800)
 @Composable
 private fun MonthStartPreviewDark() = SuperinTheme(darkTheme = true) {
-    MonthStartSheet(current = 31, today = LocalDate.of(2026, 11, 20), error = null, onSave = {}, onDismiss = {})
+    MonthStartSheet(
+        current = 31,
+        today = LocalDate.of(2026, 11, 20),
+        error = null,
+        saving = false,
+        onSave = {},
+        onDismiss = {},
+    )
 }

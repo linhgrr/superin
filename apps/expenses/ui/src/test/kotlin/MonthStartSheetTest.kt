@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -77,8 +78,10 @@ class MonthStartSheetTest {
 
     // The sheet.
 
-    private fun sheet(current: Int = 1, onSave: (Int) -> Unit = {}) {
-        compose.setContent { SuperinTheme { MonthStartSheet(current, NOV_20, null, onSave, onDismiss = {}) } }
+    private fun sheet(current: Int = 1, saving: Boolean = false, onSave: (Int) -> Unit = {}) {
+        compose.setContent {
+            SuperinTheme { MonthStartSheet(current, NOV_20, null, saving, onSave, onDismiss = {}) }
+        }
     }
 
     private fun save() = compose.onNodeWithText(string(R.string.expenses_save))
@@ -97,6 +100,30 @@ class MonthStartSheetTest {
         save().assertIsEnabled().performClick()
 
         assertEquals(15, saved)
+    }
+
+    @Test
+    fun `the save state is enabled only for a changed day with nothing in flight`() {
+        fun state(enabled: Boolean, busy: Boolean, dirty: Boolean) = MonthStartSaveState(enabled, busy, dirty)
+        assertEquals(state(false, false, false), monthStartSaveState(15, 15, false))
+        assertEquals(state(true, false, true), monthStartSaveState(20, 15, false))
+        // Pending: disabled and busy, and no longer a draft to discard.
+        assertEquals(state(false, true, false), monthStartSaveState(20, 15, true))
+    }
+
+    @Test
+    fun `Save is disabled and busy while saving, though the day changed`() {
+        sheet(current = 1, saving = true)
+        compose.onNodeWithText("15").performClick()
+
+        save().assertIsNotEnabled()
+        compose.onNodeWithTag(MONTH_START_SAVING_TAG, useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `no busy mark when not saving`() {
+        sheet(current = 1)
+        compose.onNodeWithTag(MONTH_START_SAVING_TAG, useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test

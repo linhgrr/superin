@@ -833,4 +833,40 @@ class ExpensesChatCardTest {
         compose.onNodeWithText("Spent $616.50", useUnmergedTree = true).assertIsDisplayed()
         compose.onAllNodesWithText("Spent $616.50 · $14.20 a day left").assertCountEquals(0)
     }
+
+    private fun scopeBudget(periodFrom: String?, periodTo: String?) = BudgetCard(
+        currency = "USD",
+        totalLimit = "1000",
+        totalSpent = "616.50",
+        dailyLeft = null,
+        fromMonth = YearMonth.of(2026, 10),
+        categoryCount = 4,
+        cardId = "c1",
+        periodFrom = periodFrom?.let(LocalDate::parse),
+        periodTo = periodTo?.let(LocalDate::parse),
+    )
+
+    @Test
+    fun `the budget card's from line names the period's first day when the month starts after the 1st`() {
+        val budget = scopeBudget("2026-10-15", "2026-11-14")
+        compose.setContent { SuperinTheme { BudgetChatCard(budget, TODAY, onOpen = null) } }
+
+        compose.onNodeWithText("From Oct 15 · 4 categories", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `the budget card's from line is the month's name when the period starts on the 1st`() {
+        val budget = scopeBudget("2026-10-01", "2026-10-31")
+        compose.setContent { SuperinTheme { BudgetChatCard(budget, TODAY, onOpen = null) } }
+
+        compose.onNodeWithText("From October 2026 · 4 categories", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `the budget card's from line keeps the calendar name when the period is of another month`() {
+        val budget = scopeBudget("2026-11-15", "2026-12-14")
+        compose.setContent { SuperinTheme { BudgetChatCard(budget, TODAY, onOpen = null) } }
+
+        compose.onNodeWithText("From October 2026 · 4 categories", useUnmergedTree = true).assertIsDisplayed()
+    }
 }
