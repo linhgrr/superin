@@ -123,7 +123,7 @@ test("nextMonth from the current month asks for nothing", async () => {
   expect(content(c).month).toBe("2026-10");
 });
 
-test("nextMonth asks for nothing from the current month while the user's month lags the calendar", async () => {
+test("nextMonth asks for nothing while the shown month is the current one, even when it lags the calendar", async () => {
   // November 10th with the month starting on the 15th: the current month is 2026-10 (Oct 15 - Nov 14).
   const { c, gets } = await server({ "2026-10": { ...page([]), ...period("2026-10", "2026-10") } }, row("x", "1"), () => "2026-11-10");
   c.refresh();
@@ -679,7 +679,7 @@ async function cardOver(months: Record<string, ReturnType<typeof page>>, key: st
   return { c: new ExpensesController(createExpensesApi(http), today, key, anchor), gets: () => log.filter((l) => l.startsWith("GET")) };
 }
 
-test("a card's day before the answer's first day re-asks the month before, and lands there with its expense", async () => {
+test("a card's day before the answer's first day re-asks the month before, and lands there", async () => {
   // An older card (no periodFrom) for 10/11 names 2026-11; under day 15 that is 15/11 - 14/12.
   const { c, gets } = await cardOver({
     "2026-11": { ...page([]), ...period("2026-11", "2026-11") },
@@ -858,6 +858,58 @@ test("offline, a start day sends nothing, says it needs a connection, and settle
   expect(log.filter((l) => !l.startsWith("GET"))).toEqual([]);
   expect(settled).toBe(1);
   expect(data(c).error).toEqual(OFFLINE_WRITE);
+});
+
+// The web has no startDaySaving flow: the sheet's busy Save is the window between setStartDay and onSettled.
+test("startDaySaving covers the wait for an in-flight write and the PUT, and ends with the answer", async () => {
+  const held = Promise.withResolvers<void>();
+  const putHeld = Promise.withResolvers<void>();
+  const { http } = await fakeHttp(async (req) => {
+    if (req.method === "POST") {
+      await held.promise;
+      return json(200, row("1", "14.00"));
+    }
+    if (req.method === "PUT") {
+      await putHeld.promise;
+      return json(200, { ...CHANGE, current_month: "2026-10", budgets_from: [] });
+    }
+    return json(200, page([]));
+  });
+  const c = new ExpensesController(createExpensesApi(http), clock);
+  c.refresh();
+  await flush();
+  let settled = 0;
+  let done = 0;
+  c.create({ amount: "14.00", currency: "USD", title: "Lunch", category: "food", spent_on: "2026-10-05", fund: null });
+  await flush();
+  c.setStartDay(15, () => done++, () => settled++);
+  await flush();
+  // Waiting behind the expense already counts as saving: a second tap is the same Save, and nothing has settled.
+  c.setStartDay(20, () => done++, () => settled++);
+  expect(settled).toBe(0);
+  held.resolve();
+  await flush();
+  // The PUT is out: still saving.
+  expect(settled).toBe(0);
+  putHeld.resolve();
+  await flush();
+  expect(done).toBe(1);
+  expect(settled).toBe(1);
+});
+
+test("startDaySaving ends when the PUT fails", async () => {
+  const { http } = await fakeHttp((req) => (req.method === "PUT" ? envelope("expenses_bad_day", 422) : json(200, page([]))));
+  const c = new ExpensesController(createExpensesApi(http), clock);
+  c.refresh();
+  await flush();
+  let settled = 0;
+  c.setStartDay(15, undefined, () => settled++);
+  await flush();
+  expect(settled).toBe(1);
+  // Over, so a new Save is taken again.
+  c.setStartDay(15, undefined, () => settled++);
+  await flush();
+  expect(settled).toBe(2);
 });
 
 test("a landed start day settles after onDone, once", async () => {
