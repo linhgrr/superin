@@ -34,6 +34,7 @@ import kotlinx.serialization.Contextual
  * @param accounts 
  * @param loans 
  * @param people 
+ * @param startDay 
  */
 @Serializable
 
@@ -67,7 +68,10 @@ data class AssetsOut (
     val loans: kotlin.collections.List<LoanOut>,
 
     @SerialName(value = "people")
-    val people: kotlin.collections.List<kotlin.String>
+    val people: kotlin.collections.List<kotlin.String>,
+
+    @SerialName(value = "start_day")
+    val startDay: kotlin.Int? = null
 
 ) {
 

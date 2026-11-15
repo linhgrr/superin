@@ -26,6 +26,7 @@ import kotlinx.serialization.Contextual
  *
  * @param month 
  * @param net 
+ * @param day 
  */
 @Serializable
 
@@ -35,7 +36,10 @@ data class MonthNet (
     val month: kotlin.String,
 
     @SerialName(value = "net")
-    val net: kotlin.String?
+    val net: kotlin.String?,
+
+    @SerialName(value = "day")
+    val day: kotlin.String? = null
 
 ) {
 

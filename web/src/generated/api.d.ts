@@ -365,6 +365,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/apps/expenses/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Settings */
+        get: operations["read_settings_v1_apps_expenses_settings_get"];
+        /** Put Settings */
+        put: operations["put_settings_v1_apps_expenses_settings_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/apps/expenses/categories": {
         parameters: {
             query?: never;
@@ -1268,6 +1286,8 @@ export interface components {
             loans: components["schemas"]["LoanOut"][];
             /** People */
             people: string[];
+            /** Start Day */
+            start_day?: number | null;
         };
         /**
          * BalanceIn
@@ -1281,6 +1301,19 @@ export interface components {
              * Format: date
              */
             as_of: string;
+        };
+        /**
+         * BudgetFrom
+         * @description A currency whose budget is off in the current month and turns on at `from_day` (spec §1.3).
+         */
+        BudgetFrom: {
+            /** Currency */
+            currency: string;
+            /**
+             * From Day
+             * Format: date
+             */
+            from_day: string;
         };
         /**
          * BudgetIn
@@ -1730,6 +1763,16 @@ export interface components {
             incomes?: components["schemas"]["IncomeOut"][] | null;
             /** Figures */
             figures?: components["schemas"]["MonthFigures"][] | null;
+            /** Month */
+            month?: string | null;
+            /** From Day */
+            from_day?: string | null;
+            /** To Day */
+            to_day?: string | null;
+            /** Start Day */
+            start_day?: number | null;
+            /** Current Month */
+            current_month?: string | null;
         };
         /** ExpenseOut */
         ExpenseOut: {
@@ -1757,6 +1800,35 @@ export interface components {
             fund?: string | null;
             /** Fund Name */
             fund_name?: string | null;
+        };
+        /**
+         * ExpenseSettingsChange
+         * @description What a start-day change did, so the client can say what moved. `to_day` is inclusive; the three current-month
+         *     fields are None when the client sent no `today`.
+         */
+        ExpenseSettingsChange: {
+            /** Start Day */
+            start_day: number;
+            /** Previous Start Day */
+            previous_start_day: number;
+            /** Current Month */
+            current_month: string | null;
+            /** From Day */
+            from_day: string | null;
+            /** To Day */
+            to_day: string | null;
+            /** Budgets From */
+            budgets_from: components["schemas"]["BudgetFrom"][];
+        };
+        /** ExpenseSettingsIn */
+        ExpenseSettingsIn: {
+            /** Start Day */
+            start_day: number;
+        };
+        /** ExpenseSettingsOut */
+        ExpenseSettingsOut: {
+            /** Start Day */
+            start_day: number;
         };
         /** ExpenseUpdate */
         ExpenseUpdate: {
@@ -2110,6 +2182,8 @@ export interface components {
             month: string;
             /** Net */
             net: string | null;
+            /** Day */
+            day?: string | null;
         };
         /** MovedLimit */
         MovedLimit: {
@@ -3345,6 +3419,92 @@ export interface operations {
             };
         };
     };
+    read_settings_v1_apps_expenses_settings_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExpenseSettingsOut"];
+                };
+            };
+            /** @description Coded client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Coded server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    put_settings_v1_apps_expenses_settings_put: {
+        parameters: {
+            query?: {
+                today?: string | null;
+            };
+            header?: {
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExpenseSettingsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExpenseSettingsChange"];
+                };
+            };
+            /** @description Coded client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Coded server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     read_categories_v1_apps_expenses_categories_get: {
         parameters: {
             query?: never;
@@ -3565,8 +3725,8 @@ export interface operations {
     };
     read_month_v1_apps_expenses_expenses_get: {
         parameters: {
-            query: {
-                month: string;
+            query?: {
+                month?: string | null;
                 today?: string | null;
             };
             header?: {

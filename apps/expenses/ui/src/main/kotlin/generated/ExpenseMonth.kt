@@ -33,6 +33,11 @@ import kotlinx.serialization.Contextual
  * @param funds 
  * @param incomes 
  * @param figures 
+ * @param month 
+ * @param fromDay 
+ * @param toDay 
+ * @param startDay 
+ * @param currentMonth 
  */
 @Serializable
 
@@ -63,7 +68,22 @@ data class ExpenseMonth (
     val incomes: kotlin.collections.List<IncomeOut>? = null,
 
     @SerialName(value = "figures")
-    val figures: kotlin.collections.List<MonthFigures>? = null
+    val figures: kotlin.collections.List<MonthFigures>? = null,
+
+    @SerialName(value = "month")
+    val month: kotlin.String? = null,
+
+    @SerialName(value = "from_day")
+    val fromDay: kotlin.String? = null,
+
+    @SerialName(value = "to_day")
+    val toDay: kotlin.String? = null,
+
+    @SerialName(value = "start_day")
+    val startDay: kotlin.Int? = null,
+
+    @SerialName(value = "current_month")
+    val currentMonth: kotlin.String? = null
 
 ) {
 
