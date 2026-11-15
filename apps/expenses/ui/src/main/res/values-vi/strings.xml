@@ -313,6 +313,8 @@
     <string name="expenses_month_start_fallback">%1$s sẽ bắt đầu ngày %2$d.</string>
     <string name="expenses_month_start_preview">Tháng này: %1$s</string>
     <string name="expenses_month_start_saved">Tháng giờ bắt đầu ngày %1$d</string>
-    <string name="expenses_month_start_budget_from">Ngân sách %1$s áp dụng từ %2$s</string>
+    <string name="expenses_month_start_saved_last_day">Tháng giờ bắt đầu ngày cuối tháng</string>
+    <string name="expenses_month_start_saved_budget_from">Tháng giờ bắt đầu ngày %1$d. Ngân sách %2$s áp dụng từ %3$s</string>
+    <string name="expenses_month_start_saved_last_day_budget_from">Tháng giờ bắt đầu ngày cuối tháng. Ngân sách %1$s áp dụng từ %2$s</string>
     <string name="expenses_month_start_label_cd">%1$s, đổi ngày bắt đầu tháng</string>
 </resources>

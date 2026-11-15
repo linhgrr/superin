@@ -318,6 +318,8 @@
     <string name="expenses_month_start_fallback">%1$s will start on day %2$d.</string>
     <string name="expenses_month_start_preview">This month: %1$s</string>
     <string name="expenses_month_start_saved">Your month now starts on day %1$d</string>
-    <string name="expenses_month_start_budget_from">%1$s budget applies from %2$s</string>
+    <string name="expenses_month_start_saved_last_day">Your month now starts on the last day</string>
+    <string name="expenses_month_start_saved_budget_from">Your month now starts on day %1$d. %2$s budget applies from %3$s</string>
+    <string name="expenses_month_start_saved_last_day_budget_from">Your month now starts on the last day. %1$s budget applies from %2$s</string>
     <string name="expenses_month_start_label_cd">%1$s, change the day your month starts</string>
 </resources>

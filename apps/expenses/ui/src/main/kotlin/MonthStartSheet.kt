@@ -1,5 +1,6 @@
 package com.superin.apps.expenses
 
+import android.content.res.Resources
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.VisibilityThreshold
@@ -31,9 +32,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.superin.apps.expenses.generated.ExpenseSettingsChange
+import com.superin.platform.sdk.UserMessage
 import com.superin.platform.sdk.ui.CapsuleChip
 import com.superin.platform.sdk.ui.SettingsRow
 import com.superin.platform.sdk.ui.SuperinEditorSheet
+import com.superin.platform.sdk.ui.SuperinInlineError
+import com.superin.platform.sdk.ui.theme.AnimatedRow
 import com.superin.platform.sdk.ui.theme.Motion
 import com.superin.platform.sdk.ui.theme.PillShape
 import com.superin.platform.sdk.ui.theme.Spacing
@@ -44,6 +49,7 @@ import com.superin.platform.sdk.ui.theme.semanticsOnlyWhen
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /** A sheet row's inset: the screen margin an InsetGroup gives itself, so rows and groups line up. */
 private val MonthStartEdge = Modifier.padding(horizontal = Spacing.screenMargin)
@@ -52,7 +58,7 @@ private val MonthStartEdge = Modifier.padding(horizontal = Spacing.screenMargin)
 private const val WEEK = 7
 
 /** The day that stands for "each month's last day": 31 falls back to it in every shorter month (spec §1, decision 3). */
-private const val LAST_DAY = 31
+internal const val LAST_DAY = 31
 
 /** A day's selection circle; its row keeps the 48 dp touch height. */
 private val DayCircle = 40.dp
@@ -82,13 +88,20 @@ internal fun periodPreview(startDay: Int, today: LocalDate): Pair<LocalDate, Loc
 /**
  * The month-start sheet (pay-period spec §5.3): a "Last day" chip, the days 1 to 31 as a calendar-like grid, a note
  * that names the fallback month for 29 to 31, and a preview of this month's days under the selection. The selection
- * lives here; Save hands it to [onSave], which closes the sheet and PUTs it.
+ * lives here; Save hands it to [onSave], which PUTs it, and the screen closes the sheet once that lands.
  *
  * @param current the stored start day: the selection opens on it, and Save stays disabled while it is still selected.
  * @param today the device's day, which the note's fallback month and the preview count from.
+ * @param error a failed Save, drawn here because the scrim hides the screen's snackbar.
  */
 @Composable
-internal fun MonthStartSheet(current: Int, today: LocalDate, onSave: (Int) -> Unit, onDismiss: () -> Unit) {
+internal fun MonthStartSheet(
+    current: Int,
+    today: LocalDate,
+    error: UserMessage?,
+    onSave: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
     val locale = LocalConfiguration.current.locales[0]
     var selected by rememberSaveable(current) { mutableIntStateOf(current) }
     val changed = selected != current
@@ -134,6 +147,7 @@ internal fun MonthStartSheet(current: Int, today: LocalDate, onSave: (Int) -> Un
             SwapLine(note)
             val (from, to) = periodPreview(selected, today)
             SwapLine(stringResource(R.string.expenses_month_start_preview, periodLabel(from, to, today, locale)))
+            AnimatedRow(error) { SuperinInlineError(it, MonthStartEdge) }
         }
     }
 }
@@ -188,6 +202,31 @@ internal fun MonthStartRow(startDay: Int, onClick: () -> Unit) {
     )
 }
 
+/**
+ * The snackbar after a new start day lands: the day, 31 as the last day as the row and the chip say it, and the first
+ * budget that now starts later when there is one (spec §5.3).
+ */
+internal fun startDaySavedText(
+    change: ExpenseSettingsChange,
+    resources: Resources,
+    today: LocalDate,
+    locale: Locale,
+): String {
+    val lastDay = change.startDay == LAST_DAY
+    val later = change.budgetsFrom.firstOrNull()
+        ?: return if (lastDay) {
+            resources.getString(R.string.expenses_month_start_saved_last_day)
+        } else {
+            resources.getString(R.string.expenses_month_start_saved, change.startDay)
+        }
+    val from = periodDay(LocalDate.parse(later.fromDay), today, locale)
+    return if (lastDay) {
+        resources.getString(R.string.expenses_month_start_saved_last_day_budget_from, later.currency, from)
+    } else {
+        resources.getString(R.string.expenses_month_start_saved_budget_from, change.startDay, later.currency, from)
+    }
+}
+
 /** A line under the grid that cross-fades to its next text; only the current text is spoken. */
 @Composable
 private fun SwapLine(text: String) {
@@ -212,11 +251,11 @@ private fun SwapLine(text: String) {
 @Preview(name = "Month start, light", showBackground = true, widthDp = 360, heightDp = 800)
 @Composable
 private fun MonthStartPreviewLight() = SuperinTheme(darkTheme = false) {
-    MonthStartSheet(current = 15, today = LocalDate.of(2026, 11, 20), onSave = {}, onDismiss = {})
+    MonthStartSheet(current = 15, today = LocalDate.of(2026, 11, 20), error = null, onSave = {}, onDismiss = {})
 }
 
 @Preview(name = "Month start, dark", showBackground = true, widthDp = 360, heightDp = 800)
 @Composable
 private fun MonthStartPreviewDark() = SuperinTheme(darkTheme = true) {
-    MonthStartSheet(current = 31, today = LocalDate.of(2026, 11, 20), onSave = {}, onDismiss = {})
+    MonthStartSheet(current = 31, today = LocalDate.of(2026, 11, 20), error = null, onSave = {}, onDismiss = {})
 }

@@ -10,6 +10,8 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import com.superin.apps.expenses.generated.BudgetFrom
+import com.superin.apps.expenses.generated.ExpenseSettingsChange
 import com.superin.platform.sdk.ui.theme.SuperinTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -21,6 +23,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.time.LocalDate
 import java.time.YearMonth
+import java.util.Locale
 
 private val NOV_20 = LocalDate.of(2026, 11, 20)
 
@@ -75,7 +78,7 @@ class MonthStartSheetTest {
     // The sheet.
 
     private fun sheet(current: Int = 1, onSave: (Int) -> Unit = {}) {
-        compose.setContent { SuperinTheme { MonthStartSheet(current, NOV_20, onSave, onDismiss = {}) } }
+        compose.setContent { SuperinTheme { MonthStartSheet(current, NOV_20, null, onSave, onDismiss = {}) } }
     }
 
     private fun save() = compose.onNodeWithText(string(R.string.expenses_save))
@@ -141,5 +144,36 @@ class MonthStartSheetTest {
     fun `the fallback reads the Vietnamese month name`() {
         sheet(current = 31)
         compose.onNodeWithText("Tháng 11 sẽ bắt đầu ngày 30.").assertIsDisplayed()
+    }
+
+    private fun change(day: Int, vararg later: BudgetFrom) =
+        ExpenseSettingsChange(day, 1, "2026-11", null, null, later.toList())
+
+    private fun saved(day: Int, vararg later: BudgetFrom) =
+        startDaySavedText(change(day, *later), RuntimeEnvironment.getApplication().resources, NOV_20, Locale.US)
+
+    @Test
+    fun `the snackbar names the day, 31 as the last day, and the first budget that starts later`() {
+        assertEquals("Your month now starts on day 15", saved(15))
+        assertEquals("Your month now starts on the last day", saved(31))
+        val vnd = BudgetFrom("VND", "2026-11-15")
+        assertEquals("Your month now starts on day 15. VND budget applies from Nov 15", saved(15, vnd))
+        assertEquals(
+            "Your month now starts on the last day. VND budget applies from Nov 15",
+            saved(31, vnd, BudgetFrom("USD", "2026-12-15")),
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "vi-h1000dp")
+    fun `the snackbar reads the Vietnamese way`() {
+        val vnd = BudgetFrom("VND", "2026-11-15")
+        val vi = Locale.forLanguageTag("vi-VN")
+        val res = RuntimeEnvironment.getApplication().resources
+        assertEquals("Tháng giờ bắt đầu ngày cuối tháng", startDaySavedText(change(31), res, NOV_20, vi))
+        assertEquals(
+            "Tháng giờ bắt đầu ngày 15. Ngân sách VND áp dụng từ 15 thg 11",
+            startDaySavedText(change(15, vnd), res, NOV_20, vi),
+        )
     }
 }

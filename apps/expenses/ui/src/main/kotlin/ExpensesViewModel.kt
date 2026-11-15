@@ -85,6 +85,9 @@ class ExpensesViewModel(private val api: ExpensesApi, private val today: () -> L
     // The write in flight, if any; see mutate().
     private var mutation: Job? = null
 
+    // The start-day PUT in flight, if any; see setStartDay().
+    private var startDayJob: Job? = null
+
     private inline fun launchGuarded(reload: Boolean = false, crossinline block: suspend () -> Unit): Job =
         viewModelScope.launch {
             try {
@@ -197,13 +200,25 @@ class ExpensesViewModel(private val api: ExpensesApi, private val today: () -> L
 
     /**
      * A new day the user's months start on (pay-period spec §5.3), then the current month again: every key now names
-     * other days, so the server names the current one afresh. [onDone] gets the change; Undo sends its
-     * `previousStartDay` back through here.
+     * other days, so the server names the current one afresh. [onDone] gets the change, only once it landed; Undo sends
+     * its `previousStartDay` back through here.
+     *
+     * Not dropped behind another write the way [mutate] drops one: the sheet stays open until [onDone], so a dropped
+     * Save would leave it standing with nothing said. It waits for that write instead. A second call while one of its own
+     * is in flight is the same Save tapped twice, and is ignored: the first answer closes the sheet.
      */
-    fun setStartDay(day: Int, onDone: (ExpenseSettingsChange) -> Unit = {}) = mutate(onSuccess = {}) {
-        val change = api.putSettings(day, today())
-        month = null
-        onDone(change)
+    fun setStartDay(day: Int, onDone: (ExpenseSettingsChange) -> Unit = {}) {
+        if (startDayJob?.isActive == true) return
+        val before = mutation
+        val job = launchGuarded {
+            before?.join()
+            val change = api.putSettings(day, today())
+            month = null
+            onDone(change)
+            load(reload = false)
+        }
+        startDayJob = job
+        mutation = job
     }
 
     private fun load(reload: Boolean) {

@@ -780,6 +780,70 @@ class ExpensesViewModelTest {
         }
 
     @Test
+    fun `a failed start-day PUT never calls onDone and carries the error`() = runTest(dispatcher) {
+        val http = platformHttp(dispatcher) { request ->
+            if (request.method == HttpMethod.Get) {
+                respond(month(emptyList()), HttpStatusCode.OK, JSON_HEADERS)
+            } else {
+                respond(
+                    """{"error":{"code":"expenses_bad_day","params":{},"request_id":"r"}}""",
+                    HttpStatusCode.UnprocessableEntity,
+                    JSON_HEADERS,
+                )
+            }
+        }
+        val vm = ExpensesViewModel(ExpensesApi(http), clock)
+        vm.refresh()
+        idle()
+        var done = false
+
+        vm.setStartDay(15) { done = true }
+        idle()
+
+        assertFalse(done)
+        assertEquals(UserMessage(R.string.expenses_bad_day), data(vm).error)
+    }
+
+    @Test
+    fun `a start day saved while another write is in flight waits for it, and a double tap PUTs once`() =
+        runTest(dispatcher) {
+            val held = CompletableDeferred<Unit>()
+            val log = mutableListOf<String>()
+            val change = """{"start_day":15,"previous_start_day":1,"current_month":"2026-10",""" +
+                """"from_day":null,"to_day":null,"budgets_from":[]}"""
+            val http = platformHttp(dispatcher) { request ->
+                log += request.method.value
+                when (request.method) {
+                    HttpMethod.Post -> {
+                        held.await()
+                        respond(row("1", "14.00"), HttpStatusCode.OK, JSON_HEADERS)
+                    }
+                    HttpMethod.Put -> respond(change, HttpStatusCode.OK, JSON_HEADERS)
+                    else -> respond(month(emptyList()), HttpStatusCode.OK, JSON_HEADERS)
+                }
+            }
+            val vm = ExpensesViewModel(ExpensesApi(http), clock)
+            vm.refresh()
+            idle()
+            var done = 0
+
+            vm.create(ExpenseIn("14.00", "USD", "Lunch", "food", "2026-10-05", fund = null))
+            dispatcher.scheduler.runCurrent()
+            vm.setStartDay(15) { done++ }
+            vm.setStartDay(15) { done++ }
+            idle()
+            // Not dropped: it waits behind the expense.
+            assertEquals(listOf("GET", "POST"), log)
+
+            held.complete(Unit)
+            idle()
+
+            assertEquals(1, log.count { it == "PUT" })
+            assertTrue(log.indexOf("PUT") > log.indexOf("POST"))
+            assertEquals(1, done)
+        }
+
+    @Test
     fun `saving a budget PUTs every limit for the viewed month, then the month reloads`() = runTest(dispatcher) {
         val server = Server()
         val vm = vmOver(server, writeAnswer = budget("VND", active = true))

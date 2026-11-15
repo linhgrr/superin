@@ -2492,4 +2492,84 @@ class ExpensesScreenTest {
 
         compose.onNodeWithText("Your month now starts on day 15. VND budget applies from Oct 15").assertIsDisplayed()
     }
+
+    /** Through the foot's row to the sheet, 15 tapped, Save. */
+    private fun saveDay15() {
+        toEnd()
+        footMonthStartRow().performClick()
+        compose.onNodeWithText("15").performClick()
+        compose.onNodeWithText(string(R.string.expenses_save)).performClick()
+    }
+
+    /** The PUT's answer for [day], from the 1st or back to it. */
+    private fun changeTo(day: Int) = startDayChange().copy(startDay = day, previousStartDay = if (day == 1) 15 else 1)
+
+    @Test
+    fun `a new start day refreshes a loaded Assets view, after Save and after Undo`() {
+        var refreshes = 0
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                ScreenState.Data(content()),
+                assets = ScreenState.Data(assetsOf()),
+                onRefreshAssets = { refreshes++ },
+                onSetStartDay = { day, done -> done(changeTo(day)) },
+            )
+        }
+        saveDay15()
+        assertEquals(1, refreshes)
+
+        compose.onNodeWithText(string(R.string.expenses_undo)).performClick()
+        compose.waitForIdle()
+        assertEquals(2, refreshes)
+    }
+
+    @Test
+    fun `an Assets view never loaded is left to load on its first open`() {
+        var refreshes = 0
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                ScreenState.Data(content()),
+                onRefreshAssets = { refreshes++ },
+                onSetStartDay = { day, done -> done(changeTo(day)) },
+            )
+        }
+        saveDay15()
+
+        compose.onNodeWithText("Your month now starts on day 15").assertIsDisplayed()
+        assertEquals(0, refreshes)
+    }
+
+    @Test
+    fun `a failed Save keeps the sheet open with the error inside it, and no snackbar`() {
+        var state by mutableStateOf<ScreenState<ExpensesContent>>(ScreenState.Data(content()))
+        compose.setContent {
+            // Never calls done, which is what a failed PUT looks like from here.
+            ExpensesScreenUnderTest(state, onSetStartDay = { _, _ -> })
+        }
+        saveDay15()
+        state = ScreenState.Data(content(), error = UserMessage(R.string.expenses_bad_day))
+
+        monthStartTitle().assertIsDisplayed()
+        compose.onAllNodesWithContentDescription(string(SdkR.string.superin_cd_error), useUnmergedTree = true)
+            .assertCountEquals(1)
+        // Once, inside the sheet: the snackbar behind the scrim steps aside.
+        compose.onAllNodesWithText(string(R.string.expenses_bad_day)).assertCountEquals(1)
+        compose.onNodeWithText("Your month now starts on day 15").assertDoesNotExist()
+    }
+
+    @Test
+    fun `the last day is said as the last day in the snackbar`() {
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                ScreenState.Data(content()),
+                onSetStartDay = { day, done -> done(changeTo(day)) },
+            )
+        }
+        toEnd()
+        footMonthStartRow().performClick()
+        compose.onNodeWithText(string(R.string.expenses_month_start_last_day)).performClick()
+        compose.onNodeWithText(string(R.string.expenses_save)).performClick()
+
+        compose.onNodeWithText("Your month now starts on the last day").assertIsDisplayed()
+    }
 }
