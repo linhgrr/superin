@@ -2462,6 +2462,8 @@ async def test_month_start_set_names_a_budget_that_now_starts_later(expenses_cli
     await budgets_module().write_limits(c, "VND", "2026-11", {"food": Decimal("10")})
     out = await t.expenses_month_start_set(c, 15)
     assert out["budgets_from"] == [{"currency": "VND", "from_day": "2026-11-15"}]
+    again = await t.expenses_month_start_set(c, 15)
+    assert again["changed"] is False and again["budgets_from"] == []  # nothing moved: not news
 
 
 async def test_month_start_set_without_a_zone_saves_and_says_the_dates_are_unknown(expenses_client, expenses_user):
@@ -2488,8 +2490,8 @@ async def test_month_start_set_is_a_write_whose_description_keeps_it_apart(expen
     assert tool.params_schema["properties"]["day"]["minimum"] == 1
     assert tool.params_schema["properties"]["day"]["maximum"] == 31
     for phrase in (
-        "that is expenses.income, not this tool",
-        "use from_day/to_day on expenses.list or expenses.summary instead",
+        "for money received ('luong ve 20 trieu hom nay') use expenses.income",
+        "for one report over some dates use from_day/to_day on expenses.list or expenses.summary",
         "For 'the last day of the month' pass 31.",
         "To undo, call again with previous_start_day.",
     ):

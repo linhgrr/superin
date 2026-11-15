@@ -131,9 +131,10 @@ _CURRENCY_FIX = " A wrong currency is fixed with expenses.update."
 _DAY = " day is the user's local date, YYYY-MM-DD; never a future date; leave it out for today."
 _MONTH = (
     " month is YYYY-MM: the user's month that starts in that calendar month (their month starts on the day in the"
-    " expenses month line of 'Your data'); the answer's from_day/to_day are its days. It defaults to the user's current"
-    " month. When the start day is not 1, say the month's dates in the reply; if the user wants a calendar month, use"
-    " from_day/to_day."
+    " expenses month line of 'Your data'); the answer's from_day/to_day (YYYY-MM-DD) are its days. It defaults to the"
+    " user's current month; without month and without a known time zone the answer is timezone_unknown, so pass"
+    " month. When the start day is not 1, say the month's dates in the reply; for a calendar month use"
+    " from_day/to_day on expenses.list or expenses.summary."
 )
 # What a search reads before it filters (range-reads spec §2.1): the period's newest expenses, then q in Python.
 SCAN_CAP = 5000
@@ -830,21 +831,24 @@ async def expenses_budget_off(
 # with previous_start_day.
 @tool(
     "expenses.month_start_set",
-    "Set the day the user's month starts on, usually their payday ('luong ve ngay 15', 'tinh thang tu ngay 25')."
+    "Set the day the user's month starts on from now on, usually their payday ('luong ve ngay 15', 'tinh thang tu"
+    " ngay 25'); for one report over some dates use from_day/to_day on expenses.list or expenses.summary, and for"
+    " money received ('luong ve 20 trieu hom nay') use expenses.income."
     " Every month in Expenses then runs from that day to the day before it in the next month: budgets, their warnings"
     " and amount left per day, summaries, figures, funds' pace and net worth. Past months are re-cut the same way;"
     " nothing stored changes, and setting it back restores every number. day is a whole number from 1 to 31; a month"
     " shorter than day starts on its last day, and 1 is the calendar month. For 'the last day of the month' pass 31."
-    " Use this only when the user wants their month to start on a day from now on: for one report over some dates use"
-    " from_day/to_day on expenses.list or expenses.summary instead. If the user reports money received ('luong ve 20"
-    " trieu hom nay'), that is expenses.income, not this tool. Returns start_day, previous_start_day, changed (false"
-    " when it already was that day), current_month with its from_day and to_day, and budgets_from: currencies whose"
-    " budget now starts on a later day, with that day. Tell the user the new month's dates and any budgets_from. To"
-    " undo, call again with previous_start_day.",
+    " Returns start_day, previous_start_day, changed (false when it already was that day), current_month with its"
+    " from_day and to_day (YYYY-MM-DD), and budgets_from: a list of {currency, from_day}, each a budget that is off"
+    " in the current month and starts on from_day (empty when nothing changed). Without a known time zone the day is"
+    " still saved and current_month, from_day and to_day are null. Tell the user the new month's dates and any"
+    " budgets_from. To undo, call again with previous_start_day.",
 )
 async def expenses_month_start_set(ctx: AppContext, day: StartDay) -> dict:
     out = (await change(ctx, day, _today(ctx))).model_dump(mode="json")
     out["changed"] = out["start_day"] != out["previous_start_day"]
+    if not out["changed"]:
+        out["budgets_from"] = []  # nothing moved, so no budget starts later than it did
     if out["current_month"] is None:
         out["hint"] = "timezone unknown, dates not shown"
     return out
