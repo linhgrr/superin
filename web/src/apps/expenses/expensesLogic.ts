@@ -734,6 +734,7 @@ export function expensesToolLabel(tool: string): string | null {
     case "expenses.incomes": return "expenses_tool_incomes";
     case "expenses.income_update": return "expenses_tool_income_update";
     case "expenses.income_delete": return "expenses_tool_income_delete";
+    case "expenses.month_start_set": return "expenses_tool_month_start_set";
     default: return null;
   }
 }

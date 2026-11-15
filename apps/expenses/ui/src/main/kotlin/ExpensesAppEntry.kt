@@ -186,6 +186,7 @@ class ExpensesAppEntry : AppEntry {
         "expenses.incomes" -> R.string.expenses_tool_incomes
         "expenses.income_update" -> R.string.expenses_tool_income_update
         "expenses.income_delete" -> R.string.expenses_tool_income_delete
+        "expenses.month_start_set" -> R.string.expenses_tool_month_start_set
         else -> null
     }
 
