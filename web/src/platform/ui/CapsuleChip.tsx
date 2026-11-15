@@ -6,14 +6,16 @@ import { Icon } from "./Icon";
  * text when selected, the two colours easing, inside a 48px touch box. A toggle by default; with
  * `single` it reads as a radio, one category, aisle, currency or tag of several: put
  * `role="radiogroup"` on the row that holds them. `emoji`, a user's own glyph, takes the icon's place.
+ * `disabled`: no tap, and it eases to the dimmed look a disabled Save has, keeping its selection.
  */
-export function CapsuleChip({ selected, onClick, label, icon, emoji, single }: {
+export function CapsuleChip({ selected, onClick, label, icon, emoji, single, disabled }: {
   selected: boolean;
   onClick(): void;
   label: string;
   icon?: IconName;
   emoji?: string;
   single?: boolean;
+  disabled?: boolean;
 }) {
   const leading = emoji !== undefined || icon !== undefined;
   return (
@@ -23,7 +25,8 @@ export function CapsuleChip({ selected, onClick, label, icon, emoji, single }: {
       aria-checked={single ? selected : undefined}
       aria-pressed={single ? undefined : selected}
       onClick={onClick}
-      className="flex min-h-12 shrink-0 items-center"
+      disabled={disabled}
+      className="flex min-h-12 shrink-0 items-center transition-opacity duration-200 disabled:opacity-38"
     >
       <span
         className={`flex h-8 items-center gap-2 rounded-full pe-4 text-label-large whitespace-nowrap transition-colors duration-200 ${

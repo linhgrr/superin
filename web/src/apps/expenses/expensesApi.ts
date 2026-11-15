@@ -34,12 +34,20 @@ export type IncomeIn = components["schemas"]["IncomeIn"];
 export type IncomeOut = components["schemas"]["IncomeOut"];
 export type MonthFigures = components["schemas"]["MonthFigures"];
 export type Contribution = components["schemas"]["Contribution"];
+export type ExpenseSettingsOut = components["schemas"]["ExpenseSettingsOut"];
+export type ExpenseSettingsChange = components["schemas"]["ExpenseSettingsChange"];
 
 export interface ExpensesApi {
-  /** One month ("YYYY-MM"), unpaginated (<= 500 rows server-side), with its totals and the previous month's, the
-   *  user's categories in their order, whether custom ones may be added, and every currency's budget. `today`
-   *  ("YYYY-MM-DD") is the device's day: it makes the current month's per-day and pace numbers. */
-  month(month: string, today: string): Promise<ExpenseMonth>;
+  /** One month ("YYYY-MM", the key of a month that starts on the user's day), unpaginated (<= 500 rows server-side),
+   *  with its totals and the previous month's, the user's categories in their order, whether custom ones may be added,
+   *  and every currency's budget. `month` null asks for the current one, which the server names (pay-period spec §5.1).
+   *  `today` ("YYYY-MM-DD") is the device's day: it makes the current month's per-day and pace numbers. */
+  month(month: string | null, today: string): Promise<ExpenseMonth>;
+  /** The day the user's months start on (pay-period spec §1.2). */
+  settings(): Promise<ExpenseSettingsOut>;
+  /** A new start day, 1 to 31; the answer names what moved, the current month and any budget that now starts later.
+   *  `today` ("YYYY-MM-DD") is the device's day, which makes that current month. */
+  putSettings(startDay: number, today: string): Promise<ExpenseSettingsChange>;
   /** Every category's limit, for `month` onward. */
   putBudget(currency: string, month: string, input: BudgetIn): Promise<CurrencyBudget>;
   /** Off from `month` on; answers the limits that were in force, which Undo saves back. */
@@ -100,7 +108,11 @@ export function createExpensesApi(http: Http): ExpensesApi {
   const goal = (goal_id: string) => ({ params: { path: { goal_id } } });
   const income = (income_id: string) => ({ params: { path: { income_id } } });
   return {
-    month: (month, today) => must(http.api.GET("/v1/apps/expenses/expenses", { params: { query: { month, today } } })),
+    month: (month, today) =>
+      must(http.api.GET("/v1/apps/expenses/expenses", { params: { query: month === null ? { today } : { month, today } } })),
+    settings: () => must(http.api.GET("/v1/apps/expenses/settings")),
+    putSettings: (startDay, today) =>
+      must(http.api.PUT("/v1/apps/expenses/settings", { params: { query: { today } }, body: { start_day: startDay } })),
     putBudget: (currency, month, input) =>
       must(http.api.PUT("/v1/apps/expenses/budgets/{currency}", { params: { path: { currency }, query: { month } }, body: input })),
     deleteBudget: (currency, month) =>

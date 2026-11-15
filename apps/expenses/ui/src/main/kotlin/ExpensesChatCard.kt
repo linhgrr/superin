@@ -66,10 +66,40 @@ internal data class ExpenseCard(
     val event: ExpenseCardEvent,
     // The platform's id for this one card (ChatCard.id); null on cards stored before it existed.
     val cardId: String? = null,
+    // The user's month holding it (pay-period spec §2.6), inclusive; null on a card from before it, or a malformed one.
+    val periodFrom: LocalDate? = null,
+    val periodTo: LocalDate? = null,
 )
+
+/** A card's `periodFrom` and `periodTo` (pay-period spec §2.6), both or neither: a half-readable pair is none. */
+private fun periodOf(params: Map<String, String>): Pair<LocalDate, LocalDate>? {
+    fun day(key: String) = params[key]?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+    val from = day("periodFrom") ?: return null
+    val to = day("periodTo") ?: return null
+    return from to to
+}
+
+/**
+ * The month a card opens (spec §2.6): the one holding `periodFrom`, so a card under a month starting on the 15th
+ * lands on the month its day belongs to; without it, [day]'s calendar month, as before. Either is a snapshot of the
+ * start day then in force: [day] goes along as the anchor that settles the month the screen shows now (final review I1,
+ * ExpensesViewModel.showMonth).
+ */
+internal fun cardMonth(params: Map<String, String>, day: LocalDate): YearMonth =
+    YearMonth.from(periodOf(params)?.first ?: day)
+
+/** Whether [today] is in the card's month: null without a readable `periodFrom`/`periodTo` (the caller then falls back). */
+internal fun inPeriod(params: Map<String, String>, today: LocalDate): Boolean? {
+    val period = periodOf(params)
+    return inPeriod(period?.first, period?.second, today)
+}
+
+internal fun inPeriod(from: LocalDate?, to: LocalDate?, today: LocalDate): Boolean? =
+    if (from == null || to == null) null else today in from..to
 
 internal fun expenseCardOf(card: ChatCard): ExpenseCard? {
     val p = card.params.orEmpty()
+    val period = periodOf(p)
     return ExpenseCard(
         expenseId = p["expenseId"] ?: return null,
         title = card.title,
@@ -84,6 +114,8 @@ internal fun expenseCardOf(card: ChatCard): ExpenseCard? {
         monthLimit = p["monthLimit"]?.takeIf { it.toBigDecimalOrNull() != null },
         event = if (p["event"] == "updated") ExpenseCardEvent.Updated else ExpenseCardEvent.Logged,
         cardId = card.id,
+        periodFrom = period?.first,
+        periodTo = period?.second,
     )
 }
 
@@ -238,11 +270,15 @@ internal data class BudgetCard(
     val fromMonth: YearMonth,
     val categoryCount: Int,
     val cardId: String?,
+    // The days of the version's current month (pay-period spec §2.6); null on an older card.
+    val periodFrom: LocalDate? = null,
+    val periodTo: LocalDate? = null,
 )
 
 /** A budget_set card with every field readable, else null (and the AppEntry falls back to the default card). */
 internal fun budgetCardOf(card: ChatCard): BudgetCard? {
     val p = card.params.orEmpty()
+    val period = periodOf(p)
     if (p["event"] != "budget_set") return null
     fun decimal(key: String) = p[key]?.takeIf { it.toBigDecimalOrNull() != null }
     return BudgetCard(
@@ -254,7 +290,23 @@ internal fun budgetCardOf(card: ChatCard): BudgetCard? {
         fromMonth = p["fromMonth"]?.let { runCatching { YearMonth.parse(it) }.getOrNull() } ?: return null,
         categoryCount = p["categoryCount"]?.toIntOrNull() ?: return null,
         cardId = card.id,
+        periodFrom = period?.first,
+        periodTo = period?.second,
     )
+}
+
+/**
+ * The budget card's "From …" (spec §5.4): the period's first day when the user's month starts after the 1st, since such
+ * a month has no name of its own ("From Oct 15"); else, and on an older card, `fromMonth`'s name as before. Only a
+ * period of `fromMonth` itself is named, so the line never says another month than the budget's. As the web card's.
+ */
+internal fun budgetScopeFrom(card: BudgetCard, today: LocalDate, locale: Locale): String {
+    val from = card.periodFrom
+    return if (from != null && from.dayOfMonth != 1 && YearMonth.from(from) == card.fromMonth) {
+        periodDay(from, today, locale)
+    } else {
+        DateTimeFormatter.ofPattern("LLLL yyyy", locale).format(card.fromMonth)
+    }
 }
 
 /**
@@ -284,7 +336,7 @@ internal fun BudgetChatCard(card: BudgetCard, today: LocalDate, onOpen: (() -> U
             pluralStringResource(
                 R.plurals.expenses_card_budget_scope,
                 card.categoryCount,
-                DateTimeFormatter.ofPattern("LLLL yyyy", locale).format(card.fromMonth),
+                budgetScopeFrom(card, today, locale),
                 card.categoryCount,
             ),
             style = MaterialTheme.typography.bodyMedium,
@@ -295,7 +347,9 @@ internal fun BudgetChatCard(card: BudgetCard, today: LocalDate, onOpen: (() -> U
             barTone(card.totalSpent, card.totalLimit).color(),
         )
         val spent = formatMoney(card.totalSpent, card.currency, locale)
-        val daily = card.dailyLeft?.takeIf { YearMonth.from(today) == card.fromMonth }
+        val daily = card.dailyLeft?.takeIf {
+            inPeriod(card.periodFrom, card.periodTo, today) ?: (YearMonth.from(today) == card.fromMonth)
+        }
         Text(
             if (daily != null) {
                 stringResource(R.string.expenses_card_budget_spent, spent, formatMoney(daily, card.currency, locale))
@@ -519,11 +573,19 @@ internal fun LoanChatCard(card: LoanCard, onOpen: (() -> Unit)?) {
 private fun monthLine(card: ExpenseCard, today: LocalDate, category: String, locale: Locale): String {
     val total = formatMoney(card.monthTotal, card.currency, locale)
     val label = category.lowercase(locale)
-    return if (YearMonth.from(card.spentOn) == YearMonth.from(today)) {
+    val from = card.periodFrom
+    val to = card.periodTo
+    val inMonth = inPeriod(from, to, today) ?: (YearMonth.from(card.spentOn) == YearMonth.from(today))
+    return if (inMonth) {
         stringResource(R.string.expenses_card_this_month, label, total)
     } else {
-        val month = DateTimeFormatter.ofPattern("LLLL", locale).format(card.spentOn)
-            .replaceFirstChar { it.titlecase(locale) }
+        // A month starting after the 1st has no name of its own: it reads as its days, as the switcher does.
+        val month = if (from != null && to != null && from.dayOfMonth != 1) {
+            periodLabel(from, to, today, locale)
+        } else {
+            DateTimeFormatter.ofPattern("LLLL", locale).format(card.spentOn)
+                .replaceFirstChar { it.titlecase(locale) }
+        }
         stringResource(R.string.expenses_card_month, month, label, total)
     }
 }

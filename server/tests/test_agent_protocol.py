@@ -91,7 +91,7 @@ def test_an_empty_message_is_rejected():
     ("params", "why"),
     [
         pytest.param({"body": "x" * 201}, "one oversized value", id="value-too-long"),
-        pytest.param({f"k{i}": "v" for i in range(11)}, "too many keys", id="too-many-keys"),
+        pytest.param({f"k{i}": "v" for i in range(13)}, "too many keys", id="too-many-keys"),
     ],
 )
 def test_an_unbounded_card_param_is_rejected(params, why):
@@ -113,6 +113,12 @@ def test_a_card_param_at_the_limit_is_accepted():
     # a compound key a plugin invents is still nowhere near 200.
     card = ChatCard(app_id="todo", title="t", params={"taskId": "x" * 200})
     assert len(card.params["taskId"]) == 200
+
+
+def test_twelve_card_params_are_accepted():
+    # The expense card carries ten keys plus its period's periodFrom/periodTo.
+    card = ChatCard(app_id="expenses", title="t", params={f"k{i}": "v" for i in range(12)})
+    assert len(card.params) == 12
 
 
 def test_message_out_carries_the_turns_cards_and_steps():

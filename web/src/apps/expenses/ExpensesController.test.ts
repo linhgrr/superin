@@ -7,7 +7,7 @@ import {
   type Expense, type FundOption, type IncomeOut,
 } from "./expensesApi";
 import {
-  canGoNext, currencies, ExpensesController, selectedBudget, selectedTotal, type ExpensesContent,
+  canGoNext, currencies, ExpensesController, isCurrentMonth, selectedBudget, selectedTotal, type ExpensesContent,
 } from "./ExpensesController";
 import { draftToUpdate, type ExpenseDraft } from "./expensesLogic";
 
@@ -36,14 +36,14 @@ const data = (c: ExpensesController): Extract<ScreenState<ExpensesContent>, { ki
 const content = (c: ExpensesController) => data(c).value;
 const clock = () => "2026-10-05";
 
-test("first load reads the current month from the injected clock", async () => {
+test("an older server's month, which names none, is the injected clock's", async () => {
   const { http, seen } = await fakeHttp(() => month([]));
   const c = new ExpensesController(createExpensesApi(http), clock);
   c.refresh();
   await flush();
   expect(seen).toHaveLength(1);
-  expect(new URL(seen[0].url).searchParams.get("month")).toBe("2026-10");
-  expect(data(c).value.month).toBe("2026-10");
+  expect(new URL(seen[0].url).search).toBe("?today=2026-10-05");
+  expect(content(c)).toMatchObject({ month: "2026-10", currentMonth: "2026-10", startDay: 1, fromDay: null, toDay: null });
   expect(canGoNext(content(c))).toBe(false);
 });
 
@@ -67,20 +67,141 @@ const budget = (currency: string, { active = false, limit = "3000000", spent = "
 const total = (currency: string, amount: string): CurrencyTotal =>
   ({ currency, total: amount, by_category: [{ category: "food", total: amount }] });
 
+/** What this server adds to a month: its key, its days with the month starting on the 15th, and the current key. */
+const period = (key: string, current: string) => {
+  const to = new Date(Date.UTC(Number(key.slice(0, 4)), Number(key.slice(5, 7)), 14)).toISOString().slice(0, 10);
+  return { month: key, from_day: `${key}-15`, to_day: to, start_day: 15, current_month: current };
+};
+
 /**
  * Answers GET ?month=YYYY-MM from `months` (an unknown month is empty), every write with `write`, and logs every
- * request as "METHOD path?query body".
+ * request as "METHOD path?query body". A GET without a month answers `fake.current`'s, as the server answers the user's
+ * current month.
  */
-async function server(months: Record<string, ReturnType<typeof page>> = {}, write: unknown = row("x", "1")) {
+async function server(
+  months: Record<string, ReturnType<typeof page>> = {}, write: unknown = row("x", "1"), today: () => string = clock,
+) {
   const log: string[] = [];
+  const fake = { current: "2026-10" };
   const { http } = await fakeHttp(async (req) => {
     const url = new URL(req.url);
     log.push(`${req.method} ${url.pathname}${url.search} ${await req.text()}`.trim());
-    return json(200, req.method === "GET" ? (months[url.searchParams.get("month") ?? ""] ?? page([])) : write);
+    return json(200, req.method === "GET" ? (months[url.searchParams.get("month") ?? fake.current] ?? page([])) : write);
   });
   const gets = () => log.filter((l) => l.startsWith("GET"));
-  return { c: new ExpensesController(createExpensesApi(http), clock), log, gets };
+  return { c: new ExpensesController(createExpensesApi(http), today), log, gets, fake };
 }
+
+test("the first load sends no month, and the server's month and current month seed the state", async () => {
+  const { c, gets } = await server({ "2026-10": { ...page([]), ...period("2026-10", "2026-10") } });
+  c.refresh();
+  await flush();
+  expect(gets()).toEqual([`GET ${EXPENSES}?today=2026-10-05`]);
+  expect(content(c)).toMatchObject({
+    month: "2026-10", currentMonth: "2026-10", startDay: 15, fromDay: "2026-10-15", toDay: "2026-11-14",
+  });
+});
+
+test("a pay month that started last calendar month is the current one", async () => {
+  // October 5th with the month starting on the 15th: the current month is September's (Sep 15 - Oct 14).
+  const { c, fake } = await server({ "2026-09": { ...page([]), ...period("2026-09", "2026-09") } });
+  fake.current = "2026-09";
+  c.refresh();
+  await flush();
+  expect(content(c).month).toBe("2026-09");
+  expect(isCurrentMonth(content(c))).toBe(true);
+  expect(canGoNext(content(c))).toBe(false);
+});
+
+test("nextMonth from the current month asks for nothing", async () => {
+  const { c, gets } = await server({ "2026-10": { ...page([]), ...period("2026-10", "2026-10") } });
+  c.refresh();
+  await flush();
+  c.nextMonth();
+  await flush();
+  expect(gets()).toHaveLength(1);
+  expect(content(c).month).toBe("2026-10");
+});
+
+test("nextMonth asks for nothing while the shown month is the current one, even when it lags the calendar", async () => {
+  // November 10th with the month starting on the 15th: the current month is 2026-10 (Oct 15 - Nov 14).
+  const { c, gets } = await server({ "2026-10": { ...page([]), ...period("2026-10", "2026-10") } }, row("x", "1"), () => "2026-11-10");
+  c.refresh();
+  await flush();
+  c.nextMonth();
+  await flush();
+  expect(gets()).toEqual([`GET ${EXPENSES}?today=2026-11-10`]);
+  expect(content(c).month).toBe("2026-10");
+});
+
+test("previousMonth steps the key back from the server's month", async () => {
+  const { c, gets } = await server({
+    "2026-10": { ...page([]), ...period("2026-10", "2026-10") },
+    "2026-09": { ...page([]), ...period("2026-09", "2026-10") },
+  });
+  c.refresh();
+  await flush();
+  c.previousMonth();
+  await flush();
+  expect(gets().at(-1)).toBe(`GET ${EXPENSES}?month=2026-09&today=2026-10-05`);
+  expect(content(c)).toMatchObject({ month: "2026-09", fromDay: "2026-09-15" });
+  expect(canGoNext(content(c))).toBe(true);
+});
+
+test("showMonth asks for a month up to today's calendar one, and the answer clamps it to the current month", async () => {
+  const { c, gets, fake } = await server({
+    "2026-10": { ...page([]), ...period("2026-10", "2026-09") },
+    "2026-09": { ...page([]), ...period("2026-09", "2026-09") },
+  });
+  fake.current = "2026-09";
+  c.refresh();
+  await flush();
+  // A card dated October 5th names 2026-10, which has not begun for a month starting on the 15th. November is past
+  // even today's calendar month, so it is never asked for.
+  c.showMonth("2026-11");
+  await flush();
+  expect(gets()).toEqual([
+    `GET ${EXPENSES}?today=2026-10-05`,
+    `GET ${EXPENSES}?month=2026-10&today=2026-10-05`,
+    `GET ${EXPENSES}?month=2026-09&today=2026-10-05`,
+  ]);
+  expect(content(c).month).toBe("2026-09");
+});
+
+test("a card's month that began after the screen loaded is shown, not clamped to the stale current month", async () => {
+  // Loaded on October 14th, the last day of Sep 15 - Oct 14; the card comes on the 16th, in Oct 15 - Nov 14.
+  let now = "2026-10-14";
+  const { c, gets, fake } = await server({
+    "2026-09": { ...page([]), ...period("2026-09", "2026-09") },
+    "2026-10": { ...page([]), ...period("2026-10", "2026-10") },
+  }, row("x", "1"), () => now);
+  fake.current = "2026-09";
+  c.refresh();
+  await flush();
+  now = "2026-10-16";
+  c.showMonth("2026-10");
+  await flush();
+  expect(gets().at(-1)).toBe(`GET ${EXPENSES}?month=2026-10&today=2026-10-16`);
+  expect(content(c)).toMatchObject({ month: "2026-10", currentMonth: "2026-10" });
+});
+
+test("a card's month asked before any load is loaded as given, then clamped to the server's current month", async () => {
+  const log: string[] = [];
+  const months: Record<string, unknown> = {
+    "2026-10": { ...page([]), ...period("2026-10", "2026-09") },
+    "2026-09": { ...page([]), ...period("2026-09", "2026-09") },
+  };
+  const { http } = await fakeHttp((req) => {
+    const url = new URL(req.url);
+    log.push(`${req.method} ${url.pathname}${url.search}`);
+    return json(200, months[url.searchParams.get("month") ?? "2026-09"]);
+  });
+  const c = new ExpensesController(createExpensesApi(http), clock, "2026-10");
+  c.refreshIfUnloaded();
+  await flush();
+  expect(log).toEqual([`GET ${EXPENSES}?month=2026-10&today=2026-10-05`, `GET ${EXPENSES}?month=2026-09&today=2026-10-05`]);
+  expect(content(c).month).toBe("2026-09");
+});
 
 test("the selected currency defaults to the one with the most expenses", async () => {
   const { c } = await server({
@@ -132,16 +253,17 @@ test("previousMonth then nextMonth navigates, and nextMonth never passes the cur
   c.nextMonth();
   await flush();
 
-  expect(gets().map((g) => g.split("month=")[1].slice(0, 7))).toEqual(["2026-10", "2026-09", "2026-10"]);
+  expect(gets().map((g) => new URL(g.slice(4), "http://x").searchParams.get("month"))).toEqual([null, "2026-09", "2026-10"]);
 });
 
 test("showMonth clamps a future month to the current one", async () => {
   const { c, gets } = await server();
+  c.refresh();
+  await flush();
   c.showMonth("2027-01");
   await flush();
   expect(content(c).month).toBe("2026-10");
-  expect(gets()).toHaveLength(1);
-  expect(gets()[0]).toContain("month=2026-10");
+  expect(gets()).toEqual([`GET ${EXPENSES}?today=2026-10-05`]);
 });
 
 test("create posts and then reloads the month, so totals are the server's", async () => {
@@ -285,7 +407,7 @@ test("a failed month switch leaves the month matching what is on screen", async 
   const { http } = await fakeHttp((req) => {
     const m = new URL(req.url).searchParams.get("month") ?? "";
     gets.push(m);
-    return m === "2026-10" ? json(200, page([row("1", "1")])) : envelope("internal_error", 500);
+    return m === "" ? json(200, page([row("1", "1")])) : envelope("internal_error", 500);
   });
   const c = new ExpensesController(createExpensesApi(http), clock);
   c.refresh();
@@ -297,7 +419,7 @@ test("a failed month switch leaves the month matching what is on screen", async 
   c.previousMonth();
   await flush();
 
-  expect(gets).toEqual(["2026-10", "2026-09", "2026-09"]);
+  expect(gets).toEqual(["", "2026-09", "2026-09"]);
 });
 
 test("a mutation is never cancelled by a month switch, and the newest month wins", async () => {
@@ -448,7 +570,8 @@ test("a superseded month switch that fails does not pull the month back", async 
   expect(data(c).error).toBeUndefined();
 });
 
-test("initialMonth is the first month loaded, and a future one is clamped to the current one", async () => {
+// The constructor's month goes out unclamped (plan review ruling): only an answer's current month can clamp it.
+test("initialMonth is the first month loaded, and a future one is clamped to the current one the answer names", async () => {
   const { http, seen } = await fakeHttp(() => month([]));
   const past = new ExpensesController(createExpensesApi(http), clock, "2026-08");
   past.refreshIfUnloaded();
@@ -460,7 +583,7 @@ test("initialMonth is the first month loaded, and a future one is clamped to the
   future.refreshIfUnloaded();
   await flush();
   expect(content(future).month).toBe("2026-10");
-  expect(seen.map((r) => new URL(r.url).searchParams.get("month"))).toEqual(["2026-08", "2026-10"]);
+  expect(seen.map((r) => new URL(r.url).searchParams.get("month"))).toEqual(["2026-08", "2027-01", "2026-10"]);
 });
 
 test("offline, a save sends nothing, says it needs a connection, and the next save online still goes out", async () => {
@@ -479,30 +602,357 @@ test("offline, a save sends nothing, says it needs a connection, and the next sa
   expect(log.filter((l) => l.startsWith("POST"))).toHaveLength(1);
 });
 
-test("each month is saved under its own key, and a cold open on that month paints it", async () => {
+// Plan review ruling: `expenses:current` while no month was asked for, `expenses:<key>` otherwise.
+test("each month is saved under its own key, the current one asked for by none, and a cold open paints its own", async () => {
   const saved = memSnapshots();
-  const { http } = await fakeHttp(() => month([row("1", "5")]));
+  const { http } = await fakeHttp((req) => {
+    const m = new URL(req.url).searchParams.get("month");
+    return month([row(m === null ? "now" : "1", "5")]);
+  });
   const c = new ExpensesController(createExpensesApi(http), clock);
   c.refresh();
   await flush();
   c.previousMonth();
   await flush();
-  expect([...saved.keys()].sort()).toEqual(["expenses:2026-09", "expenses:2026-10"]);
+  expect([...saved.keys()].sort()).toEqual(["expenses:2026-09", "expenses:current"]);
   const { http: silent } = await fakeHttp(() => new Promise<Response>(() => {}));
   const cold = new ExpensesController(createExpensesApi(silent), clock, "2026-09");
   cold.refresh();
   await flush();
   expect(cold.getState()).toMatchObject({ kind: "data", value: { month: "2026-09", items: [{ id: "1" }] } });
+  const coldCurrent = new ExpensesController(createExpensesApi(silent), clock);
+  coldCurrent.refresh();
+  await flush();
+  expect(coldCurrent.getState()).toMatchObject({ kind: "data", value: { month: "2026-10", items: [{ id: "now" }] } });
+});
+
+test("the current month's copy follows every reload of it, so a cold offline open paints a write just made", async () => {
+  const saved = memSnapshots();
+  let added = false;
+  const { http } = await fakeHttp((req) => {
+    if (req.method === "POST") {
+      added = true;
+      return json(200, row("new", "5"));
+    }
+    return json(200, { ...page(added ? [row("old", "1"), row("new", "5")] : [row("old", "1")]), ...period("2026-10", "2026-10") });
+  });
+  const c = new ExpensesController(createExpensesApi(http), clock);
+  c.refresh();
+  await flush();
+  c.create({ amount: "5", currency: "USD", title: "Tea", category: "food", spent_on: "2026-10-05", fund: null });
+  await flush();
+  c.refresh();
+  await flush();
+  // The current month, asked for by key after the first answer, is still the current one's copy.
+  expect([...saved.keys()]).toEqual(["expenses:current"]);
+  const { http: silent } = await fakeHttp(() => new Promise<Response>(() => {}));
+  const cold = new ExpensesController(createExpensesApi(silent), clock);
+  cold.refresh();
+  await flush();
+  expect(cold.getState()).toMatchObject({ kind: "data", value: { month: "2026-10", items: [{ id: "old" }, { id: "new" }] } });
+});
+
+test("a card's month that is the current one also saves the current copy", async () => {
+  const saved = memSnapshots();
+  const { http } = await fakeHttp(() => json(200, { ...page([row("1", "5")]), ...period("2026-10", "2026-10") }));
+  const c = new ExpensesController(createExpensesApi(http), clock, "2026-10");
+  c.refresh();
+  await flush();
+  expect([...saved.keys()].sort()).toEqual(["expenses:2026-10", "expenses:current"]);
+});
+
+// Final review I1: a card's key is a snapshot of the start day then in force; its day says which month holds it now.
+
+/** A month with its own days, for a start day other than the 15th `period` draws. */
+const days = (key: string, from: string, to: string, current: string, start: number) =>
+  ({ month: key, from_day: from, to_day: to, start_day: start, current_month: current });
+const nov16 = () => "2026-11-16";
+
+/** A controller opened by a card on `key` with its day `anchor`, over `months`, as `server` answers them. */
+async function cardOver(months: Record<string, ReturnType<typeof page>>, key: string, anchor: string, today = nov16) {
+  const log: string[] = [];
+  const { http } = await fakeHttp(async (req) => {
+    const url = new URL(req.url);
+    log.push(`${req.method} ${url.pathname}${url.search}`);
+    return json(200, months[url.searchParams.get("month") ?? "2026-11"] ?? page([]));
+  });
+  return { c: new ExpensesController(createExpensesApi(http), today, key, anchor), gets: () => log.filter((l) => l.startsWith("GET")) };
+}
+
+test("a card's day before the answer's first day re-asks the month before, and lands there", async () => {
+  // An older card (no periodFrom) for 10/11 names 2026-11; under day 15 that is 15/11 - 14/12.
+  const { c, gets } = await cardOver({
+    "2026-11": { ...page([]), ...period("2026-11", "2026-11") },
+    "2026-10": { ...page([row("e1", "5", "USD", "2026-11-10")]), ...period("2026-10", "2026-11") },
+  }, "2026-11", "2026-11-10");
+  c.refreshIfUnloaded();
+  await flush();
+  expect(gets()).toEqual([`GET ${EXPENSES}?month=2026-11&today=2026-11-16`, `GET ${EXPENSES}?month=2026-10&today=2026-11-16`]);
+  // The screen's Edit opens the editor for an id in the loaded items (ExpensesRoute's pendingEdit).
+  expect(content(c)).toMatchObject({ month: "2026-10", items: [{ id: "e1" }] });
+});
+
+test("a card's day after the answer's last day re-asks the month after, up to the current one", async () => {
+  // Minted under day 15 (periodFrom 15/10), read under day 1: 2026-10 is 1/10 - 31/10, and 10/11 is November's.
+  const { c, gets } = await cardOver({
+    "2026-10": { ...page([]), ...days("2026-10", "2026-10-01", "2026-10-31", "2026-11", 1) },
+    "2026-11": { ...page([]), ...days("2026-11", "2026-11-01", "2026-11-30", "2026-11", 1) },
+  }, "2026-10", "2026-11-10");
+  c.refreshIfUnloaded();
+  await flush();
+  expect(gets()).toEqual([`GET ${EXPENSES}?month=2026-10&today=2026-11-16`, `GET ${EXPENSES}?month=2026-11&today=2026-11-16`]);
+  expect(content(c).month).toBe("2026-11");
+});
+
+test("a card's day after the current month's last day re-asks nothing", async () => {
+  const { c, gets } = await cardOver(
+    { "2026-11": { ...page([]), ...days("2026-11", "2026-11-01", "2026-11-30", "2026-11", 1) } }, "2026-11", "2026-12-02",
+  );
+  c.refreshIfUnloaded();
+  await flush();
+  expect(gets()).toHaveLength(1);
+  expect(content(c).month).toBe("2026-11");
+});
+
+test("a card's day inside the answer's days asks once", async () => {
+  const { c, gets } = await cardOver({ "2026-10": { ...page([]), ...period("2026-10", "2026-11") } }, "2026-10", "2026-11-10");
+  c.refreshIfUnloaded();
+  await flush();
+  expect(gets()).toEqual([`GET ${EXPENSES}?month=2026-10&today=2026-11-16`]);
+  expect(content(c).month).toBe("2026-10");
+});
+
+test("an older server's answer has no days, so a card's day is not checked and the month is asked once", async () => {
+  const { c, gets } = await cardOver({ "2026-11": page([]) }, "2026-11", "2026-10-03");
+  c.refreshIfUnloaded();
+  await flush();
+  expect(gets()).toHaveLength(1);
+  expect(content(c).month).toBe("2026-11");
+});
+
+test("a card's key past the current month and a day outside the answer still makes two GETs at most", async () => {
+  // Day 15 on 20/10: 2026-11 has not begun; its answer is 15/11 - 14/12, and 20/10 is before it.
+  const { c, gets } = await cardOver({
+    "2026-11": { ...page([]), ...period("2026-11", "2026-10") },
+    "2026-10": { ...page([]), ...period("2026-10", "2026-10") },
+  }, "2026-11", "2026-10-20", () => "2026-10-20");
+  c.refreshIfUnloaded();
+  await flush();
+  expect(gets()).toHaveLength(2);
+  expect(content(c).month).toBe("2026-10");
+});
+
+test("once a card's month landed, its day is not carried into the next step", async () => {
+  const { c, gets } = await cardOver({
+    "2026-11": { ...page([]), ...period("2026-11", "2026-11") },
+    "2026-10": { ...page([]), ...period("2026-10", "2026-11") },
+  }, "2026-11", "2026-11-10");
+  c.refreshIfUnloaded();
+  await flush();
+  c.nextMonth();
+  await flush();
+  expect(gets()).toHaveLength(3);
+  expect(content(c).month).toBe("2026-11");
+});
+
+test("a card's month that its day moved is saved under the key that landed, not the card's", async () => {
+  const saved = memSnapshots();
+  const { c } = await cardOver({
+    "2026-11": { ...page([]), ...period("2026-11", "2026-11") },
+    "2026-10": { ...page([row("e1", "5", "USD", "2026-11-10")]), ...period("2026-10", "2026-11") },
+  }, "2026-11", "2026-11-10");
+  c.refreshIfUnloaded();
+  await flush();
+  expect([...saved.keys()]).toEqual(["expenses:2026-10"]);
+  expect(saved.get("expenses:2026-10")).toMatchObject({ value: { month: "2026-10", items: [{ id: "e1" }] } });
+});
+
+test("a card's month that its day moved onto the current one is saved as the current copy", async () => {
+  const saved = memSnapshots();
+  const { c } = await cardOver({
+    "2026-10": { ...page([]), ...days("2026-10", "2026-10-01", "2026-10-31", "2026-11", 1) },
+    "2026-11": { ...page([]), ...days("2026-11", "2026-11-01", "2026-11-30", "2026-11", 1) },
+  }, "2026-10", "2026-11-10");
+  c.refreshIfUnloaded();
+  await flush();
+  expect([...saved.keys()]).toEqual(["expenses:current"]);
 });
 
 test("the month read sends the device's day and carries the budgets", async () => {
   const { c, gets } = await server({ "2026-10": page([], [], [], [budget("VND", { active: true, spent: "500000" })]) });
   c.refresh();
   await flush();
-  expect(gets()).toEqual([`GET ${EXPENSES}?month=2026-10&today=2026-10-05`]);
+  expect(gets()).toEqual([`GET ${EXPENSES}?today=2026-10-05`]);
   expect(content(c).budgets.map((b) => b.currency)).toEqual(["VND"]);
   expect(content(c).selectedCurrency).toBe("VND");
   expect(selectedBudget(content(c))?.total_limit).toBe("3000000");
+});
+
+const CHANGE = {
+  start_day: 15, previous_start_day: 1, current_month: "2026-09", from_day: "2026-09-15", to_day: "2026-10-14",
+  budgets_from: [{ currency: "VND", from_day: "2026-10-15" }],
+};
+
+test("the start day is read, and a new one PUT with the device's day", async () => {
+  const log: string[] = [];
+  const { http } = await fakeHttp(async (req) => {
+    const url = new URL(req.url);
+    log.push(`${req.method} ${url.pathname}${url.search} ${await req.text()}`.trim());
+    return json(200, req.method === "GET" ? { start_day: 1 } : CHANGE);
+  });
+  const api = createExpensesApi(http);
+  const read = await api.settings();
+  const change = await api.putSettings(15, "2026-10-05");
+  expect(read.start_day).toBe(1);
+  expect(log).toEqual([
+    "GET /v1/apps/expenses/settings",
+    `PUT /v1/apps/expenses/settings?today=2026-10-05 {"start_day":15}`,
+  ]);
+  expect(change.current_month).toBe("2026-09");
+  expect(change.budgets_from[0].from_day).toBe("2026-10-15");
+});
+
+test("setStartDay PUTs the day, hands back the change, and reloads the current month the server names", async () => {
+  const { c, log, fake } = await server({ "2026-09": { ...page([]), ...period("2026-09", "2026-09") } }, { ...CHANGE, budgets_from: [] });
+  c.refresh();
+  await flush();
+  let got: number | null = null;
+  c.setStartDay(15, (change) => (got = change.previous_start_day));
+  // October 5th with the month now starting on the 15th: the server's current month is September's.
+  fake.current = "2026-09";
+  await flush();
+  // No month on the reload: 2026-10 names other days now, and the server picks the current one.
+  expect(log).toEqual([
+    `GET ${EXPENSES}?today=2026-10-05`,
+    `PUT /v1/apps/expenses/settings?today=2026-10-05 {"start_day":15}`,
+    `GET ${EXPENSES}?today=2026-10-05`,
+  ]);
+  expect(got).toBe(1);
+  expect(content(c)).toMatchObject({ month: "2026-09", startDay: 15 });
+});
+
+test("a failed start-day PUT never calls onDone and carries the error", async () => {
+  const { http } = await fakeHttp((req) => (req.method === "GET" ? json(200, page([])) : envelope("expenses_bad_day", 422)));
+  const c = new ExpensesController(createExpensesApi(http), clock);
+  c.refresh();
+  await flush();
+  let done = false;
+  let settled = 0;
+  c.setStartDay(15, () => (done = true), () => settled++);
+  await flush();
+  expect(done).toBe(false);
+  // The sheet hears the Save is over, so its Save comes back.
+  expect(settled).toBe(1);
+  expect(data(c).error).toEqual({ key: "expenses_bad_day" });
+});
+
+test("offline, a start day sends nothing, says it needs a connection, and settles at once", async () => {
+  const { c, log } = await server();
+  c.refresh();
+  await flush();
+  setOnline(false);
+  let settled = 0;
+  c.setStartDay(15, undefined, () => settled++);
+  await flush();
+  setOnline(true);
+  expect(log.filter((l) => !l.startsWith("GET"))).toEqual([]);
+  expect(settled).toBe(1);
+  expect(data(c).error).toEqual(OFFLINE_WRITE);
+});
+
+// The web has no startDaySaving flow: the sheet's busy Save is the window between setStartDay and onSettled.
+test("startDaySaving covers the wait for an in-flight write and the PUT, and ends with the answer", async () => {
+  const held = Promise.withResolvers<void>();
+  const putHeld = Promise.withResolvers<void>();
+  const { http } = await fakeHttp(async (req) => {
+    if (req.method === "POST") {
+      await held.promise;
+      return json(200, row("1", "14.00"));
+    }
+    if (req.method === "PUT") {
+      await putHeld.promise;
+      return json(200, { ...CHANGE, current_month: "2026-10", budgets_from: [] });
+    }
+    return json(200, page([]));
+  });
+  const c = new ExpensesController(createExpensesApi(http), clock);
+  c.refresh();
+  await flush();
+  let settled = 0;
+  let done = 0;
+  c.create({ amount: "14.00", currency: "USD", title: "Lunch", category: "food", spent_on: "2026-10-05", fund: null });
+  await flush();
+  c.setStartDay(15, () => done++, () => settled++);
+  await flush();
+  // Waiting behind the expense already counts as saving: a second tap is the same Save, and nothing has settled.
+  c.setStartDay(20, () => done++, () => settled++);
+  expect(settled).toBe(0);
+  held.resolve();
+  await flush();
+  // The PUT is out: still saving.
+  expect(settled).toBe(0);
+  putHeld.resolve();
+  await flush();
+  expect(done).toBe(1);
+  expect(settled).toBe(1);
+});
+
+test("startDaySaving ends when the PUT fails", async () => {
+  const { http } = await fakeHttp((req) => (req.method === "PUT" ? envelope("expenses_bad_day", 422) : json(200, page([]))));
+  const c = new ExpensesController(createExpensesApi(http), clock);
+  c.refresh();
+  await flush();
+  let settled = 0;
+  c.setStartDay(15, undefined, () => settled++);
+  await flush();
+  expect(settled).toBe(1);
+  // Over, so a new Save is taken again.
+  c.setStartDay(15, undefined, () => settled++);
+  await flush();
+  expect(settled).toBe(2);
+});
+
+test("a landed start day settles after onDone, once", async () => {
+  const { c } = await server({}, { ...CHANGE, budgets_from: [] });
+  c.refresh();
+  await flush();
+  const heard: string[] = [];
+  c.setStartDay(15, () => heard.push("done"), () => heard.push("settled"));
+  await flush();
+  expect(heard).toEqual(["done", "settled"]);
+});
+
+test("a start day saved while another write is in flight waits for it, and a double tap PUTs once", async () => {
+  const held = Promise.withResolvers<void>();
+  const log: string[] = [];
+  const { http } = await fakeHttp(async (req) => {
+    log.push(req.method);
+    if (req.method === "POST") {
+      await held.promise;
+      return json(200, row("1", "14.00"));
+    }
+    return json(200, req.method === "PUT" ? { ...CHANGE, current_month: "2026-10", budgets_from: [] } : page([]));
+  });
+  const c = new ExpensesController(createExpensesApi(http), clock);
+  c.refresh();
+  await flush();
+  let done = 0;
+  c.create({ amount: "14.00", currency: "USD", title: "Lunch", category: "food", spent_on: "2026-10-05", fund: null });
+  await flush();
+  c.setStartDay(15, () => done++);
+  c.setStartDay(15, () => done++);
+  await flush();
+  // Not dropped: it waits behind the expense.
+  expect(log).toEqual(["GET", "POST"]);
+  held.resolve();
+  await flush();
+  expect(log.filter((m) => m === "PUT")).toHaveLength(1);
+  expect(log.indexOf("PUT")).toBeGreaterThan(log.indexOf("POST"));
+  expect(done).toBe(1);
+  // Other writes still go one at a time behind it, and after it the next one goes out.
+  c.create({ amount: "1", currency: "USD", title: "Tea", category: "food", spent_on: "2026-10-05", fund: null });
+  await flush();
+  expect(log.filter((m) => m === "POST")).toHaveLength(2);
 });
 
 test("saving a budget PUTs every limit for the viewed month, then the month reloads", async () => {
@@ -514,7 +964,7 @@ test("saving a budget PUTs every limit for the viewed month, then the month relo
   const getsBefore = gets().length;
   let saved = false;
 
-  c.saveBudget("VND", { food: "3000000", other: "0" }, undefined, () => (saved = true));
+  c.saveBudget("VND", { food: "3000000", other: "0" }, content(c).month, () => (saved = true));
   await flush();
 
   expect(log.filter((l) => l.startsWith("PUT"))).toEqual([

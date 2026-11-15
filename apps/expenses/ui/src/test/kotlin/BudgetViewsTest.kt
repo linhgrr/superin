@@ -1,5 +1,6 @@
 package com.superin.apps.expenses
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -7,10 +8,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import com.superin.apps.expenses.generated.BudgetPace
 import com.superin.apps.expenses.generated.BudgetRow
 import com.superin.apps.expenses.generated.CategoryOut
@@ -22,7 +25,10 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import java.time.LocalDate
+import java.time.YearMonth
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
@@ -56,6 +62,8 @@ private val BUDGET = CurrencyBudget(
 class BudgetViewsTest {
     @get:Rule
     val compose = createComposeRule()
+
+    private fun string(id: Int): String = RuntimeEnvironment.getApplication().getString(id)
 
     @Test
     fun `the hero shows what is left with the ring's description, and opens the editor`() {
@@ -165,5 +173,57 @@ class BudgetViewsTest {
         compose.onNodeWithText("Over $40.00", useUnmergedTree = true).assertIsDisplayed()
         // Only the overspent row says so.
         compose.onNodeWithText("Over $", substring = true, useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Composable
+    private fun Editor(startDay: Int, fromDay: LocalDate?, onMonthStart: () -> Unit = {}) = SuperinTheme {
+        BudgetEditorSheet(
+            currency = "USD",
+            month = YearMonth.of(2026, 11),
+            startDay = startDay,
+            fromDay = fromDay,
+            today = LocalDate.of(2026, 11, 20),
+            budget = BUDGET,
+            categories = CATS,
+            draft = BudgetDraft.of(BUDGET, CATS),
+            onDraft = {},
+            dirty = false,
+            error = null,
+            onSave = {},
+            onTurnOff = {},
+            onManageCategories = {},
+            onMonthStart = onMonthStart,
+            onDismiss = {},
+        )
+    }
+
+    @Test
+    fun `the editor's month-start row shows the day under Manage categories and opens the sheet`() {
+        var opened = 0
+        compose.setContent { Editor(startDay = 15, fromDay = LocalDate.of(2026, 11, 15), onMonthStart = { opened++ }) }
+
+        val manage = compose.onNodeWithText(string(R.string.expenses_categories_manage)).performScrollTo()
+        val row = compose.onNodeWithText(string(R.string.expenses_month_start_row)).performScrollTo()
+        assertTrue(row.getUnclippedBoundsInRoot().top > manage.getUnclippedBoundsInRoot().top)
+        compose.onNodeWithText("15", useUnmergedTree = true).assertIsDisplayed()
+        row.performClick()
+
+        assertEquals(1, opened)
+    }
+
+    @Test
+    @Config(qualifiers = "vi-rVN")
+    fun `the editor names the month's first day when the month starts after the 1st`() {
+        compose.setContent { Editor(startDay = 15, fromDay = LocalDate.of(2026, 11, 15)) }
+
+        compose.onNodeWithText("Áp dụng từ 15 thg 11 trở đi", substring = true).assertExists()
+    }
+
+    @Test
+    @Config(qualifiers = "vi-rVN")
+    fun `the editor names the month when the month starts on the 1st`() {
+        compose.setContent { Editor(startDay = 1, fromDay = LocalDate.of(2026, 11, 1)) }
+
+        compose.onNodeWithText("Áp dụng từ Tháng 11 2026 trở đi", substring = true).assertExists()
     }
 }

@@ -1,5 +1,5 @@
 import sys
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 import pytest
@@ -186,9 +186,84 @@ async def test_amount_schema_is_a_string_in_both_directions(expenses_client):
 
 async def test_previous_month_and_range_helpers(expenses_client):
     # Through sys.modules, as apps/todo/tests/test_todo.py does: the loader imports the plugin
-    # as superin_apps.expenses.service once the app (the fixture) is up.
-    ledger = sys.modules["superin_apps.expenses.service.ledger"]
-    assert ledger.previous_month("2026-01") == "2025-12"
-    assert ledger.previous_month("2026-10") == "2026-09"
-    assert ledger.month_range("2026-12") == (date(2026, 12, 1), date(2027, 1, 1))
-    assert ledger.month_of(date(2026, 3, 9)) == "2026-03"
+    # as superin_apps.expenses.service once the app (the fixture) is up. ledger's calendar helpers moved to period.py
+    # (pay-period spec §1.1); under a start day of 1 they are the calendar month's.
+    period = sys.modules["superin_apps.expenses.service.period"]
+    assert period.previous_month("2026-01") == "2025-12"
+    assert period.previous_month("2026-10") == "2026-09"
+    assert period.period_range("2026-12", 1) == (date(2026, 12, 1), date(2027, 1, 1))
+    assert period.period_of(date(2026, 3, 9), 1) == "2026-03"
+
+
+SETTINGS = "/v1/apps/expenses/settings"
+ASSETS = "/v1/apps/expenses/assets"
+BUDGETS = "/v1/apps/expenses/budgets"
+
+
+def _utc_today() -> date:
+    # _check_today refuses a day more than one from the server's UTC date, so these tests send the real one.
+    return datetime.now(UTC).date()
+
+
+async def test_no_month_reads_the_current_one_and_its_calendar_bounds(expenses_client):
+    period = sys.modules["superin_apps.expenses.service.period"]
+    today = _utc_today()
+    body = (await expenses_client.get(BASE, params={"today": today.isoformat()})).json()
+    first, end = period.period_range(f"{today:%Y-%m}", 1)
+    assert body["month"] == body["current_month"] == f"{today:%Y-%m}"
+    assert (body["from_day"], body["to_day"], body["start_day"]) == (
+        first.isoformat(),
+        (end - timedelta(days=1)).isoformat(),
+        1,
+    )
+
+
+async def test_no_month_and_no_today_is_refused(expenses_client):
+    resp = await expenses_client.get(BASE)
+    assert resp.status_code == 422
+    assert "expenses_bad_day" in resp.text
+
+
+async def test_a_start_day_cuts_the_read_and_names_its_days(expenses_client):
+    assert (await expenses_client.put(SETTINGS, json={"start_day": 15})).status_code == 200
+    for day in ("2026-10-14", "2026-10-15", "2026-11-14", "2026-11-15"):
+        await expenses_client.post(BASE, json=lunch(spent_on=day))
+    body = (await expenses_client.get(BASE, params={"month": "2026-10"})).json()
+    assert (body["month"], body["from_day"], body["to_day"], body["start_day"]) == (
+        "2026-10",
+        "2026-10-15",
+        "2026-11-14",
+        15,
+    )
+    assert sorted(i["spent_on"] for i in body["items"]) == ["2026-10-15", "2026-11-14"]
+    assert body["current_month"] is None
+
+
+async def test_the_current_month_follows_the_start_day(expenses_client):
+    period = sys.modules["superin_apps.expenses.service.period"]
+    today = _utc_today()
+    await expenses_client.put(SETTINGS, json={"start_day": 15})
+    body = (await expenses_client.get(BASE, params={"today": today.isoformat()})).json()
+    assert body["current_month"] == period.period_of(today, 15) == body["month"]
+    assert body["from_day"] == period.month_start(body["month"], 15).isoformat()
+
+
+async def test_budgets_under_a_start_day_answer_that_period(expenses_client):
+    await expenses_client.put(SETTINGS, json={"start_day": 15})
+    keys = [c["key"] for c in (await expenses_client.get(BASE, params={"month": "2026-10"})).json()["categories"]]
+    limits = {k: "0" for k in keys} | {"food": "100"}
+    await expenses_client.post(BASE, json=lunch(spent_on="2026-11-10", amount="30"))
+    await expenses_client.post(BASE, json=lunch(spent_on="2026-11-20", amount="9"))
+    put = await expenses_client.put(f"{BUDGETS}/USD", params={"month": "2026-10"}, json={"limits": limits})
+    assert put.status_code == 200
+    assert Decimal(put.json()["total_spent"]) == Decimal("30")
+    gone = await expenses_client.delete(f"{BUDGETS}/USD", params={"month": "2026-10"})
+    assert gone.status_code == 200
+
+
+async def test_assets_last_point_is_today_and_carries_the_start_day(expenses_client):
+    await expenses_client.put(SETTINGS, json={"start_day": 15})
+    today = _utc_today()
+    body = (await expenses_client.get(ASSETS, params={"today": today.isoformat()})).json()
+    assert body["months"][-1]["day"] == today.isoformat()
+    assert body["start_day"] == 15

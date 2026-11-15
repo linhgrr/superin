@@ -200,9 +200,14 @@ private fun NetWorthHero(content: AssetsOut, locale: Locale) {
     val title = stringResource(R.string.expenses_assets_net_worth)
     val net = formatMoney(content.net, currency, locale)
     // The month before the current one is the second-last point's.
-    val previous = content.months.getOrNull(content.months.size - 2)?.month?.let(YearMonth::parse)
+    val previousPoint = content.months.getOrNull(content.months.size - 2)
+    val previous = previousPoint?.month?.let(YearMonth::parse)
     val changed = content.changeVsLastMonth
-    val change = if (changed != null && previous != null) {
+    // A month starting after the 1st names the previous point's day, not a month (pay-period spec §2.5).
+    val sinceDay = changeSinceDay(content.startDay, previousPoint, LocalDate.now(), locale)
+    val change = if (changed != null && sinceDay != null) {
+        stringResource(R.string.expenses_assets_change_day, signedMoney(changed, currency, locale), sinceDay)
+    } else if (changed != null && previous != null) {
         stringResource(
             R.string.expenses_assets_change,
             signedMoney(changed, currency, locale),

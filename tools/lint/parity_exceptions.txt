@@ -94,6 +94,13 @@ BillingViewModelTest.kt: sign out clears terminal tokens so a later account can 
 BillingViewModelTest.kt: signing in after a sign-out syncs this device's purchases, a cold start leaves it to Play — Play Billing purchase flow; the web reads the plan and cannot buy
 BillingViewModelTest.kt: the Store asking the server re-reads the plan — unaudited gap, seeded 2026-10-20: port it or give the real reason
 BillingViewModelTest.kt: the catalogue reads loading until Play answers, then available — Play Billing purchase flow; the web reads the plan and cannot buy
+BudgetViewsTest.kt: a switch between two active budgets cross-fades the hero but exposes one set of figures at a time — Compose UI test; the web has no component tests
+BudgetViewsTest.kt: an over budget reads over in the ring — Compose UI test; the web has no component tests
+BudgetViewsTest.kt: the category card shows spent over limit for every category and Over under an overspent one — Compose UI test; the web has no component tests
+BudgetViewsTest.kt: the editor's month-start row shows the day under Manage categories and opens the sheet — Compose UI test; the web has no component tests
+BudgetViewsTest.kt: the hero shows what is left with the ring's description, and opens the editor — Compose UI test; the web has no component tests
+BudgetViewsTest.kt: the pace pill's amber text clears AA on its tint in light and dark — Compose UI test; the web has no component tests
+BudgetViewsTest.kt: the per-day line and the pace pill show only in the current month — Compose UI test; the web has no component tests
 CategoriesSheetTest.kt: Add is absent while new categories are not allowed — Compose UI test; the web has no component tests
 CategoriesSheetTest.kt: Add opens a blank page whose Save creates the category — Compose UI test; the web has no component tests
 CategoriesSheetTest.kt: Delete asks first, names Other, and only the dialog's Delete calls onDelete — Compose UI test; the web has no component tests
@@ -230,6 +237,8 @@ ExpensesChatCardTest.kt: the goal card shows the fund, what is saved of what, an
 ExpensesChatCardTest.kt: the income card shows the title, the plus amount and what is left, and Open opens it — Compose UI test; the web has no component tests
 ExpensesChatCardTest.kt: the updated income event reads Income updated — Compose UI test; the web has no component tests
 ExpensesChatCardTest.kt: the net-worth card shows the net, the split and the change — Compose UI test; the web has no component tests
+ExpensesViewModelTest.kt: a card for the month on screen whose day is inside it asks for nothing — Android-only flow: showMonth takes a card's day for a screen already up; the web opens a controller per card, and its anchor tests cover the same rule
+ExpensesViewModelTest.kt: a card for the month on screen whose day is outside it still re-asks — Android-only flow: showMonth takes a card's day for a screen already up; the web opens a controller per card, and its anchor tests cover the same rule
 FeaturedCardTest.kt: white text clears AA on the Iris card and on its prompt chip — Compose UI test; the web has no component tests
 FirstAppsScreenTest.kt: Start is a full-width button above a full-width Skip — Compose UI test; the web has no component tests
 FirstAppsScreenTest.kt: a non-notifying pick hands over at once even without the permission — Compose UI test; the web has no component tests
@@ -260,6 +269,7 @@ JournalChatCardTest.kt: each mood subline names it with the same word as the edi
 JournalChatCardTest.kt: shows the slide-8 card - app, event, mood heading and subline, the words, the day and Open — Compose UI test; the web has no component tests
 JournalChatCardTest.kt: the updated event reads Entry updated — Compose UI test; the web has no component tests
 JournalChatCardTest.kt: without onOpen the card offers no Open — Compose UI test; the web has no component tests
+MonthStartSheetTest.kt: Save is disabled on the stored day, and tapping 15 enables it and saves 15 — Compose UI test; the web has no component tests
 NotesChatCardTest.kt: the card shows the note, its excerpt and its first tags — Compose UI test; the web has no component tests
 NotesChatCardTest.kt: with nothing to open the card has no Open and no click action — Compose UI test; the web has no component tests
 ProfileScreenTest.kt: Profile opens on its large title — Compose UI test; the web has no component tests

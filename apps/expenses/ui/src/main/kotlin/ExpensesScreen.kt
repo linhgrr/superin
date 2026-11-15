@@ -59,6 +59,7 @@ import com.superin.apps.expenses.generated.CurrencyBudget
 import com.superin.apps.expenses.generated.CurrencyTotal
 import com.superin.apps.expenses.generated.ExpenseIn
 import com.superin.apps.expenses.generated.ExpenseOut
+import com.superin.apps.expenses.generated.ExpenseSettingsChange
 import com.superin.apps.expenses.generated.ExpenseUpdate
 import com.superin.apps.expenses.generated.GoalDeleted
 import com.superin.apps.expenses.generated.GoalIn
@@ -149,6 +150,8 @@ private val RowTextIndent = Spacing.base + CategoryTileSize + Spacing.md
  * @param openFunds comes from a link or a goal card: the Funds view, perhaps a goal's sheet.
  * @param editIncomeId an income to open in its sheet once it is in the loaded month, from an income card; [editMonth]
  *   carries its month.
+ * @param editDay the card's own day (an expense's `spentOn`, an income's `day`): [editMonth] is a snapshot of the start
+ *   day then in force, so the month shown is the one holding this day now (final review I1).
  */
 @Composable
 fun ExpensesRoute(
@@ -161,14 +164,15 @@ fun ExpensesRoute(
     openAssets: AssetsTarget? = null,
     openFunds: FundsTarget? = null,
     editIncomeId: String? = null,
+    editDay: LocalDate? = null,
 ) {
     // A card's Edit lands here with the expense's month; jump there once per arrival. Spent in the
     // effect and saved, so recreating the Activity does not snap the user back to it.
-    var pendingMonth by rememberSaveable(editMonth) { mutableStateOf(editMonth?.toString()) }
-    LaunchedEffect(editMonth) {
+    var pendingMonth by rememberSaveable(editMonth, editDay) { mutableStateOf(editMonth?.toString()) }
+    LaunchedEffect(editMonth, editDay) {
         val month = pendingMonth
         pendingMonth = null
-        if (month != null) vm.showMonth(YearMonth.parse(month)) else vm.refreshIfUnloaded()
+        if (month != null) vm.showMonth(YearMonth.parse(month), editDay) else vm.refreshIfUnloaded()
     }
     var pendingEdit by rememberSaveable(editExpenseId) { mutableStateOf(editExpenseId) }
     var pendingIncome by rememberSaveable(editIncomeId) { mutableStateOf(editIncomeId) }
@@ -231,6 +235,8 @@ fun ExpensesRoute(
         onSaveIncome = vm::saveIncome,
         onDeleteIncome = vm::deleteIncome,
         onRestoreIncome = vm::restoreIncome,
+        onSetStartDay = vm::setStartDay,
+        startDaySaving = vm.startDaySaving.collectAsStateWithLifecycle().value,
     )
 }
 
@@ -270,6 +276,9 @@ fun ExpensesRoute(
  * @param editIncomeId an income to open in its sheet once it is in the loaded month; the Screen calls
  *   [onEditIncomeConsumed] when it has, as with [editExpenseId].
  * @param onDeleteIncome hands back what DELETE returned, which is what Undo sends to [onRestoreIncome].
+ * @param onSetStartDay sets the day the user's months start on and hands back the change, whose `previousStartDay` is
+ *   what Undo sends back through it (pay-period spec §5.3).
+ * @param startDaySaving whether that call is waiting on the server (or on a write ahead of it): the sheet's busy Save.
  */
 @Composable
 fun ExpensesScreen(
@@ -334,6 +343,8 @@ fun ExpensesScreen(
     onSaveIncome: (String, IncomeIn, () -> Unit) -> Unit = { _, _, _ -> },
     onDeleteIncome: (String, (IncomeOut) -> Unit) -> Unit = { _, _ -> },
     onRestoreIncome: (IncomeOut) -> Unit = {},
+    onSetStartDay: (Int, (ExpenseSettingsChange) -> Unit) -> Unit = { _, _ -> },
+    startDaySaving: Boolean = false,
 ) {
     val locale = LocalConfiguration.current.locales[0]
     val data = state as? ScreenState.Data
@@ -397,10 +408,20 @@ fun ExpensesScreen(
     var incomeSeed by rememberSaveable { mutableStateOf<IncomeDraft?>(null) }
     var incomeDraft by rememberSaveable { mutableStateOf<IncomeDraft?>(null) }
     var incomeAttempted by rememberSaveable(incomeFor) { mutableStateOf(false) }
-    val inlineError = (target != null && actionAttempted) ||
+    // The month-start sheet (pay-period spec §5.3), and whether it tried a Save. Its selection lives in the sheet.
+    var monthStartOpen by rememberSaveable { mutableStateOf(false) }
+    var monthStartAttempted by rememberSaveable(monthStartOpen) { mutableStateOf(false) }
+    val inlineError = (monthStartOpen && monthStartAttempted) ||
+        (target != null && actionAttempted) ||
         (managing && categoryAttempted) ||
         (budgetFor != null && budgetAttempted) ||
         (incomeFor != null && incomeAttempted)
+
+    // Closing forgets a failed Save's error, so it does not resurface as a snackbar.
+    fun closeMonthStart() {
+        monthStartOpen = false
+        if (monthStartAttempted) onErrorShown()
+    }
 
     // Closing forgets an attempt's failure, as closeEditor does.
     fun closeIncome() {
@@ -418,7 +439,7 @@ fun ExpensesScreen(
             title = "",
             category = loaded?.categories?.firstOrNull()?.key ?: OTHER_KEY,
             // Into the month on screen: a past month's expense would otherwise land today, out of sight.
-            day = loaded?.let { newExpenseDay(it.month, today) } ?: today,
+            day = loaded?.let { newExpenseDay(it.month, it.toDay, today) } ?: today,
         )
         target = expense?.id ?: NEW_EXPENSE
         seed = start
@@ -477,6 +498,7 @@ fun ExpensesScreen(
         val month = loaded ?: return
         val budget = month.budgets.find { it.currency == currency } ?: return
         // Sheets never stack: the budget editor replaces whichever one is open.
+        if (monthStartOpen) closeMonthStart()
         if (incomeFor != null) closeIncome()
         if (target != null) closeEditor()
         if (managing) closeCategories()
@@ -491,6 +513,7 @@ fun ExpensesScreen(
 
     fun openAccountSheet(account: AccountOut?, kind: String = ASSET) {
         // Sheets never stack.
+        if (monthStartOpen) closeMonthStart()
         if (incomeFor != null) closeIncome()
         if (target != null) closeEditor()
         if (managing) closeCategories()
@@ -511,6 +534,7 @@ fun ExpensesScreen(
 
     fun openLoanSheet(loan: LoanOut?) {
         // Sheets never stack.
+        if (monthStartOpen) closeMonthStart()
         if (incomeFor != null) closeIncome()
         if (target != null) closeEditor()
         if (managing) closeCategories()
@@ -542,6 +566,7 @@ fun ExpensesScreen(
     fun openGoalSheet(goal: GoalOut?, start: GoalDraft? = null) {
         if (goal != null && liveGoals.value?.none { it.id == goal.id } != false) return
         // Sheets never stack.
+        if (monthStartOpen) closeMonthStart()
         if (incomeFor != null) closeIncome()
         if (target != null) closeEditor()
         if (managing) closeCategories()
@@ -562,6 +587,7 @@ fun ExpensesScreen(
         if (income != null && liveIncomes.value?.none { it.id == income.id } != false) return
         val month = loaded ?: return
         // Sheets never stack: the income sheet replaces whichever one is open.
+        if (monthStartOpen) closeMonthStart()
         if (target != null) closeEditor()
         if (managing) closeCategories()
         if (budgetFor != null) closeBudget()
@@ -570,15 +596,37 @@ fun ExpensesScreen(
         if (goalFor != null) closeGoal()
         // A new one in the ring's currency, dated into the month on screen (spec §4.4).
         val start = income?.let(IncomeDraft::of)
-            ?: newIncome(month.selectedCurrency, month.items.map { it.currency }, month.month, today, locale)
+            ?: newIncome(
+                month.selectedCurrency,
+                month.items.map { it.currency },
+                month.month,
+                month.toDay,
+                today,
+                locale,
+            )
         incomeFor = income?.id ?: NEW_INCOME
         incomeSeed = start
         incomeDraft = start
     }
 
+    // From the foot of the month, the switcher's label or the budget editor (pay-period spec §5.3).
+    fun openMonthStart() {
+        if (loaded == null) return
+        // Sheets never stack: the editor's row drops its typed limits, as its Manage categories does.
+        if (incomeFor != null) closeIncome()
+        if (target != null) closeEditor()
+        if (managing) closeCategories()
+        if (budgetFor != null) closeBudget()
+        if (accountFor != null) closeAccount()
+        if (loanFor != null) closeLoan()
+        if (goalFor != null) closeGoal()
+        monthStartOpen = true
+    }
+
     LaunchedEffect(editExpenseId, items) {
         val expense = items?.find { it.id == editExpenseId } ?: return@LaunchedEffect
         // Sheets never stack: a card's Edit replaces the categories sheet or the budget editor.
+        if (monthStartOpen) closeMonthStart()
         if (managing) closeCategories()
         if (budgetFor != null) closeBudget()
         if (accountFor != null) closeAccount()
@@ -618,6 +666,7 @@ fun ExpensesScreen(
     LaunchedEffect(openAssets) {
         val asked = openAssets ?: return@LaunchedEffect
         // Sheets never stack: arriving on Assets closes whichever Spending sheet is open.
+        if (monthStartOpen) closeMonthStart()
         if (incomeFor != null) closeIncome()
         if (target != null) closeEditor()
         if (managing) closeCategories()
@@ -671,6 +720,7 @@ fun ExpensesScreen(
     LaunchedEffect(openFunds) {
         val asked = openFunds ?: return@LaunchedEffect
         // Sheets never stack: arriving on Funds closes whichever sheet is open, a goal's too (it may be another's).
+        if (monthStartOpen) closeMonthStart()
         if (incomeFor != null) closeIncome()
         if (target != null) closeEditor()
         if (managing) closeCategories()
@@ -889,6 +939,30 @@ fun ExpensesScreen(
     }
     val tetName = stringResource(R.string.expenses_goal_tet)
 
+    // A new start day re-cuts every month, the Assets view's too (spec decisions 1 and 4); that view reloads only when
+    // unloaded, so a loaded one is refreshed here. Read live: the answer lands compositions after the tap.
+    val assetsShown = rememberUpdatedState(assetsLoaded != null)
+    fun recutAssets() {
+        if (assetsShown.value) onRefreshAssets()
+    }
+
+    // Closed once the PUT landed, as the other sheets close on success; a failure stays inside it (spec §5.3). Then the
+    // snackbar says the new day, and the first budget that now starts later when there is one; Undo PUTs the day the
+    // answer says it replaced.
+    fun setStartDay(day: Int) {
+        monthStartAttempted = true
+        onSetStartDay(day) { change ->
+            closeMonthStart()
+            recutAssets()
+            val text = startDaySavedText(change, resources, today, locale)
+            scope.launch {
+                snackbar.currentSnackbarData?.dismiss()
+                val result = snackbar.showSnackbar(text, undoLabel, duration = SnackbarDuration.Long)
+                if (result == SnackbarResult.ActionPerformed) onSetStartDay(change.previousStartDay) { recutAssets() }
+            }
+        }
+    }
+
     // No imePadding: the accessory rides the keyboard by the union rule (spec §2). The scaffold
     // hosts the one snackbar, Undo and errors alike, above the accessory.
     SuperinScaffold(
@@ -954,6 +1028,7 @@ fun ExpensesScreen(
                     onSelectCurrency = onSelectCurrency,
                     onOpen = ::openEditor,
                     onManage = { managing = true },
+                    onMonthStart = ::openMonthStart,
                     onOpenBudget = ::openBudgetEditor,
                     onAddIncome = { openIncomeSheet(null) },
                     onOpenIncome = ::openIncomeSheet,
@@ -1076,6 +1151,9 @@ fun ExpensesScreen(
         BudgetEditorSheet(
             currency = budgetCurrency,
             month = loaded.month,
+            startDay = loaded.startDay,
+            fromDay = loaded.fromDay,
+            today = today,
             budget = budgetShown,
             categories = loaded.categories,
             draft = budgetOpen,
@@ -1095,7 +1173,21 @@ fun ExpensesScreen(
                 closeBudget()
                 managing = true
             },
+            // The same hand-off to the month-start sheet (pay-period spec §5.3): openMonthStart closes this one.
+            onMonthStart = ::openMonthStart,
             onDismiss = ::closeBudget,
+        )
+    }
+
+    if (monthStartOpen && loaded != null) {
+        MonthStartSheet(
+            current = loaded.startDay,
+            today = today,
+            // Read off the state: the sheet's scrim hides the snackbar, and a failed save never closes it.
+            error = if (monthStartAttempted) data?.error else null,
+            saving = startDaySaving,
+            onSave = ::setStartDay,
+            onDismiss = ::closeMonthStart,
         )
     }
 
@@ -1236,6 +1328,7 @@ private fun LazyListScope.spendingItems(
     onSelectCurrency: (String) -> Unit,
     onOpen: (ExpenseOut) -> Unit,
     onManage: () -> Unit,
+    onMonthStart: () -> Unit,
     onOpenBudget: (String) -> Unit,
     onAddIncome: () -> Unit,
     onOpenIncome: (IncomeOut) -> Unit,
@@ -1252,12 +1345,20 @@ private fun LazyListScope.spendingItems(
     val empty = content.items.isEmpty() && content.budgets.isEmpty() && content.incomes.isEmpty()
     item(key = "month") {
         // There on an empty month too: one the user can step back from.
+        // Keyed by what the label reads, not the whole month: its equals walks up to 500 rows.
+        val label = remember(content.startDay, content.fromDay, content.toDay, today, locale) {
+            content.switcherLabel(today, locale)
+        }
         MonthSwitcher(
             content.month,
             onPreviousMonth,
             onNextMonth,
             content.canGoNext,
             rowMotion().padding(horizontal = Spacing.screenMargin),
+            label = label,
+            // The range is the shortcut to the day it starts on (spec §5.3); the month's name stays plain text.
+            onLabelClick = label?.let { onMonthStart },
+            labelDescription = label?.let { stringResource(R.string.expenses_month_start_label_cd, it) },
         )
     }
     if (empty) {
@@ -1274,7 +1375,7 @@ private fun LazyListScope.spendingItems(
                         body = stringResource(R.string.expenses_empty_body),
                     )
                 }
-                ManageCategoriesRow(onManage)
+                MonthFoot(content.startDay, onManage, onMonthStart)
             }
         }
         return
@@ -1330,16 +1431,21 @@ private fun LazyListScope.spendingItems(
             }
         }
     }
-    // Last, after the days: the way into the categories sheet (spec 1.5). An empty month has it
-    // inside its empty item.
-    item(key = "manage") { ManageCategoriesRow(onManage, rowMotion()) }
+    // Last, after the days: the way into the categories sheet (spec 1.5) and the month-start sheet. An empty month has
+    // them inside its empty item.
+    item(key = "manage") { MonthFoot(content.startDay, onManage, onMonthStart, rowMotion()) }
 }
 
-/** The way into the categories sheet (spec 1.5): the foot of the month, full or empty. */
+/**
+ * The foot of the month, full or empty: the way into the categories sheet (spec 1.5), then the day the month starts on
+ * (pay-period spec §5.3), there for a user who never budgets too.
+ */
 @Composable
-private fun ManageCategoriesRow(onManage: () -> Unit, modifier: Modifier = Modifier) {
+private fun MonthFoot(startDay: Int, onManage: () -> Unit, onMonthStart: () -> Unit, modifier: Modifier = Modifier) {
     InsetGroup(modifier.padding(top = Spacing.xl, bottom = Spacing.base)) {
         SettingsRow(stringResource(R.string.expenses_categories_manage), onClick = onManage, chevron = true)
+        InsetSeparator()
+        MonthStartRow(startDay, onMonthStart)
     }
 }
 

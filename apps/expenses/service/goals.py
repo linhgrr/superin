@@ -27,6 +27,8 @@ from .models import (
     GoalsOut,
     to_mongo,
 )
+from .period import key_index, period_of
+from .settings import read_start_day
 
 # ratio's places on the wire (spec §3).
 _RATIO_PLACES = Decimal("0.0001")
@@ -77,33 +79,34 @@ def ratio(have: Decimal, target: Decimal) -> Decimal:
     return min(max(have / target, Decimal(0)), Decimal(1)).quantize(_RATIO_PLACES, ROUND_FLOOR)
 
 
-def month_gap(start: date, end: date) -> int:
-    """Calendar months from start's month to end's: October to February is 4."""
-    return (end.year * 12 + end.month) - (start.year * 12 + start.month)
+def month_gap(start: date, end: date, start_day: int) -> int:
+    """The user's months from start's to end's (pay-period spec §3): under start day 15, 14 Dec is still November's."""
+    return key_index(period_of(end, start_day)) - key_index(period_of(start, start_day))
 
 
-def pace(target: Decimal, have: Decimal, due: date | None, today: date) -> GoalPace | None:
-    """Spec §2: a dated, unreached goal due today or later saves what is left over the months left, this month counted,
+def pace(target: Decimal, have: Decimal, due: date | None, today: date, start_day: int) -> GoalPace | None:
+    """Spec §2: a dated, unreached goal due today or later saves what is left over the months left in the user's months,
+    this month counted,
     rounded up to the whole unit, which is 1 in every currency (deviation 2)."""
     if due is None or have >= target or due < today:
         return None
-    months_left = month_gap(today, due) + 1
+    months_left = month_gap(today, due, start_day) + 1
     per_month = ((target - have) / months_left).to_integral_value(ROUND_CEILING)
     return GoalPace(per_month=plain_amount(per_month), months_left=months_left)
 
 
-def overdue_months(target: Decimal, have: Decimal, due: date | None, today: date) -> int | None:
-    """Spec §2: a dated, unreached goal past its date is at least one month overdue."""
+def overdue_months(target: Decimal, have: Decimal, due: date | None, today: date, start_day: int) -> int | None:
+    """Spec §2: a dated, unreached goal past its date is at least one of the user's months overdue."""
     if due is None or have >= target or due >= today:
         return None
-    return max(1, month_gap(due, today))
+    return max(1, month_gap(due, today, start_day))
 
 
 def is_reached(have: Decimal, target: Decimal) -> bool:
     return have >= target
 
 
-def to_goal_out(row, accounts: list, today: date, sums: dict) -> GoalOut:
+def to_goal_out(row, accounts: list, today: date, sums: dict, start_day: int) -> GoalOut:
     account = resolve_account(row, accounts)
     spent = spent_of(row, sums)
     have = progress(row, account, spent)
@@ -120,8 +123,8 @@ def to_goal_out(row, accounts: list, today: date, sums: dict) -> GoalOut:
         progress=have,
         ratio=ratio(have, row.target),
         reached=is_reached(have, row.target),
-        pace=pace(row.target, have, row.due, today),
-        overdue_months=overdue_months(row.target, have, row.due, today),
+        pace=pace(row.target, have, row.due, today, start_day),
+        overdue_months=overdue_months(row.target, have, row.due, today, start_day),
         spent=spent,
     )
 
@@ -220,9 +223,10 @@ async def goals_out(ctx: AppContext, today: date) -> GoalsOut:
     """GET /goals (spec §3): every goal in §2's order, and every asset account for the sheet's link picker."""
     accounts = await user_accounts(ctx)
     sums = await fund_sums(ctx)
+    day = await read_start_day(ctx)
     rows = order_goals(await user_goals(ctx), accounts, sums)
     return GoalsOut(
-        goals=[to_goal_out(r, accounts, today, sums) for r in rows],
+        goals=[to_goal_out(r, accounts, today, sums, day) for r in rows],
         accounts=[to_account_out(a) for a in accounts if a.kind == "asset"],
     )
 
@@ -230,7 +234,9 @@ async def goals_out(ctx: AppContext, today: date) -> GoalsOut:
 async def goal_out(ctx: AppContext, row: ExpenseGoal) -> GoalOut:
     """One goal after a REST write, its pace dated by the server's UTC day (deviation 3): the clients reload the list
     with their own day."""
-    return to_goal_out(row, await user_accounts(ctx), datetime.now(UTC).date(), await fund_sums(ctx))
+    return to_goal_out(
+        row, await user_accounts(ctx), datetime.now(UTC).date(), await fund_sums(ctx), await read_start_day(ctx)
+    )
 
 
 async def find_goal(ctx: AppContext, goal_id: str) -> ExpenseGoal:

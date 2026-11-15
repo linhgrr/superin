@@ -358,9 +358,22 @@ class ExpensesAppEntryTest {
             "left" to "17000000",
             "event" to "income_logged",
         )
-        assertEquals(IncomeTarget(income = "i1", month = YearMonth.of(2026, 9)), incomeTargetOf(card))
-        assertEquals(IncomeTarget("i1", YearMonth.of(2026, 9)), incomeTargetOf(card + ("event" to "income_updated")))
+        val sep30 = LocalDate.of(2026, 9, 30)
+        assertEquals(IncomeTarget(income = "i1", month = YearMonth.of(2026, 9), day = sep30), incomeTargetOf(card))
+        assertEquals(
+            IncomeTarget("i1", YearMonth.of(2026, 9), sep30),
+            incomeTargetOf(card + ("event" to "income_updated")),
+        )
         assertNull(incomeTargetOf(card - "event"))
+        // Under a month starting on the 15th, a 10/11 income lives in October (pay-period spec §2.6). The day goes along
+        // as the anchor that corrects the month once the start day has changed since (final review I1).
+        val nov10 = LocalDate.of(2026, 11, 10)
+        val shifted = card + ("day" to "2026-11-10") + ("periodFrom" to "2026-10-15") + ("periodTo" to "2026-11-14")
+        assertEquals(IncomeTarget("i1", YearMonth.of(2026, 10), nov10), incomeTargetOf(shifted))
+        assertEquals(
+            IncomeTarget("i1", YearMonth.of(2026, 11), nov10),
+            incomeTargetOf(shifted - "periodFrom" - "periodTo"),
+        )
         assertNull(incomeTargetOf(card - "day"))
         assertNull(incomeTargetOf(card + ("event" to "logged")))
         // It opens neither Assets nor Funds.

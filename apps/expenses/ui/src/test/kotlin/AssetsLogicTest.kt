@@ -4,11 +4,15 @@ import com.superin.apps.expenses.generated.AccountEdit
 import com.superin.apps.expenses.generated.AccountIn
 import com.superin.apps.expenses.generated.AccountOut
 import com.superin.apps.expenses.generated.BalanceIn
+import com.superin.apps.expenses.generated.MonthNet
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import java.time.LocalDate
 import java.time.YearMonth
 import java.util.Locale
@@ -16,7 +20,10 @@ import java.util.Locale
 private val TODAY = LocalDate.of(2026, 10, 5)
 private val VCB = AccountOut("a1", "VCB", null, "asset", "bank", "VND", "12000000.00", "2026-10-01")
 
+// Robolectric for android.text.format.DateFormat, which the change line's day goes through.
 /** The Assets view's pure logic: what the sheet sends, what a row shows, how the hero draws. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36], application = android.app.Application::class)
 class AssetsLogicTest {
     private fun assertNear(expected: List<Float>, actual: List<Float>) {
         assertEquals(expected.size, actual.size)
@@ -169,5 +176,27 @@ class AssetsLogicTest {
         assertEquals("USD", newAccountCurrency(null, "USD", Locale.forLanguageTag("vi-VN")))
         assertEquals("VND", newAccountCurrency(null, null, Locale.forLanguageTag("vi-VN")))
         assertEquals("USD", newAccountCurrency(null, null, Locale.US))
+    }
+
+    @Test
+    fun `the change line names the previous point's day when the month starts after the 1st`() {
+        val previous = MonthNet("2026-10", "100", "2026-11-14")
+        val today = LocalDate.of(2026, 11, 20)
+
+        assertEquals("Nov 14", changeSinceDay(15, previous, today, Locale.US))
+        assertEquals("14 thg 11", changeSinceDay(15, previous, today, Locale.forLanguageTag("vi-VN")))
+        // Another year's day carries its year.
+        assertEquals("Nov 14, 2026", changeSinceDay(15, previous, LocalDate.of(2027, 1, 3), Locale.US))
+    }
+
+    @Test
+    fun `the change line keeps the month wording on day 1, an older server or a point without a day`() {
+        val previous = MonthNet("2026-10", "100", "2026-10-31")
+
+        assertNull(changeSinceDay(1, previous, TODAY, Locale.US))
+        assertNull(changeSinceDay(null, previous, TODAY, Locale.US))
+        assertNull(changeSinceDay(15, previous.copy(day = null), TODAY, Locale.US))
+        assertNull(changeSinceDay(15, previous.copy(day = "soon"), TODAY, Locale.US))
+        assertNull(changeSinceDay(15, null, TODAY, Locale.US))
     }
 }

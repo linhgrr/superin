@@ -15,7 +15,7 @@ import { SectionHeader } from "@/platform/ui/SectionHeader";
 import type { AccountOut, AssetsOut, LoanOut } from "./expensesApi";
 import { DoneToggle, LoanRow } from "./LoansView";
 import {
-  ASSET, accountGlyph, assetAccounts, countedAmount, DEBT, debtAccounts, formatMoney, monthInSentence, shortDate, signedMoney,
+  ASSET, accountGlyph, assetAccounts, changeSinceDay, countedAmount, DEBT, debtAccounts, formatMoney, monthInSentence, shortDate, signedMoney,
   openLoans, settledLoans, sparkline, type SparkPoint,
 } from "./expensesLogic";
 
@@ -97,7 +97,7 @@ export function ViewItem({ className, children, ref }: { className?: string; chi
  * loan, the empty state. Each item is a keyed ViewItem for the list's AnimatePresence; every key starts "assets-",
  * never a Spending key, so a switch is one set of items leaving and another arriving.
  *
- * @param today the device's day, which the due pills count from.
+ * @param today the device's day, which the due pills count from and the change line's day carries its year against.
  * @param doneOpen whether "Done (N)" shows the settled loans.
  * @param onAdd opens the account sheet for a new account of that kind.
  * @param onRepay the one-tap Repaid on an open loan.
@@ -143,7 +143,7 @@ export function assetsItems({
     // No gap: hidden chips must leave none.
     <ViewItem key="assets-summary" className="flex flex-col px-4">
       <CurrencyChips codes={content.currencies} selected={content.currency} onSelect={onSelectCurrency} />
-      <NetWorthHero content={content} />
+      <NetWorthHero content={content} today={today} />
     </ViewItem>,
     // A kind change moves the row between the groups.
     ...groups.filter((g) => g.rows.length > 0).map((g) => (
@@ -259,17 +259,23 @@ function AssetsEmpty({ onAdd, onAddLoan }: { onAdd(kind: string): void; onAddLoa
  * The hero (AssetsView.kt NetWorthHero): "Net worth", the net counting to its value, the change since the end of last
  * month, the 12-month sparkline, then the split. One image to assistive tech, its label the whole sentence.
  */
-function NetWorthHero({ content }: { content: AssetsOut }) {
+function NetWorthHero({ content, today }: { content: AssetsOut; today: string }) {
   const { t, locale } = useT();
   const currency = content.currency;
   if (currency === null) return null;
   const title = t("expenses_assets_net_worth");
   const net = formatMoney(content.net, currency, locale);
   // The month before the current one is the second-last point's; named as it reads mid-sentence.
-  const previous = content.months.at(-2)?.month ?? null;
-  const change = content.change_vs_last_month !== null && previous !== null
-    ? t("expenses_assets_change", signedMoney(content.change_vs_last_month, currency, locale), monthInSentence(previous, locale))
-    : null;
+  const previousPoint = content.months.at(-2);
+  const previous = previousPoint?.month ?? null;
+  const changed = content.change_vs_last_month;
+  // A month starting after the 1st names the previous point's day, not a month (pay-period spec §2.5).
+  const sinceDay = changeSinceDay(content.start_day, previousPoint, today, locale);
+  const change = changed !== null && sinceDay !== null
+    ? t("expenses_assets_change_day", signedMoney(changed, currency, locale), sinceDay)
+    : changed !== null && previous !== null
+      ? t("expenses_assets_change", signedMoney(changed, currency, locale), monthInSentence(previous, locale))
+      : null;
   const split = t(
     "expenses_assets_split",
     formatMoney(content.assets_total, currency, locale),

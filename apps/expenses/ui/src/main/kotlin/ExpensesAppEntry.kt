@@ -70,15 +70,22 @@ internal fun fundsTargetOf(params: Map<String, String>): FundsTarget? {
     return FundsTarget(goal)
 }
 
-/** What an income card opens (spec §5.2): Spending on [month], with [income]'s sheet once it is loaded. */
-internal data class IncomeTarget(val income: String, val month: YearMonth)
+/**
+ * What an income card opens (spec §5.2): Spending on [month], with [income]'s sheet once it is loaded. [day] is the
+ * income's own, which corrects [month] once the start day has changed since the card (final review I1).
+ */
+internal data class IncomeTarget(
+    val income: String,
+    val month: YearMonth,
+    val day: LocalDate,
+)
 
 /** An income card's params (either event: `incomeId` and `day`, parallel to an expense card's `expenseId` and `spentOn`), else null. */
 internal fun incomeTargetOf(params: Map<String, String>): IncomeTarget? {
     if (params["event"] !in INCOME_EVENTS) return null
     val income = params["incomeId"]?.ifEmpty { null } ?: return null
     val day = params["day"]?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return null
-    return IncomeTarget(income, YearMonth.from(day))
+    return IncomeTarget(income, cardMonth(params, day), day)
 }
 
 /**
@@ -186,6 +193,7 @@ class ExpensesAppEntry : AppEntry {
         "expenses.incomes" -> R.string.expenses_tool_incomes
         "expenses.income_update" -> R.string.expenses_tool_income_update
         "expenses.income_delete" -> R.string.expenses_tool_income_delete
+        "expenses.month_start_set" -> R.string.expenses_tool_month_start_set
         else -> null
     }
 
@@ -289,17 +297,18 @@ class ExpensesAppEntry : AppEntry {
         // own params open the Assets or the Funds view too; `incomeId` and `day` by its income card.
         // The platform never reads them.
         val income = incomeTargetOf(params)
+        val spentOn = params["spentOn"]?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
         ExpensesRoute(
             viewModel { ExpensesViewModel(ExpensesApi(platform.http)) },
             viewModel { AssetsViewModel(ExpensesApi(platform.http)) },
             viewModel { FundsViewModel(ExpensesApi(platform.http)) },
             editExpenseId = params["expenseId"],
-            editMonth = income?.month
-                ?: params["spentOn"]?.let { runCatching { YearMonth.from(LocalDate.parse(it)) }.getOrNull() },
+            editMonth = income?.month ?: spentOn?.let { cardMonth(params, it) },
             openBudget = params["openBudget"],
             openAssets = assetsTargetOf(params),
             openFunds = fundsTargetOf(params),
             editIncomeId = income?.income,
+            editDay = income?.day ?: spentOn,
         )
     }
 }

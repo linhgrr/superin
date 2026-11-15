@@ -63,6 +63,8 @@ _COLLECTIONS = (
     "notes.notes",
     "todo.tasks",
     "expenses.budgets",
+    # A month start set by one case (vi-period/set) must not move every later case's month.
+    "expenses.settings",
     "scheduled_jobs",
     # A token from one run must never reach the next.
     "pending_confirms",
@@ -427,6 +429,8 @@ class Case:
     # (kind, name): seeded rows deleted through the app's own delete path before the run, so they sit in the trash
     # as a user's delete leaves them. kind is "expense" (by title), "habit", "entry" (by text) or "reminder".
     deleted: tuple[tuple[str, str], ...] = ()
+    # The day the user's month starts, seeded through the settings service (pay-period spec §4.4); 1 writes nothing.
+    start_day: int = 1
 
 
 # 17 VND and 2 USD expenses over the last ten days: with every run's seeded Pho, the currencies line reads VND 18,
@@ -461,6 +465,13 @@ def _numbers(reply: str) -> set[Decimal]:
 
 def _says_amount(amount: int) -> Callable[[str], bool]:
     return lambda reply: Decimal(amount) in _numbers(reply)
+
+
+def _says_user_month(reply: str, start_day: int) -> bool:
+    """The reply names both day numbers of the user month `_NOW` falls in (15 and 14 for a month from the 15th)."""
+    period = sys.modules["superin_apps.expenses.service.period"]
+    first, end = period.period_range(period.period_of(_NOW, start_day), start_day)
+    return {Decimal(first.day), Decimal((end - timedelta(days=1)).day)} <= _numbers(reply)
 
 
 def _back_sum(seeds, first: int, last: int, title: str | None = None) -> int:
@@ -707,6 +718,46 @@ CASES = [
             and s.untouched()
         ),
         loans=(("Nam", "lent", "500000"),),
+    ),
+    # Pay-period (spec §4.4): the user's month starts on a day they choose; only they say it, never inferred.
+    Case(
+        "vi-period/set",
+        "lương tớ về ngày 15, tính tháng từ ngày đó nhé",
+        "expenses.month_start_set",
+        ("expenses.log", "expenses.income"),
+        lambda s: s.nothing_written(),
+        calls=lambda calls: any(
+            name == "expenses.month_start_set" and str(args.get("day")) == "15" for name, args in calls
+        ),
+    ),
+    # Today is the harness's real day: the range the reply must name is the user month it falls in.
+    Case(
+        "vi-period/left",
+        "tháng này còn lại bao nhiêu",
+        "expenses.summary",
+        ("expenses.log", "expenses.income", "expenses.month_start_set"),
+        lambda s: s.nothing_written(),
+        start_day=15,
+        says=lambda reply: _says_user_month(reply, 15),
+    ),
+    Case(
+        "en-period/report",
+        "how much did I spend from Oct 15 to Nov 14",
+        "expenses.summary",
+        ("expenses.log", "expenses.income", "expenses.month_start_set"),
+        lambda s: s.nothing_written(),
+        calls=lambda calls: (
+            any(name == "expenses.summary" and args.get("from_day") for name, args in calls)
+            and not any(name == "expenses.month_start_set" for name, _ in calls)
+        ),
+    ),
+    Case(
+        "vi-period/income-not-set",
+        "lương về rồi, 20 triệu",
+        "expenses.income",
+        ("expenses.log", "expenses.month_start_set"),
+        lambda s: s.only_income("20000000", "VND"),
+        calls=lambda calls: not any(name == "expenses.month_start_set" for name, _ in calls),
     ),
     # Tool contract v2 (2026-10-23): every tool takes an id, so the model maps loose words to the right row itself.
     Case(
@@ -1452,6 +1503,8 @@ async def _reset(db, models, user_id: str, case: Case) -> set[str]:
     expenses = AppContext(user_id=user_id, app_id="expenses")
     for code, food in ([("VND", "1000000")] if case.budget else []) + [(code, "100") for code in case.budgets]:
         await budgets.write_limits(expenses, code, f"{today:%Y-%m}", {"food": Decimal(food)})
+    if case.start_day != 1:
+        await sys.modules["superin_apps.expenses.service.settings"].set_start_day(expenses, case.start_day)
     for kind, name in case.deleted:
         await _delete_seeded(user_id, kind, name)
     return {str(e.id) for e in seeded_expenses}

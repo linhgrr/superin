@@ -2,7 +2,7 @@
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion, useIsPresent } from "motion/react";
 import type { PlatformContext } from "@/platform/AppEntry";
-import { addMonths, dayOrNull, deviceTimeZone, formatDate, monthOf, ymdIn } from "@/platform/dates";
+import { addMonths, dayOrNull, deviceTimeZone, formatDate, ymdIn } from "@/platform/dates";
 import { useT, type Translator } from "@/platform/i18n";
 import { useControllerState, usePluginController } from "@/platform/PluginController";
 import type { ScreenState } from "@/platform/screenState";
@@ -44,13 +44,14 @@ import { LoanSheet } from "./LoanSheet";
 import {
   ASSET, INCOME_GLYPH, accountBalanceChanged, accountDetailsChanged, accountDraftNew, accountDraftOf, accountDraftToBalance, accountDraftToEdit,
   accountDraftToInput, accountDraftValid, accountDraftWithDetailsOf, assetsTargetOf, newAccountCurrency, type AccountDraft,
-  budgetDraftOf, budgetDraftToLimits, budgetDraftValid, categoryDeletedText, comparisonOf, draftOf, draftToInputOrNull, draftToUpdate,
+  budgetDraftOf, budgetDraftToLimits, budgetDraftValid, cardMonth, categoryDeletedText, comparisonOf, draftOf, draftToInputOrNull, draftToUpdate,
   draftValid, formatMoney, fundsTargetOf, goalDraftNew, goalDraftOf, goalDraftToInput, goalDraftValid, goalDraftWithTet,
   incomeAmountText, incomeDraftNew, incomeDraftOf, incomeDraftToInput, incomeDraftValid, incomeTargetOf, lookOf,
   loanDraftNew, loanDraftOf, loanDraftToInput, loanDraftValid, loanToInput, monthInSentence,
-  newExpenseCurrency, newExpenseDay, OTHER_KEY, relativeDay, repayAll, spentShown, type BudgetDraft, type ExpenseDraft, type GoalDraft,
-  type IncomeDraft, type LoanDraft,
+  newExpenseCurrency, newExpenseDay, OTHER_KEY, relativeDay, repayAll, spentShown, startDaySavedText, switcherLabel, type BudgetDraft,
+  type ExpenseDraft, type GoalDraft, type IncomeDraft, type LoanDraft,
 } from "./expensesLogic";
+import { MonthStartRow, MonthStartSheet } from "./MonthStartSheet";
 
 /** The editor's target while adding: a stored id is a Mongo ObjectId, never empty (ExpensesScreen.kt NEW_EXPENSE). */
 const NEW_EXPENSE = "";
@@ -135,6 +136,13 @@ const sameIncomeDraft = (a: IncomeDraft, b: IncomeDraft) =>
   a.amount === b.amount && a.currency === b.currency && a.title === b.title && a.day === b.day;
 
 /**
+ * The month-start sheet (ExpensesScreen.kt monthStartOpen, pay-period spec §5.3): the stored day it opened on, the day
+ * picked since, whether Save was tried in it, and whether that Save is still out. Closing keeps it with `open` false,
+ * as the other sheets.
+ */
+export type MonthStartEditor = { current: number; selected: number; attempted: boolean; pending: boolean; open: boolean };
+
+/**
  * Expenses' integration half (ExpensesScreen.kt ExpensesRoute, ExpensesAppEntry.kt Content): the controller's state
  * in, its methods out, so ExpensesScreen stays a pure function of its props. It owns what is not the controller's:
  * the editor, the categories sheet, the budget editor and the Undo snackbar a delete offers. `params.spentOn` and
@@ -145,12 +153,15 @@ const sameIncomeDraft = (a: IncomeDraft, b: IncomeDraft) =>
  * deviation 4).
  */
 export function ExpensesRoute({ platform, params }: { platform: PlatformContext; params: Record<string, string> }) {
-  // A card lands here with its day: an expense card's `spentOn`, an income card's `day` (incomeTargetOf).
+  // A card lands here with its day: an expense card's `spentOn`, an income card's `day` (incomeTargetOf); the month is
+  // the user's month holding it, from the card's `periodFrom` (cardMonth, pay-period spec §5.1). That is a snapshot of
+  // the start day then in force, so the day goes along as the anchor that settles the month shown (final review I1).
   const c = usePluginController(() => {
     const income = incomeTargetOf(params);
-    const day = dayOrNull(params.spentOn);
-    const month = income?.month ?? (day === null ? undefined : monthOf(day));
-    return new ExpensesController(createExpensesApi(platform.http), undefined, month);
+    const spentOn = dayOrNull(params.spentOn);
+    const day = income?.day ?? spentOn;
+    const month = income?.month ?? (spentOn === null ? undefined : cardMonth(params, spentOn));
+    return new ExpensesController(createExpensesApi(platform.http), undefined, month, day ?? undefined);
   });
   const state = useControllerState(c);
   const translator = useT();
@@ -210,6 +221,19 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
   // Safe while rendering: the effect above forgets the attempt's failure, and an already closed sheet stays the same
   // object, so a render-time call never loops.
   const closeIncome = () => setIncomeEditor((x) => (x?.open ? { ...x, open: false } : x));
+  // The month-start sheet, as the income sheet: every other sheet's opening closes it while rendering, and the effect
+  // forgets its attempt's failure then.
+  const [monthStart, setMonthStart] = useState<MonthStartEditor | null>(null);
+  const monthStartOpen = monthStart?.open === true;
+  const monthStartAttempted = monthStartOpen && monthStart.attempted;
+  const monthStartAttemptedNow = useRef(false);
+  useEffect(() => {
+    if (!monthStartOpen && monthStartAttemptedNow.current) c.errorShown();
+  }, [monthStartOpen, c]);
+  useEffect(() => {
+    monthStartAttemptedNow.current = monthStartAttempted;
+  }, [monthStartAttempted]);
+  const closeMonthStart = () => setMonthStart((x) => (x?.open ? { ...x, open: false } : x));
   useEffect(() => c.refreshIfUnloaded(), [c]);
   const data = state.kind === "data" ? state : null;
   const items = data?.value.items;
@@ -291,6 +315,7 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
   // attempt.
   function openAccountSheet(account: AccountOut | null, kind: string = ASSET) {
     closeIncome();
+    closeMonthStart();
     setEditor((e) => e && { ...e, open: false });
     setManaging(false);
     setCategoryAttempted(false);
@@ -310,6 +335,7 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
   // Sheets never stack. Only state is set here, so a render may call it, as openAccountSheet.
   function openLoanSheet(loan: LoanOut | null) {
     closeIncome();
+    closeMonthStart();
     setEditor((e) => e && { ...e, open: false });
     setManaging(false);
     setCategoryAttempted(false);
@@ -331,6 +357,7 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
    */
   function openGoalSheet(goal: GoalOut | null, start: GoalDraft | null = null) {
     closeIncome();
+    closeMonthStart();
     setEditor((e) => e && { ...e, open: false });
     setManaging(false);
     setCategoryAttempted(false);
@@ -397,13 +424,15 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
 
   function openEditor(expense: Expense | null) {
     closeIncome();
+    closeMonthStart();
     const seed: ExpenseDraft = expense
       ? draftOf(expense, categories)
       // The chip on screen; else, the server sending the month newest first, the newest expense's currency. The day
       // is in the month on screen: a past month's expense would otherwise land today, out of sight.
       : {
         amount: "", currency: newExpenseCurrency(data?.value.selectedCurrency ?? null, (items ?? []).map((e) => e.currency), locale),
-        title: "", category: categories[0]?.key ?? OTHER_KEY, day: data ? newExpenseDay(data.value.month, today) : today, fund: null,
+        title: "", category: categories[0]?.key ?? OTHER_KEY,
+        day: data ? newExpenseDay(data.value.month, data.value.toDay, today) : today, fund: null,
       };
     setEditor({ target: expense?.id ?? NEW_EXPENSE, seed, draft: seed, attempted: false, open: true });
   }
@@ -427,6 +456,7 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
 
   function openBudgetEditor(currency: string) {
     closeIncome();
+    closeMonthStart();
     const month = data?.value;
     const budget = month?.budgets.find((b) => b.currency === currency);
     if (!month || !budget) return;
@@ -459,6 +489,23 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
     openEditor(arrived);
   }
 
+  /**
+   * The month-start sheet (spec §5.3), from the month's foot, the budget editor's row or the range label. Sheets never
+   * stack: it replaces whichever one is open, the budget editor's typed limits dropped as Manage categories drops them.
+   */
+  function openMonthStart() {
+    const month = data?.value;
+    if (!month) return;
+    closeIncome();
+    if (editor?.open) close(editor.attempted);
+    if (managing) closeCategories();
+    if (budgetOpen) closeBudget(budgetAttempted);
+    if (accountOpen) closeAccount(accountAttempted);
+    if (loanOpen) closeLoan(loanAttempted);
+    if (goalOpen) closeGoal(goalAttempted);
+    setMonthStart({ current: month.startDay, selected: month.startDay, attempted: false, pending: false, open: true });
+  }
+
   // The budget card's Open: that currency's editor, over that currency's month, once it is in the loaded budgets; then
   // never again. Adjusted while rendering, as the card's Edit is; the controller hears which currency to show from the
   // effect after it.
@@ -470,6 +517,7 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
     // The budget is on Spending, and its editor replaces the account sheet too.
     setView("spending");
     closeIncome();
+    closeMonthStart();
     if (accountOpen) setAccountEditor({ ...accountEditor, open: false });
     if (loanOpen) setLoanEditor({ ...loanEditor, open: false });
     if (goalOpen) setGoalEditor({ ...goalEditor, open: false });
@@ -497,6 +545,7 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
     const month = data?.value;
     if (!month) return;
     // Sheets never stack: the income sheet replaces whichever one is open (their attempts are forgotten above).
+    closeMonthStart();
     if (editor?.open) setEditor({ ...editor, open: false });
     setManaging(false);
     setCategoryAttempted(false);
@@ -507,7 +556,7 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
     // A new one in the ring's currency, dated into the month on screen (spec §4.4).
     const seed = income
       ? incomeDraftOf(income)
-      : incomeDraftNew(month.selectedCurrency, month.items.map((e) => e.currency), month.month, today, locale);
+      : incomeDraftNew(month.selectedCurrency, month.items.map((e) => e.currency), month.month, month.toDay, today, locale);
     setIncomeEditor({ target: income?.id ?? NEW_INCOME, seed, draft: seed, attempted: false, open: true });
   }
   // A row's tap. A row animating out (a delete) keeps the handler it rendered with, so the income is looked up in the
@@ -530,7 +579,8 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
 
   // A sheet draws its own write's failure inline; a snackbar would sit behind its scrim, saying it twice.
   const inlineError =
-    (editor?.open === true && editor.attempted) || (managing && categoryAttempted) || budgetAttempted || incomeAttempted;
+    (editor?.open === true && editor.attempted) || (managing && categoryAttempted) || budgetAttempted || incomeAttempted
+    || monthStartAttempted;
   useErrorSnackbar({
     error: inlineError ? undefined : data?.error,
     reloadFailed: data?.reloadFailed === true,
@@ -713,6 +763,32 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
       snackbar.show({ text: t("expenses_income_deleted"), action: { label: t("expenses_undo"), onClick: () => c.restoreIncome(row) }, long: true });
     });
   };
+  // Every key names other days once the start day moves: a loaded Assets view is cut again, so its "vs" line and points
+  // follow. One never loaded is left alone: its first open reads the new day. Read from the controller as it is when
+  // the PUT lands, never from this render.
+  const recutAssets = () => {
+    if (a.getState().kind === "data") a.refresh();
+  };
+  // Closed only once the PUT landed, so a failed Save keeps the sheet with its error; the controller then reloads the
+  // current month the server names. Pending until it settles, either way. Undo PUTs the day before back. A new snackbar
+  // replaces the one up.
+  const saveStartDay = () => {
+    if (!monthStart) return;
+    setMonthStart({ ...monthStart, attempted: true, pending: true });
+    c.setStartDay(
+      monthStart.selected,
+      (change) => {
+        closeMonthStart();
+        recutAssets();
+        snackbar.show({
+          text: startDaySavedText(change, today, translator),
+          action: { label: t("expenses_undo"), onClick: () => c.setStartDay(change.previous_start_day, recutAssets) },
+          long: true,
+        });
+      },
+      () => setMonthStart((x) => x && { ...x, pending: false }),
+    );
+  };
   // Hidden after the Tết table's last date (deviation 14).
   const tetStart = goalDraftWithTet(newGoal(), t("expenses_goal_tet"), today);
   return (
@@ -735,6 +811,7 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
       categoryAttempted={categoryAttempted}
       onManage={() => {
         closeIncome();
+        closeMonthStart();
         setCategoryAttempted(false);
         setManaging(true);
       }}
@@ -809,6 +886,11 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
       onSaveIncome={saveIncome}
       onDeleteIncome={removeIncome}
       onDismissIncome={closeIncome}
+      monthStart={monthStart}
+      onMonthStart={openMonthStart}
+      onMonthStartSelect={(day) => setMonthStart((x) => x && { ...x, selected: day })}
+      onSaveMonthStart={saveStartDay}
+      onDismissMonthStart={closeMonthStart}
     />
   );
 }
@@ -843,6 +925,8 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
  * @param goalEditor the goal sheet's state; null until the first open.
  * @param incomeEditor the income sheet's state; null until the first open.
  * @param onOpenIncome an income to edit, or null for a new one.
+ * @param monthStart the month-start sheet's state; null until the first open. `onMonthStart` opens it, from the month's
+ *   foot, the budget editor or the range label.
  */
 export function ExpensesScreen({
   state, refreshing, today, editor, managing, categoryAttempted,
@@ -853,7 +937,7 @@ export function ExpensesScreen({
   onSaveAccount, onDeleteAccount, onDismissAccount, doneOpen, onToggleDone, onOpenLoan, onRepay, loanEditor, onLoanDraft, onSaveLoan,
   onDeleteLoan, onDismissLoan, funds, fundsRefreshing, onRefreshFunds, reachedOpen, onToggleReached, onOpenGoal, onAddTet, goalEditor,
   onGoalDraft, onSaveGoal, onDeleteGoal, onDismissGoal, incomeEditor, onOpenIncome, onIncomeDraft, onSaveIncome, onDeleteIncome,
-  onDismissIncome,
+  onDismissIncome, monthStart, onMonthStart, onMonthStartSelect, onSaveMonthStart, onDismissMonthStart,
 }: {
   state: ScreenState<ExpensesContent>;
   refreshing: boolean;
@@ -923,6 +1007,11 @@ export function ExpensesScreen({
   onSaveIncome(): void;
   onDeleteIncome(id: string): void;
   onDismissIncome(): void;
+  monthStart: MonthStartEditor | null;
+  onMonthStart(): void;
+  onMonthStartSelect(day: number): void;
+  onSaveMonthStart(): void;
+  onDismissMonthStart(): void;
 }) {
   const translator = useT();
   const { t } = translator;
@@ -983,7 +1072,7 @@ export function ExpensesScreen({
             {view === "spending"
               ? spendingItems({
                 state, today, translator, onRetry: onRefresh, onPreviousMonth, onNextMonth, onSelectCurrency, onOpen, onManage,
-                onOpenBudget, onOpenIncome,
+                onOpenBudget, onOpenIncome, onMonthStart,
               })
               : view === "assets"
                 ? assetsItems({
@@ -1057,6 +1146,9 @@ export function ExpensesScreen({
           open={budgetEditor.open}
           currency={budgetEditor.currency}
           month={data.value.month}
+          startDay={data.value.startDay}
+          fromDay={data.value.fromDay}
+          today={today}
           budget={budget}
           categories={data.value.categories}
           draft={budgetEditor.draft}
@@ -1067,7 +1159,22 @@ export function ExpensesScreen({
           onSave={onSaveBudget}
           onTurnOff={budget.active ? () => onTurnOffBudget(budgetEditor.currency) : null}
           onManageCategories={onBudgetManageCategories}
+          onMonthStart={onMonthStart}
           onDismiss={onDismissBudget}
+        />
+      )}
+      {data && monthStart && (
+        <MonthStartSheet
+          open={monthStart.open}
+          current={monthStart.current}
+          selected={monthStart.selected}
+          pending={monthStart.pending}
+          today={today}
+          // Only once Save was tried in this sheet: before that, a standing error is a refresh's.
+          error={monthStart.attempted ? error : null}
+          onSelect={onMonthStartSelect}
+          onSave={onSaveMonthStart}
+          onDismiss={onDismissMonthStart}
         />
       )}
       {accountEditor && (
@@ -1151,6 +1258,7 @@ export function dayLabel(day: string, today: string, { t, locale }: Translator):
  */
 function spendingItems({
   state, today, translator, onRetry, onPreviousMonth, onNextMonth, onSelectCurrency, onOpen, onManage, onOpenBudget, onOpenIncome,
+  onMonthStart,
 }: {
   state: ScreenState<ExpensesContent>;
   today: string;
@@ -1163,6 +1271,7 @@ function spendingItems({
   onManage(): void;
   onOpenBudget(currency: string): void;
   onOpenIncome(income: IncomeOut | null): void;
+  onMonthStart(): void;
 }): ReactNode[] {
   const { t } = translator;
   if (state.kind !== "data") {
@@ -1178,10 +1287,21 @@ function spendingItems({
   // its summary even before its first expense.
   const empty = content.items.length === 0 && content.budgets.length === 0 && (content.incomes ?? []).length === 0;
   const card = monthCardOf(content);
+  // The user's month as its days when it starts after the 1st (pay-period spec §5.2), a button into the month-start
+  // sheet; else the month's name, as before.
+  const label = switcherLabel(content, today, translator.locale);
   return [
     // There on an empty month too: one the user can step back from.
     <ViewItem key="month" className="px-4">
-      <MonthSwitcher month={content.month} canGoNext={canGoNext(content)} onPrevious={onPreviousMonth} onNext={onNextMonth} />
+      <MonthSwitcher
+        month={content.month}
+        canGoNext={canGoNext(content)}
+        onPrevious={onPreviousMonth}
+        onNext={onNextMonth}
+        label={label}
+        onLabelClick={label === null ? null : onMonthStart}
+        labelDescription={label === null ? undefined : t("expenses_month_start_label_cd", label)}
+      />
     </ViewItem>,
     ...(empty
       ? [
@@ -1226,10 +1346,12 @@ function spendingItems({
         </InsetGroup>
       </ViewItem>
     )),
-    // Last, after the days or the empty state: the way into the categories sheet (spec §1.5).
+    // Last, after the days or the empty state: the way into the categories sheet (spec §1.5), then the month-start
+    // sheet's (pay-period spec §5.3), found without budgeting.
     <ViewItem key="manage" className="pt-8 pb-4">
       <InsetGroup>
         <InsetRow title={t("expenses_categories_manage")} chevron onClick={onManage} />
+        <MonthStartRow startDay={content.startDay} separator onClick={onMonthStart} />
       </InsetGroup>
     </ViewItem>,
   ];

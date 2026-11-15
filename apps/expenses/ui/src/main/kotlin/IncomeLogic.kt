@@ -62,15 +62,16 @@ internal data class IncomeDraft(
 
 /**
  * A new income (spec §4.4): the ring's currency, else the newest expense's, else the locale's; today, or a past month's
- * last day, as a new expense's.
+ * last day ([toDay] when the server sent it), as a new expense's.
  */
 internal fun newIncome(
     selected: String?,
     recent: List<String>,
     viewed: YearMonth,
+    toDay: LocalDate?,
     today: LocalDate,
     locale: Locale,
-): IncomeDraft = IncomeDraft("", newExpenseCurrency(selected, recent, locale), "", newExpenseDay(viewed, today))
+): IncomeDraft = IncomeDraft("", newExpenseCurrency(selected, recent, locale), "", newExpenseDay(viewed, toDay, today))
 
 /** The income as a restore body: Undo puts back exactly what DELETE answered. */
 internal fun IncomeOut.toInput(): IncomeIn =

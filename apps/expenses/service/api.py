@@ -1,4 +1,4 @@
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Annotated
 
@@ -43,7 +43,7 @@ from .goals import (
     user_goals,
 )
 from .incomes import create_income, delete_income, edit_income, month_incomes, restore_income, to_income_out
-from .ledger import assets_out, figures_of, month_budgets, month_range, previous_month, totals
+from .ledger import assets_out, figures_of, month_budgets, totals
 from .loans import create_loan, delete_loan, edit_loan, find_loan, repay, restore_loan, to_loan_out
 from .models import (
     MONTH_PATTERN,
@@ -63,6 +63,9 @@ from .models import (
     ExpenseIn,
     ExpenseMonth,
     ExpenseOut,
+    ExpenseSettingsChange,
+    ExpenseSettingsIn,
+    ExpenseSettingsOut,
     ExpenseUpdate,
     GoalDeleted,
     GoalIn,
@@ -77,6 +80,9 @@ from .models import (
     to_mongo,
     to_out,
 )
+from .period import period_of, period_range, previous_month
+from .settings import change as change_start_day
+from .settings import read_start_day
 
 router = APIRouter()
 # Identity only: the platform gates every route here on install + entitlement at the mount.
@@ -97,6 +103,19 @@ def _check_today(today: date | None) -> None:
     # The device's calendar day. A day further than one from the server's UTC date is a wrong clock, not a time zone.
     if today is not None and abs((today - datetime.now(UTC).date()).days) > 1:
         raise AppError("expenses_bad_day", status_code=422)
+
+
+@router.get("/settings", response_model=ExpenseSettingsOut)
+async def read_settings(ctx: AppContext = Ctx) -> ExpenseSettingsOut:
+    return ExpenseSettingsOut(start_day=await read_start_day(ctx))
+
+
+@router.put("/settings", response_model=ExpenseSettingsChange)
+async def put_settings(
+    body: ExpenseSettingsIn, today: date | None = None, ctx: AppContext = Ctx
+) -> ExpenseSettingsChange:
+    _check_today(today)
+    return await change_start_day(ctx, body.start_day, today)
 
 
 @router.get("/categories", response_model=list[CategoryOut])
@@ -128,9 +147,15 @@ async def undo_remove_category(key: CategoryPath, body: CategoryDeleted, ctx: Ap
 
 
 @router.get("/expenses", response_model=ExpenseMonth)
-async def read_month(month: MonthQuery, ctx: AppContext = Ctx, today: date | None = None) -> ExpenseMonth:
+async def read_month(month: MonthQuery | None = None, ctx: AppContext = Ctx, today: date | None = None) -> ExpenseMonth:
     _check_today(today)
-    start, end = month_range(month)
+    day = await read_start_day(ctx)
+    if month is None:
+        # No month names the user's current one, which only the device's day can say.
+        if today is None:
+            raise AppError("expenses_bad_day", status_code=422)
+        month = period_of(today, day)
+    start, end = period_range(month, day)
     rows = (
         await ctx.repo(Expense)
         .find(Expense.spent_on >= start, Expense.spent_on < end)
@@ -138,10 +163,10 @@ async def read_month(month: MonthQuery, ctx: AppContext = Ctx, today: date | Non
         .limit(MONTH_CAP)
         .to_list()
     )
-    current, previous = await totals(ctx, month), await totals(ctx, previous_month(month))
+    current, previous = await totals(ctx, month, day), await totals(ctx, previous_month(month), day)
     goals = await user_goals(ctx)
     names = names_of(goals)
-    figures = await figures_of(ctx, month, every=current, goals=goals)
+    figures = await figures_of(ctx, month, day, every=current, goals=goals)
     return ExpenseMonth(
         items=[to_out(r, names) for r in rows],
         totals=current,
@@ -149,10 +174,15 @@ async def read_month(month: MonthQuery, ctx: AppContext = Ctx, today: date | Non
         categories=[to_category_out(r) for r in await user_categories(ctx)],
         custom_categories=custom_categories_on(),
         # Every currency with a figure has a chip, an income-only one included (Phase 4 spec §2, ruling 5).
-        budgets=await month_budgets(ctx, month, today, also=[f.currency for f in figures]),
+        budgets=await month_budgets(ctx, month, day, today, also=[f.currency for f in figures]),
         funds=[fund_option(g) for g in goals],
         incomes=[to_income_out(r) for r in await month_incomes(ctx, start, end, MONTH_CAP)],
         figures=figures,
+        month=month,
+        from_day=start,
+        to_day=end - timedelta(days=1),
+        start_day=day,
+        current_month=period_of(today, day) if today else None,
     )
 
 
@@ -163,7 +193,7 @@ async def put_budget(
     keys = [r.key for r in await user_categories(ctx)]
     check_limits(keys, body.limits)
     await write_limits(ctx, currency, month, {k: body.limits[k] for k in keys})
-    return next(b for b in await month_budgets(ctx, month, None) if b.currency == currency)
+    return next(b for b in await month_budgets(ctx, month, await read_start_day(ctx), None) if b.currency == currency)
 
 
 @router.delete("/budgets/{currency}", response_model=BudgetIn)
@@ -223,7 +253,7 @@ async def restore_expense(expense_id: ExpenseId, body: ExpenseIn, ctx: AppContex
 async def read_assets(ctx: AppContext = Ctx, currency: CurrencyQuery = None, today: date | None = None) -> AssetsOut:
     # `today` dates the last point; without one the server's UTC date stands in.
     _check_today(today)
-    return await assets_out(ctx, currency, today or datetime.now(UTC).date())
+    return await assets_out(ctx, currency, today or datetime.now(UTC).date(), await read_start_day(ctx))
 
 
 @router.post("/accounts", response_model=AccountOut, status_code=201)

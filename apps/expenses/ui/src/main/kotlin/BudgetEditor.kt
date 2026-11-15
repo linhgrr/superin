@@ -40,6 +40,7 @@ import com.superin.platform.sdk.ui.theme.animatedEnabled
 import com.superin.platform.sdk.ui.theme.semanticsOnlyWhen
 import java.io.Serializable
 import java.math.BigDecimal
+import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 
@@ -95,13 +96,22 @@ internal fun suggestsAnything(budget: CurrencyBudget): Boolean =
  * lives in [ExpensesScreen], which decides what Save, Turn off and Manage categories do.
  *
  * @param month the month the budget applies from: the one on screen.
+ * @param startDay the day the user's months start on; past the 1st, "Applies from" names [fromDay], the month's first
+ *   day (pay-period spec §5.2), since the month's name alone would read as the calendar month.
+ * @param fromDay the month's first day; null from a server older than the start day, which names the month.
+ * @param today the device's day, which decides whether [fromDay] needs its year.
  * @param error a failed save or turn-off, drawn here because the scrim hides the screen's snackbar.
  * @param onTurnOff null when no budget is active, so there is nothing to turn off.
+ * @param onMonthStart the "Month starts on" row under Manage categories: the screen closes this editor, typed limits
+ *   and all, and opens the month-start sheet (pay-period spec §5.3), as it does for Manage categories.
  */
 @Composable
 internal fun BudgetEditorSheet(
     currency: String,
     month: YearMonth,
+    startDay: Int,
+    fromDay: LocalDate?,
+    today: LocalDate,
     budget: CurrencyBudget,
     categories: List<CategoryOut>,
     draft: BudgetDraft,
@@ -111,6 +121,7 @@ internal fun BudgetEditorSheet(
     onSave: () -> Unit,
     onTurnOff: (() -> Unit)?,
     onManageCategories: () -> Unit,
+    onMonthStart: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val locale = LocalConfiguration.current.locales[0]
@@ -144,7 +155,8 @@ internal fun BudgetEditorSheet(
             Text(
                 stringResource(
                     R.string.expenses_budget_applies,
-                    DateTimeFormatter.ofPattern("LLLL yyyy", locale).format(month),
+                    fromDay?.takeIf { startDay != 1 }?.let { periodDay(it, today, locale) }
+                        ?: DateTimeFormatter.ofPattern("LLLL yyyy", locale).format(month),
                 ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -191,6 +203,8 @@ internal fun BudgetEditorSheet(
                     onClick = onManageCategories,
                     chevron = true,
                 )
+                InsetSeparator()
+                MonthStartRow(startDay, onMonthStart)
             }
             onTurnOff?.let { turnOff ->
                 TextButton(
@@ -337,6 +351,9 @@ private fun BudgetEditorPreview(darkTheme: Boolean, budget: CurrencyBudget) {
         BudgetEditorSheet(
             currency = budget.currency,
             month = YearMonth.of(2026, 10),
+            startDay = 1,
+            fromDay = LocalDate.of(2026, 10, 1),
+            today = LocalDate.of(2026, 10, 21),
             budget = budget,
             categories = PREVIEW_CATEGORIES,
             draft = BudgetDraft.of(budget, PREVIEW_CATEGORIES),
@@ -346,6 +363,7 @@ private fun BudgetEditorPreview(darkTheme: Boolean, budget: CurrencyBudget) {
             onSave = {},
             onTurnOff = {}.takeIf { budget.active },
             onManageCategories = {},
+            onMonthStart = {},
             onDismiss = {},
         )
     }

@@ -328,7 +328,7 @@ restyled with the mascot and the new components.
 
 ## §8 Backend changes
 
-1. **Richer card params** (plugin-owned keys, strings, ≤ 10 entries, each ≤ 200 chars):
+1. **Richer card params** (plugin-owned keys, strings, ≤ 12 entries since the pay-period work (2026-11-15) so the expense card carries `periodFrom`/`periodTo`, each ≤ 200 chars):
    - `todo.add`, and `todo.update` when `done` changes: `taskId`, `done`, `dueAt` (UTC
      millis, optional), `event` (`added` | `completed` | `reopened`).
    - `reminders.add`: `reminderId`, `nextFireAt`, and the repeat fields `every`,

@@ -1,3 +1,4 @@
+import json
 import sys
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -38,6 +39,8 @@ async def test_log_writes_and_returns_a_card_with_the_month_category_total(expen
         "monthTotal": "26.50",
         "monthLimit": "",
         "event": "logged",
+        "periodFrom": "2026-10-01",
+        "periodTo": "2026-10-31",
     }
 
 
@@ -254,6 +257,7 @@ async def test_every_expenses_tool_is_registered(expenses_client):
         "expenses.account_update",
         "expenses.account_delete",
         "expenses.fund_delete",
+        "expenses.month_start_set",
     } <= names
 
 
@@ -429,6 +433,8 @@ async def test_budget_set_takes_keys_and_returns_the_budget_and_a_card(expenses_
         "totalSpent": "0",
         "dailyLeft": "136363",
         "fromMonth": "2026-10",
+        "periodFrom": "2026-10-01",
+        "periodTo": "2026-10-31",
         "categoryCount": "7",
         "openBudget": "VND",
         "event": "budget_set",
@@ -462,7 +468,11 @@ async def test_budget_off_writes_a_tombstone_and_says_when_there_is_none(expense
     t, c = tools(), ctx(expenses_user)
     assert (await t.expenses_budget_off(c, "VND", "2026-10")) == {"error": "no_budget"}
     await budgets_module().write_limits(c, "VND", "2026-10", {"food": Decimal("10")})
-    assert await confirmed(t.expenses_budget_off, c, "VND", "2026-10") == {"turned_off": "VND", "from_month": "2026-10"}
+    assert await confirmed(t.expenses_budget_off, c, "VND", "2026-10") == {
+        "turned_off": "VND",
+        "from_month": "2026-10",
+        "from_day": "2026-10-01",
+    }
     assert budgets_module().active_limits(await budgets_module().versions(c), "VND", "2026-10") is None
 
 
@@ -693,6 +703,7 @@ async def test_net_worth_reads_every_currency_and_cards_the_one_asked_for(expens
                 "assets_total": "10000000",
                 "debts_total": "2000000",
                 "change_vs_last_month": "-2000000",
+                "previous_day": "2026-09-30",
                 "accounts": [
                     {
                         "id": vcb["id"],
@@ -719,6 +730,7 @@ async def test_net_worth_reads_every_currency_and_cards_the_one_asked_for(expens
                 "assets_total": "300",
                 "debts_total": "0",
                 "change_vs_last_month": None,
+                "previous_day": "2026-09-30",
                 "accounts": [
                     {
                         "id": chase["id"],
@@ -1888,7 +1900,7 @@ async def test_income_logs_in_the_currency_the_model_passes_and_cards_what_is_le
         "left": "17000000",
     }
     assert (card["app_id"], card["title"]) == ("expenses", "Lương")
-    # Spec §5.2: exactly seven params, `event` among them.
+    # Spec §5.2: exactly nine params, `event` among them; the period's two from pay-period spec §2.6.
     assert card["params"] == {
         "incomeId": out["id"],
         "title": "Lương",
@@ -1896,6 +1908,8 @@ async def test_income_logs_in_the_currency_the_model_passes_and_cards_what_is_le
         "currency": "VND",
         "day": "2026-10-21",
         "left": "17000000",
+        "periodFrom": "2026-10-01",
+        "periodTo": "2026-10-31",
         "event": "income_logged",
     }
 
@@ -1990,6 +2004,8 @@ async def test_incomes_lists_a_months_incomes_newest_first_with_their_ids(expens
     second = await t.expenses_income(c, Decimal("300"), "Freelance", "USD", date(2026, 10, 9))
     assert await t.expenses_incomes(c) == {
         "month": "2026-10",
+        "from_day": "2026-10-01",
+        "to_day": "2026-10-31",
         "incomes": [
             {"id": second["id"], "amount": "300", "currency": "USD", "title": "Freelance", "received_on": "2026-10-09"},
             {"id": first["id"], "amount": "5000000", "currency": "VND", "title": "Thưởng", "received_on": "2026-10-02"},
@@ -2054,6 +2070,8 @@ async def test_income_update_changes_only_what_is_sent_and_cards_income_updated(
             "currency": "VND",
             "day": "2026-10-05",
             "left": "19000000",
+            "periodFrom": "2026-10-01",
+            "periodTo": "2026-10-31",
             "event": "income_updated",
         },
     }
@@ -2319,3 +2337,186 @@ async def test_expenses_income_delete_takes_a_set_behind_one_confirm(expenses_cl
         return {i for i in ids if await c.repo(model).get(i) is not None}
 
     await check_deletes_a_set(t.expenses_income_delete, c, "income_ids", make, live, "income")
+
+
+# Pay-period spec §2.6, §4.2: under a start day of 15 every month-shaped answer and card carries its days.
+
+
+async def start_on(c: AppContext, day: int) -> None:
+    await sys.modules["superin_apps.expenses.service.settings"].set_start_day(c, day)
+
+
+def today_is(monkeypatch, day: date) -> None:
+    monkeypatch.setattr(tools(), "_today", lambda c: day if c.timezone else None)
+
+
+async def test_summary_names_the_users_month_and_the_one_before_by_their_days(
+    expenses_client, expenses_user, monkeypatch
+):
+    t, c = tools(), ctx(expenses_user)
+    await start_on(c, 15)
+    today_is(monkeypatch, date(2026, 11, 20))
+    await t.expenses_log(c, Decimal("100"), "In", "food", "VND", date(2026, 11, 15))
+    await t.expenses_log(c, Decimal("40"), "Before", "food", "VND", date(2026, 11, 14))
+    out = await t.expenses_summary(c)
+    assert (out["month"], out["from_day"], out["to_day"]) == ("2026-11", "2026-11-15", "2026-12-14")
+    assert (out["previous_month"], out["previous_from_day"], out["previous_to_day"]) == (
+        "2026-10",
+        "2026-10-15",
+        "2026-11-14",
+    )
+    assert out["totals"][0]["total"] == "100" and out["previous_totals"][0]["total"] == "40"
+
+
+async def test_list_by_month_answers_the_users_months_days(expenses_client, expenses_user, monkeypatch):
+    t, c = tools(), ctx(expenses_user)
+    await start_on(c, 15)
+    today_is(monkeypatch, date(2026, 11, 20))
+    out = await t.expenses_list(c, month="2026-10")
+    assert (out["from_day"], out["to_day"]) == ("2026-10-15", "2026-11-14")
+
+
+async def test_an_expense_cards_month_total_is_its_users_months(expenses_client, expenses_user, monkeypatch):
+    t, c = tools(), ctx(expenses_user)
+    await start_on(c, 15)
+    today_is(monkeypatch, date(2026, 11, 14))
+    await t.expenses_log(c, Decimal("30"), "Earlier", "food", "VND", date(2026, 10, 15))
+    await t.expenses_log(c, Decimal("70"), "Calendar Oct 14", "food", "VND", date(2026, 10, 14))  # the month before
+    params = (await t.expenses_log(c, Decimal("5"), "Pho", "food", "VND", date(2026, 11, 14)))["display"]["params"]
+    assert params["monthTotal"] == "35"
+    assert (params["periodFrom"], params["periodTo"]) == ("2026-10-15", "2026-11-14")
+    assert len(params) <= 12  # ChatCard's cap: one param more and dispatch drops the card
+
+
+async def test_an_income_card_carries_its_users_months_days_and_left_is_that_months(
+    expenses_client, expenses_user, monkeypatch
+):
+    t, c = tools(), ctx(expenses_user)
+    await start_on(c, 15)
+    today_is(monkeypatch, date(2026, 11, 14))
+    await t.expenses_log(c, Decimal("500000"), "A", "food", "VND", date(2026, 10, 20))  # 2026-10, calendar October
+    await t.expenses_log(c, Decimal("300000"), "B", "food", "VND", date(2026, 11, 2))  # 2026-10, calendar November
+    await t.expenses_log(c, Decimal("7000"), "C", "food", "VND", date(2026, 10, 10))  # 2026-09
+    out = await t.expenses_income(c, Decimal("20000000"), "Luong", "VND")
+    params = out["display"]["params"]
+    assert (params["periodFrom"], params["periodTo"]) == ("2026-10-15", "2026-11-14")
+    assert out["left"] == params["left"] == "19200000"  # a calendar November would say 19700000
+
+
+async def test_budget_reads_and_writes_answer_the_users_months_days(expenses_client, expenses_user, monkeypatch):
+    t, c = tools(), ctx(expenses_user)
+    await start_on(c, 15)
+    today_is(monkeypatch, date(2026, 11, 20))
+    limits = {k: Decimal(0) for k in ALL} | {"food": Decimal("3000000")}
+    written = await t.expenses_budget_set(c, "VND", limits)
+    assert (written["from_day"], written["to_day"]) == ("2026-11-15", "2026-12-14")
+    card = written["display"]["params"]
+    assert (card["periodFrom"], card["periodTo"], card["fromMonth"]) == ("2026-11-15", "2026-12-14", "2026-11")
+    later = (await t.expenses_budget_set(c, "VND", limits, "2027-01"))["display"]["params"]
+    assert (later["periodFrom"], later["periodTo"]) == ("2027-01-15", "2027-02-14")
+    read = await t.expenses_budget(c, "VND")
+    assert (read["month"], read["from_day"], read["to_day"]) == ("2026-11", "2026-11-15", "2026-12-14")
+
+
+async def test_budget_off_answers_the_first_day_it_is_off(expenses_client, expenses_user, monkeypatch):
+    t, c = tools(), ctx(expenses_user)
+    await start_on(c, 15)
+    today_is(monkeypatch, date(2026, 11, 20))
+    await budgets_module().write_limits(c, "VND", "2026-11", {"food": Decimal("10")})
+    out = await confirmed(t.expenses_budget_off, c, "VND")
+    assert out == {"turned_off": "VND", "from_month": "2026-11", "from_day": "2026-11-15"}
+
+
+async def test_incomes_answer_the_users_months_days(expenses_client, expenses_user, monkeypatch):
+    t, c = tools(), ctx(expenses_user)
+    await start_on(c, 15)
+    today_is(monkeypatch, date(2026, 11, 20))
+    inside = await t.expenses_income(c, Decimal("1"), "Luong", "VND", date(2026, 11, 14))
+    await t.expenses_income(c, Decimal("2"), "Thuong", "VND", date(2026, 11, 15))
+    out = await t.expenses_incomes(c, month="2026-10")
+    assert (out["month"], out["from_day"], out["to_day"]) == ("2026-10", "2026-10-15", "2026-11-14")
+    assert [r["id"] for r in out["incomes"]] == [inside["id"]]
+
+
+async def test_month_start_set_saves_the_day_and_answers_the_new_month(expenses_client, expenses_user, monkeypatch):
+    t, c = tools(), ctx(expenses_user)
+    today_is(monkeypatch, date(2026, 11, 10))
+    assert await t.expenses_month_start_set(c, 15) == {
+        "start_day": 15,
+        "previous_start_day": 1,
+        "current_month": "2026-10",
+        "from_day": "2026-10-15",
+        "to_day": "2026-11-14",
+        "budgets_from": [],
+        "changed": True,
+    }
+    again = await t.expenses_month_start_set(c, 15)
+    assert again["changed"] is False and again["previous_start_day"] == 15
+    assert (await t.expenses_summary(c))["from_day"] == "2026-10-15"  # every read now cuts the user's month
+
+
+async def test_month_start_set_names_a_budget_that_now_starts_later(expenses_client, expenses_user, monkeypatch):
+    # Spec §1.3: a budget from 2026-11 set on 10/11 starts on 15/11 once the month starts on the 15th.
+    t, c = tools(), ctx(expenses_user)
+    today_is(monkeypatch, date(2026, 11, 10))
+    await budgets_module().write_limits(c, "VND", "2026-11", {"food": Decimal("10")})
+    out = await t.expenses_month_start_set(c, 15)
+    assert out["budgets_from"] == [{"currency": "VND", "from_day": "2026-11-15"}]
+    again = await t.expenses_month_start_set(c, 15)
+    assert again["changed"] is False and again["budgets_from"] == []  # nothing moved: not news
+
+
+async def test_month_start_set_without_a_zone_saves_and_says_the_dates_are_unknown(expenses_client, expenses_user):
+    t = tools()
+    out = await t.expenses_month_start_set(ctx(expenses_user, timezone=None), 25)
+    assert (out["start_day"], out["previous_start_day"], out["changed"]) == (25, 1, True)
+    assert (out["current_month"], out["from_day"], out["to_day"]) == (None, None, None)
+    assert out["hint"] == "timezone unknown, dates not shown"
+    assert await sys.modules["superin_apps.expenses.service.settings"].read_start_day(ctx(expenses_user)) == 25
+
+
+@pytest.mark.parametrize("day", [0, 32, "15th"])
+async def test_dispatch_refuses_a_start_day_out_of_bounds(expenses_client, expenses_user, day):
+    tool_def = tools().expenses_month_start_set.__tool__
+    result = await dispatch(tool_def, ctx(expenses_user), {"day": day})
+    assert result.ok is False and result.error_code == "tool_invalid_arguments"
+    assert json.loads(result.serialized) == {"error": "invalid_arguments", "fields": ["day"]}
+    assert await sys.modules["superin_apps.expenses.service.settings"].read_start_day(ctx(expenses_user)) == 1
+
+
+async def test_month_start_set_is_a_write_whose_description_keeps_it_apart(expenses_client):
+    tool = tools().expenses_month_start_set.__tool__
+    assert tool.read_only is False and tool.description.isascii()
+    assert tool.params_schema["properties"]["day"]["minimum"] == 1
+    assert tool.params_schema["properties"]["day"]["maximum"] == 31
+    for phrase in (
+        "for money received ('luong ve 20 trieu hom nay') use expenses.income",
+        "for one report over some dates use from_day/to_day on expenses.list or expenses.summary",
+        "For 'the last day of the month' pass 31.",
+        "To undo, call again with previous_start_day.",
+    ):
+        assert phrase in tool.description, phrase
+
+
+async def test_the_month_tools_say_the_month_is_the_users(expenses_client):
+    t = tools()
+    for fn in (t.expenses_summary, t.expenses_budget, t.expenses_budget_set, t.expenses_budget_off, t.expenses_incomes):
+        description = fn.__tool__.description
+        assert "the user's month that starts in that calendar month" in description, fn.__tool__.name
+        assert "expenses month line of 'Your data'" in description and description.isascii(), fn.__tool__.name
+    assert "more than one of the user's months" in t.expenses_summary.__tool__.description
+    assert "It repeats every month (the user's month)" in t.expenses_budget_set.__tool__.description
+    assert "month (YYYY-MM, the user's month; the default is the current one)" in t.expenses_list.__tool__.description
+    assert "previous_day" in t.expenses_net_worth.__tool__.description
+
+
+async def test_net_worth_names_the_day_its_change_is_against(expenses_client, expenses_user, monkeypatch):
+    t, c = tools(), ctx(expenses_user)
+    await start_on(c, 15)
+    today_is(monkeypatch, date(2026, 11, 20))
+    await t.expenses_account_create(c, "VCB", "asset", Decimal("1000"), "VND", "bank", date(2026, 11, 1))
+    out = await t.expenses_net_worth(c)
+    [vnd] = out["currencies"]
+    # The previous point is the end of the user's 2026-10, 15/10..14/11.
+    assert vnd["previous_day"] == "2026-11-14" and vnd["change_vs_last_month"] == "0"
+    assert "previousDay" not in out["display"]["params"]  # the card keeps exactly its 8 params (plan ruling)

@@ -748,4 +748,125 @@ class ExpensesChatCardTest {
         compose.onNodeWithText("Income updated", useUnmergedTree = true).assertIsDisplayed()
         compose.onAllNodesWithText(string(R.string.expenses_card_income_logged)).assertCountEquals(0)
     }
+
+    private val period = mapOf("periodFrom" to "2026-10-15", "periodTo" to "2026-11-14")
+    private val novemberLunch = LUNCH.copy(
+        spentOn = LocalDate.of(2026, 11, 14),
+        periodFrom = LocalDate.of(2026, 10, 15),
+        periodTo = LocalDate.of(2026, 11, 14),
+    )
+
+    private fun showOn(card: ExpenseCard, today: LocalDate) =
+        compose.setContent { SuperinTheme { ExpensesChatCard(card, ExpenseCardUi(), today, {}, {}, {}) } }
+
+    @Test
+    fun `a card's month and whether today is in it come from its period, else from the calendar`() {
+        assertEquals(YearMonth.of(2026, 10), cardMonth(period, LocalDate.of(2026, 11, 14)))
+        assertEquals(YearMonth.of(2026, 11), cardMonth(emptyMap(), LocalDate.of(2026, 11, 14)))
+        val garbled = period + ("periodFrom" to "x")
+        assertEquals(YearMonth.of(2026, 11), cardMonth(garbled, LocalDate.of(2026, 11, 14)))
+        assertEquals(true, inPeriod(period, LocalDate.of(2026, 11, 14)))
+        assertEquals(false, inPeriod(period, LocalDate.of(2026, 11, 15)))
+        assertEquals(false, inPeriod(period, LocalDate.of(2026, 10, 14)))
+        assertNull(inPeriod(emptyMap(), LocalDate.of(2026, 11, 14)))
+        assertNull(inPeriod(period - "periodTo", LocalDate.of(2026, 11, 14)))
+    }
+
+    @Test
+    fun `an expense card reads its period params, and none on an older card`() {
+        val params = mapOf(
+            "expenseId" to "e1",
+            "amount" to "14",
+            "currency" to "USD",
+            "category" to "food",
+            "spentOn" to "2026-11-14",
+            "monthTotal" to "326.50",
+        )
+        val card = ChatCard(appId = "expenses", title = "Lunch", params = params + period)
+
+        assertEquals(LocalDate.of(2026, 10, 15), expenseCardOf(card)?.periodFrom)
+        assertEquals(LocalDate.of(2026, 11, 14), expenseCardOf(card)?.periodTo)
+        assertNull(expenseCardOf(card.copy(params = params))?.periodFrom)
+    }
+
+    @Test
+    fun `an expense in the user's month reads this month while today is in it`() {
+        showOn(novemberLunch, LocalDate.of(2026, 11, 10))
+
+        compose.onNodeWithText("This month on food: $326.50", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `an expense in a past user's month reads as its days`() {
+        showOn(novemberLunch, LocalDate.of(2026, 11, 20))
+
+        compose.onNodeWithText("Oct 15 – Nov 14 on food: $326.50", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `an expense card without a period keeps the calendar month wording`() {
+        showOn(LUNCH.copy(spentOn = LocalDate.of(2026, 9, 20)), TODAY)
+
+        compose.onNodeWithText("September on food: $326.50", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `the budget card shows the per-day line only while today is in its period`() {
+        val budget = BudgetCard(
+            currency = "USD",
+            totalLimit = "1000",
+            totalSpent = "616.50",
+            dailyLeft = "14.20",
+            fromMonth = YearMonth.of(2026, 10),
+            categoryCount = 4,
+            cardId = "c1",
+            periodFrom = LocalDate.of(2026, 10, 15),
+            periodTo = LocalDate.of(2026, 11, 14),
+        )
+        var today by mutableStateOf(LocalDate.of(2026, 11, 10))
+        compose.setContent { SuperinTheme { BudgetChatCard(budget, today, onOpen = null) } }
+
+        // fromMonth is October, yet 10/11 is in the 15/10 to 14/11 month: the line stays.
+        compose.onNodeWithText("Spent $616.50 · $14.20 a day left", useUnmergedTree = true).assertIsDisplayed()
+        today = LocalDate.of(2026, 11, 15)
+        compose.waitForIdle()
+        compose.onNodeWithText("Spent $616.50", useUnmergedTree = true).assertIsDisplayed()
+        compose.onAllNodesWithText("Spent $616.50 · $14.20 a day left").assertCountEquals(0)
+    }
+
+    private fun scopeBudget(periodFrom: String?, periodTo: String?) = BudgetCard(
+        currency = "USD",
+        totalLimit = "1000",
+        totalSpent = "616.50",
+        dailyLeft = null,
+        fromMonth = YearMonth.of(2026, 10),
+        categoryCount = 4,
+        cardId = "c1",
+        periodFrom = periodFrom?.let(LocalDate::parse),
+        periodTo = periodTo?.let(LocalDate::parse),
+    )
+
+    @Test
+    fun `the budget card's from line names the period's first day when the month starts after the 1st`() {
+        val budget = scopeBudget("2026-10-15", "2026-11-14")
+        compose.setContent { SuperinTheme { BudgetChatCard(budget, TODAY, onOpen = null) } }
+
+        compose.onNodeWithText("From Oct 15 · 4 categories", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `the budget card's from line is the month's name when the period starts on the 1st`() {
+        val budget = scopeBudget("2026-10-01", "2026-10-31")
+        compose.setContent { SuperinTheme { BudgetChatCard(budget, TODAY, onOpen = null) } }
+
+        compose.onNodeWithText("From October 2026 · 4 categories", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `the budget card's from line keeps the calendar name when the period is of another month`() {
+        val budget = scopeBudget("2026-11-15", "2026-12-14")
+        compose.setContent { SuperinTheme { BudgetChatCard(budget, TODAY, onOpen = null) } }
+
+        compose.onNodeWithText("From October 2026 · 4 categories", useUnmergedTree = true).assertIsDisplayed()
+    }
 }

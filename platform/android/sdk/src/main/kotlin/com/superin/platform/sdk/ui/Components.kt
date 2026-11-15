@@ -260,6 +260,7 @@ fun StatusPill(text: String, tone: StatusTone, modifier: Modifier = Modifier) {
  * The 48 dp layout box keeps wrapped rows apart; a FlowRow may add `Spacing.xs`.
  * Multi-select by default (FilterChip: a toggle). With [singleChoice] it reads as a radio button: one
  * category, aisle, currency or tag of several. Put `selectableGroup()` on the row that holds them.
+ * With [enabled] false it takes no tap and its text eases to M3's disabled alpha, keeping its selection.
  */
 @Composable
 fun CapsuleChip(
@@ -269,20 +270,23 @@ fun CapsuleChip(
     modifier: Modifier = Modifier,
     leadingIcon: (@Composable () -> Unit)? = null,
     singleChoice: Boolean = false,
+    enabled: Boolean = true,
 ) {
     val c = SuperinTheme.colors
     val container = animatedColor(if (selected) c.tintSoft else c.grayFill, "chipContainer")
-    val content = animatedColor(if (selected) c.tint else c.label, "chipContent")
+    val ink = if (selected) c.tint else c.label
+    val content = animatedColor(if (enabled) ink else ink.copy(alpha = DISABLED_ALPHA), "chipContent")
     FilterChip(
         selected = selected,
         onClick = onClick,
+        enabled = enabled,
         label = { Text(label, maxLines = 1) },
         // Set outside FilterChip's own role, so it wins: one choice of several is a radio, not a toggle.
         modifier = modifier
             .then(if (singleChoice) Modifier.semantics { role = Role.RadioButton } else Modifier)
             .minimumInteractiveComponentSize(),
         leadingIcon = leadingIcon,
-        // Both states hold the one eased colour, so FilterChip's own selected switch changes nothing.
+        // Every state holds the one eased colour, so FilterChip's own selected and enabled switches change nothing.
         colors = FilterChipDefaults.filterChipColors(
             containerColor = container,
             labelColor = content,
@@ -290,6 +294,10 @@ fun CapsuleChip(
             selectedContainerColor = container,
             selectedLabelColor = content,
             selectedLeadingIconColor = content,
+            disabledContainerColor = container,
+            disabledLabelColor = content,
+            disabledLeadingIconColor = content,
+            disabledSelectedContainerColor = container,
         ),
         border = null,
     )

@@ -69,13 +69,18 @@ class IncomeLogicTest {
 
     @Test
     fun `a new income starts in the selected currency, and on a past month on its last day`() {
-        assertEquals(IncomeDraft("", "VND", "", today), newIncome("VND", emptyList(), oct, today, Locale.US))
+        assertEquals(IncomeDraft("", "VND", "", today), newIncome("VND", emptyList(), oct, null, today, Locale.US))
         assertEquals(
             LocalDate.of(2026, 9, 30),
-            newIncome("VND", emptyList(), YearMonth.of(2026, 9), today, Locale.US).day,
+            newIncome("VND", emptyList(), YearMonth.of(2026, 9), null, today, Locale.US).day,
+        )
+        // A pay month's last day when the server sends it.
+        assertEquals(
+            LocalDate.of(2026, 10, 14),
+            newIncome("VND", emptyList(), YearMonth.of(2026, 9), LocalDate.of(2026, 10, 14), today, Locale.US).day,
         )
         // No chip: the newest expense's currency.
-        assertEquals("JPY", newIncome(null, listOf("JPY"), oct, today, Locale.US).currency)
+        assertEquals("JPY", newIncome(null, listOf("JPY"), oct, null, today, Locale.US).currency)
     }
 
     @Test

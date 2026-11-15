@@ -23,6 +23,9 @@ import {
   INCOME_GLYPH, incomeAmountText, incomeCardOf, incomeDraftNew, incomeDraftOf, incomeDraftToInput, incomeDraftValid, incomeKey,
   incomeTargetOf, incomeToInput, type IncomeDraft,
   GOAL_EVENT_KEYS, LOAN_EVENT_KEYS, NET_WORTH_EVENT_KEYS,
+  budgetAppliesFrom, budgetDailyLeft, budgetScopeFrom, cardMonth, changeSinceDay, expenseMonthLine, inPeriod, LAST_DAY, lastDaySelected,
+  monthStartCanSave, monthStartNote, monthStartSaveState, monthStartPreview, monthStartValue, nextFallback, periodDay, periodLabel, periodPreview,
+  startDaySavedText, switcherLabel, type BudgetCard,
 } from "./expensesLogic";
 
 const sp = (s: string) => s.replace(/\s/g, " ");
@@ -269,12 +272,20 @@ test("an unparseable amount yields no input", () => {
 });
 test("a new expense lands in the viewed month, on its last day when that month is past", () => {
   const today = "2026-10-21";
-  expect(newExpenseDay("2026-10", today)).toBe(today);
-  expect(newExpenseDay("2026-09", today)).toBe("2026-09-30");
-  expect(newExpenseDay("2024-02", today)).toBe("2024-02-29");
-  expect(newExpenseDay("2025-12", today)).toBe("2025-12-31");
+  // An older server sends no last day: the calendar month's.
+  expect(newExpenseDay("2026-10", null, today)).toBe(today);
+  expect(newExpenseDay("2026-09", null, today)).toBe("2026-09-30");
+  expect(newExpenseDay("2024-02", null, today)).toBe("2024-02-29");
+  expect(newExpenseDay("2025-12", null, today)).toBe("2025-12-31");
   // A month past today's cannot be viewed; were it, the expense is still not in the future.
-  expect(newExpenseDay("2026-11", today)).toBe(today);
+  expect(newExpenseDay("2026-11", null, today)).toBe(today);
+});
+test("a new expense in a past pay month lands on that month's last day", () => {
+  const today = "2026-11-20";
+  // The month starting on the 15th: October's runs Oct 15 - Nov 14.
+  expect(newExpenseDay("2026-10", "2026-11-14", today)).toBe("2026-11-14");
+  // The current one (Nov 15 - Dec 14) opens on today, though its key's calendar month is past.
+  expect(newExpenseDay("2026-11", "2026-12-14", today)).toBe(today);
 });
 test("a new expense opens in the selected currency, which the dropdown offers", () => {
   expect(newExpenseCurrency("VND", ["USD"], "en")).toBe("VND");
@@ -312,7 +323,7 @@ test("an exponent-form server amount opens in the editor as a plain number", () 
 // ExpensesChatCardTest.kt
 const LUNCH: ExpenseCard = {
   expenseId: "e1", title: "Lunch", amount: "14", currency: "USD", categoryKey: "food", categoryName: null, categoryEmoji: null,
-  spentOn: "2026-10-05", monthTotal: "326.50", monthLimit: null, event: "logged", cardId: null,
+  spentOn: "2026-10-05", monthTotal: "326.50", monthLimit: null, event: "logged", cardId: null, periodFrom: null, periodTo: null,
 };
 const without = (p: Record<string, string>, key: string) => Object.fromEntries(Object.entries(p).filter(([k]) => k !== key));
 
@@ -450,7 +461,7 @@ test("a budget card parses its params and an expense card is not a budget card",
   const card: components["schemas"]["ChatCard"] = { app_id: "expenses", title: "VND", params, id: "c1" };
   expect(budgetCardOf(card)).toEqual({
     currency: "VND", totalLimit: "10500000", totalSpent: "5800000", dailyLeft: "390000", fromMonth: "2026-10", categoryCount: 8,
-    cardId: "c1",
+    cardId: "c1", periodFrom: null, periodTo: null,
   });
   // A past month's card has no per-day figure.
   expect(budgetCardOf({ ...card, params: { ...params, dailyLeft: "" } })!.dailyLeft).toBeNull();
@@ -848,9 +859,15 @@ test("an income card opens Spending on its month with its sheet", () => {
   const card = {
     incomeId: "i1", title: "Lương", amount: "20000000", currency: "VND", day: "2026-09-30", left: "17000000", event: "income_logged",
   };
-  expect(incomeTargetOf(card)).toEqual({ income: "i1", month: "2026-09" });
-  expect(incomeTargetOf({ ...card, event: "income_updated" })).toEqual({ income: "i1", month: "2026-09" });
+  expect(incomeTargetOf(card)).toEqual({ income: "i1", month: "2026-09", day: "2026-09-30" });
+  expect(incomeTargetOf({ ...card, event: "income_updated" })).toEqual({ income: "i1", month: "2026-09", day: "2026-09-30" });
   expect(incomeTargetOf(without(card, "event"))).toBeNull();
+  // Under a month starting on the 15th, a 10/11 income lives in October (pay-period spec §2.6). The day goes along as
+  // the anchor that corrects the month once the start day has changed since (final review I1).
+  const shifted = { ...card, day: "2026-11-10", periodFrom: "2026-10-15", periodTo: "2026-11-14" };
+  expect(incomeTargetOf(shifted)).toEqual({ income: "i1", month: "2026-10", day: "2026-11-10" });
+  expect(incomeTargetOf(without(without(shifted, "periodFrom"), "periodTo")))
+    .toEqual({ income: "i1", month: "2026-11", day: "2026-11-10" });
   expect(incomeTargetOf(without(card, "day"))).toBeNull();
   expect(incomeTargetOf({ ...card, event: "logged" })).toBeNull();
   // It opens neither Assets nor Funds.
@@ -1322,15 +1339,17 @@ const incomeContent = ({
   budgets = [inactiveBudget("VND")], selected = "VND" as string | null,
 } = {}): ExpensesContent => ({
   month: "2026-10", currentMonth: "2026-10", items, totals: [], previousTotals: [], selectedCurrency: selected,
-  categories: [], customCategories: false, budgets, funds: [], incomes, figures,
+  categories: [], customCategories: false, budgets, funds: [], incomes, figures, startDay: 1, fromDay: null, toDay: null,
 });
 
 test("a new income starts in the selected currency, and on a past month on its last day", () => {
-  expect(incomeDraftNew("VND", [], "2026-10", INCOME_TODAY, "en"))
+  expect(incomeDraftNew("VND", [], "2026-10", null, INCOME_TODAY, "en"))
     .toEqual({ amount: "", currency: "VND", title: "", day: INCOME_TODAY });
-  expect(incomeDraftNew("VND", [], "2026-09", INCOME_TODAY, "en").day).toBe("2026-09-30");
+  expect(incomeDraftNew("VND", [], "2026-09", null, INCOME_TODAY, "en").day).toBe("2026-09-30");
+  // A pay month's last day when the server sends it.
+  expect(incomeDraftNew("VND", [], "2026-09", "2026-10-14", INCOME_TODAY, "en").day).toBe("2026-10-14");
   // No chip: the newest expense's currency.
-  expect(incomeDraftNew(null, ["JPY"], "2026-10", INCOME_TODAY, "en").currency).toBe("JPY");
+  expect(incomeDraftNew(null, ["JPY"], "2026-10", null, INCOME_TODAY, "en").currency).toBe("JPY");
 });
 
 test("an income draft is valid only with a positive amount, a title and a currency", () => {
@@ -1444,4 +1463,242 @@ test("the fund tools are labelled by their new names and by their old goal names
   expect(expensesToolLabel("expenses.fund_add")).toBe("expenses_tool_goal_add");
   expect(expensesToolLabel("expenses.goal_add")).toBe("expenses_tool_goal_add");
   expect(expensesToolLabel("expenses.funds")).toBe(expensesToolLabel("expenses.goals"));
+});
+
+// PeriodFormatTest.kt (pay-period spec §5.2).
+describe("the user's month as its days", () => {
+  const today = "2026-11-05";
+  test("a range in this year reads day and short month at both ends", () => {
+    expect(sp(periodLabel("2026-10-15", "2026-11-14", today, "vi"))).toBe("15 thg 10 – 14 thg 11");
+    expect(sp(periodLabel("2026-10-15", "2026-11-14", today, "en"))).toBe("Oct 15 – Nov 14");
+  });
+  test("a range crossing into a new year shows the year at both ends", () => {
+    expect(sp(periodLabel("2026-12-15", "2027-01-14", today, "en"))).toBe("Dec 15, 2026 – Jan 14, 2027");
+    expect(sp(periodLabel("2026-12-15", "2027-01-14", today, "vi"))).toBe("15 thg 12, 2026 – 14 thg 1, 2027");
+  });
+  test("a range from an earlier year shows its year", () => {
+    expect(sp(periodLabel("2025-10-15", "2025-11-14", today, "en"))).toBe("Oct 15, 2025 – Nov 14, 2025");
+  });
+  test("a single day reads like a range end, its year only when not this one", () => {
+    expect(sp(periodDay("2026-11-15", today, "vi"))).toBe("15 thg 11");
+    expect(sp(periodDay("2025-11-15", today, "en"))).toBe("Nov 15, 2025");
+  });
+  test("the switcher shows the range only when the month starts after the 1st and the server sent its days", () => {
+    expect(switcherLabel({ startDay: 1, fromDay: "2026-10-01", toDay: "2026-10-31" }, today, "en")).toBeNull();
+    expect(sp(switcherLabel({ startDay: 15, fromDay: "2026-10-15", toDay: "2026-11-14" }, today, "en")!)).toBe("Oct 15 – Nov 14");
+    expect(switcherLabel({ startDay: 15, fromDay: null, toDay: "2026-11-14" }, today, "en")).toBeNull();
+    expect(switcherLabel({ startDay: 15, fromDay: "2026-10-15", toDay: null }, today, "en")).toBeNull();
+  });
+});
+
+// MonthStartSheetTest.kt: the sheet's rules, and its state as pure functions (plan review ruling: no component test).
+describe("the month-start sheet", () => {
+  const NOV_20 = "2026-11-20";
+  const en = makeTranslator("en");
+  const vi = makeTranslator("vi");
+  test("the fallback month is the first from today's on that is shorter than the start day", () => {
+    // November has 30 days.
+    expect(nextFallback(31, NOV_20)).toBe("2026-11");
+    // December and January have 31: February 2027 is the first under 30.
+    expect(nextFallback(30, NOV_20)).toBe("2027-02");
+    // February 2028 has 29, which is not shorter than 29.
+    expect(nextFallback(29, "2027-03-01")).toBe("2029-02");
+    expect(nextFallback(15, NOV_20)).toBeNull();
+    expect(nextFallback(28, NOV_20)).toBeNull();
+  });
+  test("the preview is the month holding today, its last day inclusive", () => {
+    expect(periodPreview(15, NOV_20)).toEqual(["2026-11-15", "2026-12-14"]);
+    expect(periodPreview(31, "2026-11-30")).toEqual(["2026-11-30", "2026-12-30"]);
+    // Day 1 is the calendar month.
+    expect(periodPreview(1, NOV_20)).toEqual(["2026-11-01", "2026-11-30"]);
+  });
+  test("the preview matches the server's table", () => {
+    // Spec §1.1: 14/11 belongs to 2026-10 and 15/11 to 2026-11 with the month starting on the 15th.
+    expect(periodPreview(15, "2026-11-14")).toEqual(["2026-10-15", "2026-11-14"]);
+    expect(periodPreview(15, "2026-11-15")).toEqual(["2026-11-15", "2026-12-14"]);
+    // Start 31: 2026-12, 2027-01 and 2027-02.
+    expect(periodPreview(31, "2026-12-31")).toEqual(["2026-12-31", "2027-01-30"]);
+    expect(periodPreview(31, "2027-02-01")).toEqual(["2027-01-31", "2027-02-27"]);
+    expect(periodPreview(31, "2027-03-01")).toEqual(["2027-02-28", "2027-03-30"]);
+    // Start 30 in a leap February, start 29 in a common one.
+    expect(periodPreview(30, "2028-03-01")).toEqual(["2028-02-29", "2028-03-29"]);
+    expect(periodPreview(29, "2027-03-01")).toEqual(["2027-02-28", "2027-03-28"]);
+    // Starts 30 and 31 both start November on 30/11; December's start tells them apart.
+    expect(periodPreview(30, "2026-11-30")).toEqual(["2026-11-30", "2026-12-29"]);
+  });
+  test("tapping the stored day again disables Save", () => {
+    expect(monthStartCanSave(1, 1)).toBe(false);
+    expect(monthStartCanSave(15, 1)).toBe(true);
+    expect(monthStartCanSave(20, 15)).toBe(true);
+    expect(monthStartCanSave(15, 15)).toBe(false);
+  });
+  test("the save state is enabled only for a changed day with nothing in flight", () => {
+    expect(monthStartSaveState(15, 15, false)).toEqual({ enabled: false, busy: false, dirty: false, picking: true });
+    expect(monthStartSaveState(20, 15, false)).toEqual({ enabled: true, busy: false, dirty: true, picking: true });
+    // Pending: disabled and busy, no longer a draft to discard, and no new pick a Save on its way would drop.
+    expect(monthStartSaveState(20, 15, true)).toEqual({ enabled: false, busy: true, dirty: false, picking: false });
+  });
+  test("no busy mark when not saving", () => {
+    expect(monthStartSaveState(1, 1, false).busy).toBe(false);
+    expect(monthStartSaveState(15, 1, false).busy).toBe(false);
+  });
+  test("the days and Last day take picks when not saving", () => {
+    expect(monthStartSaveState(1, 1, false).picking).toBe(true);
+    expect(monthStartSaveState(31, 1, false).picking).toBe(true);
+  });
+  test("Save is disabled and busy while saving, though the day changed", () => {
+    expect(monthStartSaveState(15, 1, false)).toEqual({ enabled: true, busy: false, dirty: true, picking: true });
+    expect(monthStartSaveState(15, 1, true)).toEqual({ enabled: false, busy: true, dirty: false, picking: false });
+    expect(monthStartSaveState(1, 1, false)).toEqual({ enabled: false, busy: false, dirty: false, picking: true });
+    // A failed Save ends the wait: the choice is the user's to retry or discard again.
+    expect(monthStartSaveState(15, 1, false).dirty).toBe(true);
+  });
+  // Final review M3.
+  test("the days and Last day take no pick while saving, so none is silently dropped", () => {
+    expect(monthStartSaveState(15, 1, true).picking).toBe(false);
+    expect(monthStartSaveState(1, 1, true).picking).toBe(false);
+    expect(monthStartSaveState(15, 1, false).picking).toBe(true);
+  });
+  test("Last day selects 31, and shows selected whenever 31 is", () => {
+    expect(LAST_DAY).toBe(31);
+    expect(lastDaySelected(LAST_DAY)).toBe(true);
+    expect(lastDaySelected(10)).toBe(false);
+    expect(lastDaySelected(30)).toBe(false);
+  });
+  test("with 30 selected the note names the month that falls back, and the preview follows the selection", () => {
+    expect(monthStartNote(1, NOV_20, en)).toBe(en.t("expenses_month_start_note"));
+    expect(sp(monthStartPreview(1, NOV_20, en))).toBe("This month: Nov 1 – Nov 30");
+    expect(monthStartNote(30, NOV_20, en)).toBe("February will start on day 28.");
+    // 20 November with the month starting on the 30th: 30 October to 29 November.
+    expect(sp(monthStartPreview(30, NOV_20, en))).toBe("This month: Oct 30 – Nov 29");
+    expect(monthStartNote(15, NOV_20, en)).toBe(en.t("expenses_month_start_note"));
+    expect(sp(monthStartPreview(15, NOV_20, en))).toBe("This month: Nov 15 – Dec 14");
+  });
+  test("the fallback reads the Vietnamese month name", () => {
+    expect(monthStartNote(31, NOV_20, vi)).toBe("Tháng 11 sẽ bắt đầu ngày 30.");
+  });
+  test("the row's value is the day, 31 as the chip's Last day", () => {
+    expect(monthStartValue(15, en)).toBe("15");
+    expect(monthStartValue(1, en)).toBe("1");
+    expect(monthStartValue(31, en)).toBe("Last day");
+    expect(monthStartValue(31, vi)).toBe("Cuối tháng");
+  });
+  const change = (startDay: number, ...later: { currency: string; from_day: string }[]) =>
+    ({ start_day: startDay, previous_start_day: 1, current_month: "2026-11", from_day: null, to_day: null, budgets_from: later });
+  test("the snackbar names the day, 31 as the last day, and the first budget that starts later", () => {
+    expect(startDaySavedText(change(15), NOV_20, en)).toBe("Your month now starts on day 15");
+    expect(startDaySavedText(change(31), NOV_20, en)).toBe("Your month now starts on the last day");
+    const vnd = { currency: "VND", from_day: "2026-11-15" };
+    expect(sp(startDaySavedText(change(15, vnd), NOV_20, en))).toBe("Your month now starts on day 15. VND budget applies from Nov 15");
+    expect(sp(startDaySavedText(change(31, vnd, { currency: "USD", from_day: "2026-12-15" }), NOV_20, en)))
+      .toBe("Your month now starts on the last day. VND budget applies from Nov 15");
+  });
+  test("the snackbar reads the Vietnamese way", () => {
+    const vnd = { currency: "VND", from_day: "2026-11-15" };
+    expect(startDaySavedText(change(31), NOV_20, vi)).toBe("Tháng giờ bắt đầu ngày cuối tháng");
+    expect(sp(startDaySavedText(change(15, vnd), NOV_20, vi))).toBe("Tháng giờ bắt đầu ngày 15. Ngân sách VND áp dụng từ 15 thg 11");
+  });
+});
+
+// BudgetViewsTest.kt: the editor's "Applies from".
+test("the editor names the month's first day when the month starts after the 1st", () => {
+  const vi = makeTranslator("vi");
+  expect(sp(vi.t("expenses_budget_applies", budgetAppliesFrom("2026-11", 15, "2026-11-15", "2026-11-20", "vi"))))
+    .toBe("Áp dụng từ 15 thg 11 trở đi · các tháng trước giữ nguyên");
+});
+
+test("the editor names the month when the month starts on the 1st", () => {
+  expect(budgetAppliesFrom("2026-11", 1, "2026-11-01", "2026-11-20", "vi")).toBe("Tháng 11 năm 2026");
+  // An older server sends no day: the month, as before.
+  expect(budgetAppliesFrom("2026-11", 15, null, "2026-11-20", "en")).toBe("November 2026");
+});
+
+// ExpensesChatCardTest.kt and ExpensesAppEntryTest.kt (pay-period spec §2.6, §5.4).
+describe("cards speak the user's month", () => {
+  const en = makeTranslator("en");
+  const period = { periodFrom: "2026-10-15", periodTo: "2026-11-14" };
+  const novemberLunch: ExpenseCard = { ...LUNCH, spentOn: "2026-11-14", ...period };
+  test("a card's month and whether today is in it come from its period, else from the calendar", () => {
+    expect(cardMonth(period, "2026-11-14")).toBe("2026-10");
+    expect(cardMonth({}, "2026-11-14")).toBe("2026-11");
+    expect(cardMonth({ ...period, periodFrom: "x" }, "2026-11-14")).toBe("2026-11");
+    expect(inPeriod(period, "2026-11-14")).toBe(true);
+    expect(inPeriod(period, "2026-11-15")).toBe(false);
+    expect(inPeriod(period, "2026-10-14")).toBe(false);
+    expect(inPeriod({}, "2026-11-14")).toBeNull();
+    expect(inPeriod(without(period, "periodTo"), "2026-11-14")).toBeNull();
+  });
+  test("an expense card reads its period params, and none on an older card", () => {
+    const params = { expenseId: "e1", amount: "14", currency: "USD", category: "food", spentOn: "2026-11-14", monthTotal: "326.50" };
+    const card: components["schemas"]["ChatCard"] = { app_id: "expenses", title: "Lunch", params: { ...params, ...period } };
+    expect(expenseCardOf(card)).toMatchObject(period);
+    expect(expenseCardOf({ ...card, params })).toMatchObject({ periodFrom: null, periodTo: null });
+  });
+  test("an expense in the user's month reads this month while today is in it", () => {
+    expect(expenseMonthLine(novemberLunch, "2026-11-10", "Food", en)).toBe("This month on food: $326.50");
+  });
+  test("an expense in a past user's month reads as its days", () => {
+    expect(sp(expenseMonthLine(novemberLunch, "2026-11-20", "Food", en))).toBe("Oct 15 – Nov 14 on food: $326.50");
+  });
+  test("an expense card without a period keeps the calendar month wording", () => {
+    expect(expenseMonthLine({ ...LUNCH, spentOn: "2026-09-20" }, day, "Food", en)).toBe("September on food: $326.50");
+    expect(expenseMonthLine(LUNCH, day, "Food", en)).toBe("This month on food: $326.50");
+  });
+  test("an expense card whose period starts on the 1st keeps the calendar month wording", () => {
+    const september = { ...LUNCH, spentOn: "2026-09-20", periodFrom: "2026-09-01", periodTo: "2026-09-30" };
+    expect(expenseMonthLine(september, day, "Food", en)).toBe("September on food: $326.50");
+  });
+  const budget: BudgetCard = {
+    currency: "USD", totalLimit: "1000", totalSpent: "616.50", dailyLeft: "14.20", fromMonth: "2026-10", categoryCount: 4,
+    cardId: "c1", ...period,
+  };
+  test("a budget card reads its period params", () => {
+    const params: Record<string, string> = {
+      currency: "USD", totalLimit: "1000", totalSpent: "616.50", dailyLeft: "14.20", fromMonth: "2026-10", categoryCount: "4",
+      openBudget: "USD", event: "budget_set", ...period,
+    };
+    expect(budgetCardOf({ app_id: "expenses", title: "USD", params, id: "c1" })).toEqual(budget);
+  });
+  test("the budget card shows the per-day line only while today is in its period", () => {
+    // fromMonth is October, yet 10/11 is in the 15/10 to 14/11 month: the line stays.
+    expect(budgetDailyLeft(budget, "2026-11-10")).toBe("14.20");
+    expect(budgetDailyLeft(budget, "2026-11-15")).toBeNull();
+    // An older card: while today is in fromMonth's calendar month.
+    const older = { ...budget, periodFrom: null, periodTo: null };
+    expect(budgetDailyLeft(older, "2026-10-20")).toBe("14.20");
+    expect(budgetDailyLeft(older, "2026-11-10")).toBeNull();
+    expect(budgetDailyLeft({ ...budget, dailyLeft: null }, "2026-11-10")).toBeNull();
+  });
+  test("the budget card's from line names the period's first day when the month starts after the 1st", () => {
+    expect(sp(budgetScopeFrom(budget, "2026-11-10", "en"))).toBe("Oct 15");
+    expect(sp(en.plural("expenses_card_budget_scope", 4, budgetScopeFrom(budget, "2026-11-10", "en"), 4))).toBe("From Oct 15 · 4 categories");
+  });
+  test("the budget card's from line is the month's name when the period starts on the 1st", () => {
+    expect(budgetScopeFrom({ ...budget, periodFrom: "2026-10-01", periodTo: "2026-10-31" }, "2026-11-10", "en")).toBe("October 2026");
+    expect(budgetScopeFrom({ ...budget, periodFrom: null, periodTo: null }, "2026-11-10", "en")).toBe("October 2026");
+  });
+  test("the budget card's from line keeps the calendar name when the period is of another month", () => {
+    expect(budgetScopeFrom({ ...budget, periodFrom: "2026-11-15", periodTo: "2026-12-14" }, "2026-11-10", "en")).toBe("October 2026");
+  });
+});
+
+// AssetsLogicTest.kt (pay-period spec §2.5).
+describe("the net worth's change line", () => {
+  test("the change line names the previous point's day when the month starts after the 1st", () => {
+    const previous = { month: "2026-10", net: "100", day: "2026-11-14" };
+    expect(sp(changeSinceDay(15, previous, "2026-11-20", "en")!)).toBe("Nov 14");
+    expect(sp(changeSinceDay(15, previous, "2026-11-20", "vi")!)).toBe("14 thg 11");
+    // Another year's day carries its year.
+    expect(sp(changeSinceDay(15, previous, "2027-01-03", "en")!)).toBe("Nov 14, 2026");
+  });
+  test("the change line keeps the month wording on day 1, an older server or a point without a day", () => {
+    const previous = { month: "2026-10", net: "100", day: "2026-10-31" };
+    expect(changeSinceDay(1, previous, day, "en")).toBeNull();
+    expect(changeSinceDay(null, previous, day, "en")).toBeNull();
+    expect(changeSinceDay(undefined, previous, day, "en")).toBeNull();
+    expect(changeSinceDay(15, { ...previous, day: null }, day, "en")).toBeNull();
+    expect(changeSinceDay(15, { month: "2026-10", net: "100" }, day, "en")).toBeNull();
+    expect(changeSinceDay(15, { ...previous, day: "soon" }, day, "en")).toBeNull();
+    expect(changeSinceDay(15, undefined, day, "en")).toBeNull();
+  });
 });

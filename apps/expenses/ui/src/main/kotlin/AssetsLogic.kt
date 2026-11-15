@@ -5,6 +5,7 @@ import com.superin.apps.expenses.generated.AccountEdit
 import com.superin.apps.expenses.generated.AccountIn
 import com.superin.apps.expenses.generated.AccountOut
 import com.superin.apps.expenses.generated.BalanceIn
+import com.superin.apps.expenses.generated.MonthNet
 import java.io.Serializable
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -180,6 +181,17 @@ internal fun countedAmount(from: String, to: String, progress: Float, currency: 
  */
 internal fun monthInSentence(month: YearMonth, locale: Locale): String =
     DateTimeFormatter.ofPattern("MMMM", locale).format(month)
+
+/**
+ * The day the change line names when the user's month starts after the 1st (pay-period spec §2.5): the previous
+ * point's own day, "Nov 14", since "end of October" would be wrong for a 14/11 value. Null for a month starting on the
+ * 1st, an older server's missing start day or a point without a day: the line then names the month, as before.
+ */
+internal fun changeSinceDay(startDay: Int?, previous: MonthNet?, today: LocalDate, locale: Locale): String? {
+    if (startDay == null || startDay == 1) return null
+    val day = previous?.day?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return null
+    return periodDay(day, today, locale)
+}
 
 /** The change line's figure: a "+" before a rise; formatMoney writes a fall's minus itself. */
 internal fun signedMoney(amount: String, currency: String, locale: Locale): String =

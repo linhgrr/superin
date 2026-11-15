@@ -1,4 +1,3 @@
-import calendar
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -23,22 +22,7 @@ from .models import (
     MonthFigures,
     MonthNet,
 )
-
-
-def month_range(month: str) -> tuple[date, date]:
-    """[first day, first day of the next month) for a validated YYYY-MM."""
-    year, mon = map(int, month.split("-"))
-    return date(year, mon, 1), date(year + (mon == 12), mon % 12 + 1, 1)
-
-
-def previous_month(month: str) -> str:
-    year, mon = map(int, month.split("-"))
-    return f"{year - (mon == 1)}-{(mon - 2) % 12 + 1:02d}"
-
-
-def month_of(day: date) -> str:
-    return f"{day:%Y-%m}"
-
+from .period import day_of_period, days_in_period, days_left, period_of, period_range, previous_month
 
 # A fund's expense counts 0 toward a budget figure (spec §4.5). `fund` missing (a row from before plan 2) reads as
 # null, so those rows count in full. A category spent only from funds sums to the int 0, which Beanie's
@@ -47,9 +31,9 @@ def month_of(day: date) -> str:
 _BUDGET_AMOUNT = {"$cond": [{"$eq": [{"$ifNull": ["$fund", None]}, None]}, "$amount", 0]}
 
 
-async def totals(ctx: AppContext, month: str, *, budgeted: bool = False) -> list[CurrencyTotal]:
-    """Per currency: the month's total and its total per category, largest category first."""
-    start, end = month_range(month)
+async def totals(ctx: AppContext, month: str, start_day: int, *, budgeted: bool = False) -> list[CurrencyTotal]:
+    """Per currency: the user's month's total and its total per category, largest category first."""
+    start, end = period_range(month, start_day)
     return await totals_between(ctx, start, end, budgeted=budgeted)
 
 
@@ -84,20 +68,36 @@ async def totals_between(ctx: AppContext, start: date, end: date, *, budgeted: b
     ]
 
 
-async def month_totals(ctx: AppContext, start: date, end: date) -> list[dict]:
-    """[start, end)'s spending per calendar month and currency, oldest month first (range-reads spec §2.2)."""
-    key = {"currency": "$currency", "month": {"$dateToString": {"format": "%Y-%m", "date": "$spent_on"}}}
+async def month_totals(ctx: AppContext, start: date, end: date, start_day: int) -> list[dict]:
+    """[start, end)'s spending per user month and currency, oldest month first (range-reads spec §2.2, pay-period
+    spec §2.1). Mongo cannot cut the user's month, so it sums per day and the days are bucketed here: at most
+    MAX_RANGE_DAYS rows per currency. Each row's from_day/to_day are its month's days, clipped to the span."""
+    key = {"currency": "$currency", "day": {"$dateToString": {"format": "%Y-%m-%d", "date": "$spent_on"}}}
     rows = (
         await ctx.repo(Expense)
         .find(Expense.spent_on >= start, Expense.spent_on < end)
         .aggregate([{"$group": {"_id": key, "total": {"$sum": "$amount"}}}])
         .to_list()
     )
-    rows.sort(key=lambda r: (r["_id"]["month"], r["_id"]["currency"]))
-    return [
-        {"month": r["_id"]["month"], "currency": r["_id"]["currency"], "total": str(Decimal(str(r["total"])))}
-        for r in rows
-    ]
+    sums: dict[tuple[str, str], Decimal] = {}
+    for r in rows:
+        bucket = (period_of(date.fromisoformat(r["_id"]["day"]), start_day), r["_id"]["currency"])
+        # Each Decimal128 becomes a Decimal before it is added, so the sum stays exact.
+        sums[bucket] = sums.get(bucket, Decimal(0)) + Decimal(str(r["total"]))
+    last = end - timedelta(days=1)
+    out = []
+    for (month, currency), total in sorted(sums.items()):
+        first, after = period_range(month, start_day)
+        out.append(
+            {
+                "month": month,
+                "from_day": max(first, start).isoformat(),
+                "to_day": min(after - timedelta(days=1), last).isoformat(),
+                "currency": currency,
+                "total": str(total),
+            }
+        )
+    return out
 
 
 # ISO 4217 currencies with no minor unit. ponytail: a fixed list; one missing here only shows two decimals.
@@ -122,7 +122,7 @@ _ZERO_DECIMAL = frozenset(
         "XPF",
     ]
 )
-# Before this day of the month there is too little spending to project from (spec §2.4).
+# Before day 7 of the user's month there is too little spending to project from (spec §2.4, pay-period spec §2.2).
 PACE_FROM_DAY = 7
 
 
@@ -130,15 +130,10 @@ def minor_unit(currency: str) -> Decimal:
     return Decimal(1) if currency in _ZERO_DECIMAL else Decimal("0.01")
 
 
-def days_in(month: str) -> int:
-    year, mon = map(int, month.split("-"))
-    return calendar.monthrange(year, mon)[1]
-
-
-def per_day_left(left: Decimal, currency: str, today: date) -> Decimal:
-    """What is left (never below 0) over the month's remaining days, today included, floored to the minor unit."""
-    days = days_in(month_of(today)) - today.day + 1
-    return (max(left, Decimal(0)) / days).quantize(minor_unit(currency), ROUND_FLOOR)
+def per_day_left(left: Decimal, currency: str, today: date, start_day: int) -> Decimal:
+    """What is left (never below 0) over the user's month's remaining days, today included, floored to the minor
+    unit."""
+    return (max(left, Decimal(0)) / days_left(today, start_day)).quantize(minor_unit(currency), ROUND_FLOOR)
 
 
 def ceil2(amount: Decimal) -> Decimal:
@@ -153,6 +148,7 @@ def ceil2(amount: Decimal) -> Decimal:
 
 def currency_budgets(
     month: str,
+    start_day: int,
     keys: list[str],
     current: list[CurrencyTotal],
     previous: list[CurrencyTotal],
@@ -162,16 +158,23 @@ def currency_budgets(
 ) -> list[CurrencyBudget]:
     """Every currency the month has spending in, last month had spending in, with an active budget, or in `also`:
     the month against its budget, or last month's spending as the suggestion (spec §2.4, plan 2 deviation 1).
-    `keys` are the user's categories in their order; `today` is the user's local date, None off the
-    current month or when unknown. The month read passes its figures' currencies in `also` (Phase 4 spec §2, ruling
-    5), so an income-only month has its chip."""
+    `month` is the user's month under `start_day`; `keys` are the user's categories in their order; `today` is the
+    user's local date, None off the current month or when unknown. The month read passes its figures' currencies in
+    `also` (Phase 4 spec §2, ruling 5), so an income-only month has its chip."""
     spent = {t.currency: t for t in current}
     before = {t.currency: t for t in previous}
     codes = set(spent) | set(before) | set(also)
     codes |= active_currencies(budget_versions, month)
     return [
         _currency_budget(
-            month, keys, code, spent.get(code), before.get(code), resolve(budget_versions, code, month), today
+            month,
+            start_day,
+            keys,
+            code,
+            spent.get(code),
+            before.get(code),
+            resolve(budget_versions, code, month),
+            today,
         )
         for code in sorted(codes)
     ]
@@ -181,7 +184,7 @@ def _by_key(total: CurrencyTotal | None) -> dict[str, Decimal]:
     return {c.category: c.total for c in total.by_category} if total else {}
 
 
-def _currency_budget(month, keys, currency, total, previous, version, today) -> CurrencyBudget:
+def _currency_budget(month, start_day, keys, currency, total, previous, version, today) -> CurrencyBudget:
     total_spent = total.total if total else Decimal(0)
     spent = _by_key(total)
     # Last month's figures, as month_budgets passes them: the budget's (owner proxy's review), so the editor's hint
@@ -203,15 +206,16 @@ def _currency_budget(month, keys, currency, total, previous, version, today) -> 
     limits = {k: version.limits.get(k, Decimal(0)) for k in keys}
     total_limit = sum(limits.values(), Decimal(0))
     remaining = total_limit - total_spent
-    current = today is not None and month_of(today) == month
-    days = days_in(month)
-    projecting = current and today.day >= PACE_FROM_DAY
+    current = today is not None and period_of(today, start_day) == month
+    days = days_in_period(month, start_day)
+    elapsed = day_of_period(today, start_day) if current else 0
+    projecting = current and elapsed >= PACE_FROM_DAY
     rows = [
         BudgetRow(
             category=k,
             limit=limits[k],
             spent=spent.get(k, Decimal(0)),
-            projected=(spent.get(k, Decimal(0)) / today.day * days).quantize(unit) if projecting else None,
+            projected=(spent.get(k, Decimal(0)) / elapsed * days).quantize(unit) if projecting else None,
         )
         for k in keys
     ]
@@ -228,7 +232,7 @@ def _currency_budget(month, keys, currency, total, previous, version, today) -> 
         total_spent=total_spent,
         remaining=remaining,
         rows=rows,
-        daily_left=per_day_left(remaining, currency, today) if current else None,
+        daily_left=per_day_left(remaining, currency, today, start_day) if current else None,
         # A forecast, said as "~1.3M": two significant digits, rounded up.
         pace=BudgetPace(category=worst.category, over=ceil2(worst.projected - worst.limit)) if worst else None,
         previous_spent=previous_spent,
@@ -236,16 +240,18 @@ def _currency_budget(month, keys, currency, total, previous, version, today) -> 
 
 
 async def month_budgets(
-    ctx: AppContext, month: str, today: date | None, also: Iterable[str] = ()
+    ctx: AppContext, month: str, start_day: int, today: date | None, also: Iterable[str] = ()
 ) -> list[CurrencyBudget]:
     """currency_budgets over the user's data, fund expenses left out (spec §4.5, ruling 6): the ring, the bars, the
-    pace and last month's suggestion are all the budget's figures. `also` as currency_budgets'."""
+    pace and last month's suggestion are all the budget's figures, last month being the user's month before under the
+    same start day. `also` as currency_budgets'."""
     keys = [r.key for r in await user_categories(ctx)]
     return currency_budgets(
         month,
+        start_day,
         keys,
-        await totals(ctx, month, budgeted=True),
-        await totals(ctx, previous_month(month), budgeted=True),
+        await totals(ctx, month, start_day, budgeted=True),
+        await totals(ctx, previous_month(month), start_day, budgeted=True),
         await versions(ctx),
         today,
         also,
@@ -255,11 +261,11 @@ async def month_budgets(
 # Income-lite (Phase 4 spec §2): the month's four figures per currency.
 
 
-def into_funds(goals: list, month: str) -> dict[str, Decimal]:
-    """Σ the month's contributions, each signed, per goal currency: every goal, linked or not, each contribution by its
-    own date. Only live goals are read, so a deleted goal's contributions leave with it and come back with its Undo.
-    A currency with a contribution is listed even when they cancel out."""
-    start, end = month_range(month)
+def into_funds(goals: list, month: str, start_day: int) -> dict[str, Decimal]:
+    """Σ the user's month's contributions, each signed, per goal currency: every goal, linked or not, each contribution
+    by its own date. Only live goals are read, so a deleted goal's contributions leave with it and come back with its
+    Undo. A currency with a contribution is listed even when they cancel out."""
+    start, end = period_range(month, start_day)
     out: dict[str, Decimal] = {}
     for g in goals:
         for c in g.contributions:
@@ -297,16 +303,22 @@ def month_figures(
 
 
 async def figures_of(
-    ctx: AppContext, month: str, *, every: list[CurrencyTotal] | None = None, goals: list | None = None
+    ctx: AppContext,
+    month: str,
+    start_day: int,
+    *,
+    every: list[CurrencyTotal] | None = None,
+    goals: list | None = None,
 ) -> list[MonthFigures]:
-    """month_figures over the user's data: the month read's and expenses.summary's. A caller that already holds the
-    month's totals or the user's goals passes them, so the hottest read does not query them twice (plan review 2)."""
-    start, end = month_range(month)
+    """month_figures over the user's data for the user's month: the month read's and expenses.summary's. A caller that
+    already holds the month's totals or the user's goals passes them, so the hottest read does not query them twice
+    (plan review 2)."""
+    start, end = period_range(month, start_day)
     return month_figures(
         await income_totals(ctx, start, end),
-        every if every is not None else await totals(ctx, month),
-        await totals(ctx, month, budgeted=True),
-        into_funds(goals if goals is not None else await user_goals(ctx), month),
+        every if every is not None else await totals(ctx, month, start_day),
+        await totals(ctx, month, start_day, budgeted=True),
+        into_funds(goals if goals is not None else await user_goals(ctx), month, start_day),
     )
 
 
@@ -347,12 +359,13 @@ def net_at(accounts: list, history: dict[str, list[tuple[date, Decimal]]], day: 
     return total if counted else None
 
 
-def month_ends(today: date) -> list[tuple[str, date]]:
-    """Months M-11..M, oldest first, each with its last day; M's is today (spec §2)."""
-    months = [month_of(today)]
+def month_ends(today: date, start_day: int) -> list[tuple[str, date]]:
+    """The user's months M-11..M, oldest first, each with its last day; M's is today (spec §2, pay-period spec
+    §2.5)."""
+    months = [period_of(today, start_day)]
     for _ in range(11):
         months.insert(0, previous_month(months[0]))
-    return [(m, today if m == months[-1] else month_range(m)[1] - timedelta(days=1)) for m in months]
+    return [(m, today if m == months[-1] else period_range(m, start_day)[1] - timedelta(days=1)) for m in months]
 
 
 @dataclass(frozen=True)
@@ -364,9 +377,11 @@ class NetFigures:
     months: list[MonthNet]
 
 
-def net_figures(accounts: list, history: dict[str, list[tuple[date, Decimal]]], today: date, loans=()) -> NetFigures:
+def net_figures(
+    accounts: list, history: dict[str, list[tuple[date, Decimal]]], today: date, start_day: int, loans=()
+) -> NetFigures:
     """One currency's figures (spec §2): today's from the stored balances and each loan's remaining, the 12 points from
-    the snapshots and the repayments dated by each month's end."""
+    the snapshots and the repayments dated by each user month's end."""
     # The hero's figures come from the stored balances, and the last point from the snapshots as of `today`. They
     # differ only when a snapshot is dated after the request's `today` (a write allows UTC today + 1, so a client a
     # time zone behind can read a day earlier than one written ahead); that slack is accepted, for repayments too.
@@ -374,7 +389,9 @@ def net_figures(accounts: list, history: dict[str, list[tuple[date, Decimal]]], 
     borrowed = sum((remaining(loan) for loan in loans if loan.direction != LENT), Decimal(0))
     assets = sum((a.balance for a in accounts if a.kind == "asset"), Decimal(0)) + lent
     debts = sum((a.balance for a in accounts if a.kind != "asset"), Decimal(0)) + borrowed
-    points = [MonthNet(month=m, net=net_at(accounts, history, end, loans)) for m, end in month_ends(today)]
+    points = [
+        MonthNet(month=m, day=end, net=net_at(accounts, history, end, loans)) for m, end in month_ends(today, start_day)
+    ]
     net = assets - debts
     last_month = points[-2].net
     return NetFigures(net, assets, debts, None if last_month is None else net - last_month, points)
@@ -394,7 +411,7 @@ def pick_currency(codes: list[str], requested: str | None) -> str | None:
     return codes[0] if codes else None
 
 
-async def assets_out(ctx: AppContext, currency: str | None, today: date) -> AssetsOut:
+async def assets_out(ctx: AppContext, currency: str | None, today: date, start_day: int) -> AssetsOut:
     """GET /assets: one currency's view, the requested one if the user has it."""
     rows = await user_accounts(ctx)
     loans = await user_loans(ctx)
@@ -402,7 +419,7 @@ async def assets_out(ctx: AppContext, currency: str | None, today: date) -> Asse
     chosen = pick_currency(codes, currency)
     mine = [r for r in rows if r.currency == chosen]
     theirs = [loan for loan in loans if loan.currency == chosen]
-    f = net_figures(mine, await account_history(ctx), today, theirs)
+    f = net_figures(mine, await account_history(ctx), today, start_day, theirs)
     return AssetsOut(
         currencies=codes,
         currency=chosen,
@@ -414,6 +431,7 @@ async def assets_out(ctx: AppContext, currency: str | None, today: date) -> Asse
         accounts=[to_account_out(r) for r in mine],
         loans=[to_loan_out(loan) for loan in order_loans(theirs)],
         people=people_of(loans),
+        start_day=start_day,
     )
 
 
@@ -426,7 +444,7 @@ class CurrencyNet:
     loans: list
 
 
-async def net_worth(ctx: AppContext, today: date) -> list[CurrencyNet]:
+async def net_worth(ctx: AppContext, today: date, start_day: int) -> list[CurrencyNet]:
     """Every currency's figures, in asset_currencies' order: the tools' read."""
     rows = await user_accounts(ctx)
     loans = await user_loans(ctx)
@@ -435,5 +453,5 @@ async def net_worth(ctx: AppContext, today: date) -> list[CurrencyNet]:
     for code in asset_currencies(rows, loans):
         mine = [r for r in rows if r.currency == code]
         theirs = order_loans([loan for loan in loans if loan.currency == code])
-        out.append(CurrencyNet(code, mine, net_figures(mine, history, today, theirs), theirs))
+        out.append(CurrencyNet(code, mine, net_figures(mine, history, today, start_day, theirs), theirs))
     return out

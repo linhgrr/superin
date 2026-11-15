@@ -10,9 +10,11 @@ from server.sdk import AppContext, TriggerEvent
 
 from .budgets import active_currencies, versions
 from .categories import user_categories
-from .ledger import ceil2, currency_budgets, month_of, per_day_left, totals
+from .ledger import ceil2, currency_budgets, per_day_left, totals
 from .loans import remaining
 from .models import CurrencyBudget, Expense, ExpenseCategory, ExpenseLoan
+from .period import period_of
+from .settings import read_start_day
 
 # ponytail: a rollout gate per push type, not config (spec §6). An Android build that does not know a type shows it as
 # an empty "Superin" notice (NotificationPresenter.kt), and the dedup key is claimed all the same, so that user never
@@ -66,10 +68,13 @@ def _look(categories: dict[str, ExpenseCategory], key: str) -> tuple[str, str]:
 
 
 def budget_warnings(
-    budgets: list[CurrencyBudget], today: date, categories: dict[str, ExpenseCategory]
+    budgets: list[CurrencyBudget], today: date, categories: dict[str, ExpenseCategory], start_day: int
 ) -> list[TriggerEvent]:
-    """The current month's full, 80% and pace warnings, full ones first: the daily quota stops the scan."""
-    month = month_of(today)
+    """The current user month's full, 80% and pace warnings, full ones first: the daily quota stops the scan."""
+    month = period_of(today, start_day)
+    # Spec §1.3: a month cut on another day keys apart, so it can warn again; day-1 keys stay as they always were, so
+    # nothing already sent goes out twice.
+    suffix = "" if start_day == 1 else f"@{start_day}"
     full: list[TriggerEvent] = []
     early: list[TriggerEvent] = []
     for b in budgets:
@@ -84,7 +89,7 @@ def budget_warnings(
             name, emoji = _look(categories, r.category)
             slot = "full" if kind == "full" else "early"  # pace and 80% share one early warning a month
             event = TriggerEvent(
-                key=f"budget:{month}:{b.currency}:{r.category}:{slot}",
+                key=f"budget:{month}{suffix}:{b.currency}:{r.category}:{slot}",
                 type=f"expenses_budget_{kind}",
                 params={
                     "currency": b.currency,
@@ -94,7 +99,7 @@ def budget_warnings(
                     "spent": f"{r.spent:f}",
                     "limit": f"{r.limit:f}",
                     "projectedOver": f"{ceil2(r.projected - r.limit):f}" if kind == "pace" else "",
-                    "dailyLeft": f"{per_day_left(r.limit - r.spent, b.currency, today):f}",
+                    "dailyLeft": f"{per_day_left(r.limit - r.spent, b.currency, today, start_day):f}",
                 },
             )
             (full if kind == "full" else early).append(event)
@@ -160,20 +165,21 @@ async def budget_events(ctx: AppContext) -> list[TriggerEvent]:
     if not DAY_STARTS <= now.time() < DAY_ENDS:
         return []
     today = now.date()
-    month = month_of(today)
     recap_open = RECAP in on and today.weekday() == SUNDAY and now.time() >= RECAP_FROM
     warnings_on = bool(on & BUDGET_WARNINGS)
     if not recap_open and not warnings_on:
         return []
+    start_day = await read_start_day(ctx)
+    month = period_of(today, start_day)
     budget_versions = await versions(ctx)
     if not recap_open and not active_currencies(budget_versions, month):
         return []  # no budget, no recap: the rest is not read (user_categories would seed defaults)
     rows = await user_categories(ctx)
     categories = {r.key: r for r in rows}
     # previous=[]: suggestions are for the editor, not for pushes. A fund's expenses are no budget's (spec §4.5).
-    spent = await totals(ctx, month, budgeted=True)
-    budgets = currency_budgets(month, [r.key for r in rows], spent, [], budget_versions, today)
-    events = budget_warnings(budgets, today, categories) if warnings_on else []
+    spent = await totals(ctx, month, start_day, budgeted=True)
+    budgets = currency_budgets(month, start_day, [r.key for r in rows], spent, [], budget_versions, today)
+    events = budget_warnings(budgets, today, categories, start_day) if warnings_on else []
     if recap_open:
         recap = await _recap(ctx, today, budgets, categories)
         if recap is not None:
