@@ -142,6 +142,37 @@ async def test_two_budgets_in_two_currencies_each_give_their_events(expenses_cli
     assert [e.params["currency"] for e in events] == ["VND", "USD"]
 
 
+async def start_on(user, day: int) -> None:
+    await sys.modules["superin_apps.expenses.service.settings"].set_start_day(ctx(user), day)
+
+
+async def test_a_start_day_other_than_one_suffixes_the_key_and_spreads_over_the_users_month(
+    expenses_client, expenses_user, monkeypatch
+):
+    await start_on(expenses_user, 15)
+    at(monkeypatch, datetime(2026, 11, 16, 12))  # the month 2026-11 runs 15/11..14/12: 29 days left, today included
+    await limit(expenses_user, "2026-11", food="100", transport="1000")
+    await spend(expenses_client, "100", "food", "2026-11-15")
+    await spend(expenses_client, "850", "transport", "2026-11-15")
+    await spend(expenses_client, "999", "food", "2026-11-14")  # the month before: not this budget's
+    full, eighty = await triggers().budget_events(ctx(expenses_user))
+    # The suffix keeps a month cut anew from sharing a key a calendar month already claimed (spec §1.3).
+    assert full.key == "budget:2026-11@15:VND:food:full"
+    assert full.params["spent"] == "100"
+    assert eighty.key == "budget:2026-11@15:VND:transport:early"
+    assert eighty.params["dailyLeft"] == "5"  # 150 / 29, floored; a calendar month would say 150 / 15 = 10
+
+
+async def test_a_start_day_of_one_keeps_the_key_it_always_had(expenses_client, expenses_user, monkeypatch):
+    await start_on(expenses_user, 15)
+    await start_on(expenses_user, 1)  # set back: day-1 keys are exactly what they were
+    at(monkeypatch, datetime(2026, 11, 16, 12))
+    await limit(expenses_user, "2026-11", food="100")
+    await spend(expenses_client, "100", "food", "2026-11-02")
+    [event] = await triggers().budget_events(ctx(expenses_user))
+    assert event.key == "budget:2026-11:VND:food:full"
+
+
 async def test_on_the_last_day_what_is_left_is_all_for_today(expenses_client, expenses_user, monkeypatch):
     at(monkeypatch, datetime(2026, 10, 31, 12))  # one day left: today
     await limit(expenses_user, "2026-10", food="1000")
@@ -305,7 +336,8 @@ async def test_the_recap_week_sums_keep_fund_expenses(expenses_client, expenses_
 
 
 class NoReads:
-    """A context whose every read fails the test: a trigger whose types are all off must not touch the database."""
+    """A context whose every read fails the test: a trigger whose types are all off must not touch the database, the
+    start day's settings row included."""
 
     user_id = "nobody"
     app_id = "expenses"

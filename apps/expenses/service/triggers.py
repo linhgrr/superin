@@ -72,6 +72,9 @@ def budget_warnings(
 ) -> list[TriggerEvent]:
     """The current user month's full, 80% and pace warnings, full ones first: the daily quota stops the scan."""
     month = period_of(today, start_day)
+    # Spec §1.3: a month cut on another day keys apart, so it can warn again; day-1 keys stay as they always were, so
+    # nothing already sent goes out twice.
+    suffix = "" if start_day == 1 else f"@{start_day}"
     full: list[TriggerEvent] = []
     early: list[TriggerEvent] = []
     for b in budgets:
@@ -86,7 +89,7 @@ def budget_warnings(
             name, emoji = _look(categories, r.category)
             slot = "full" if kind == "full" else "early"  # pace and 80% share one early warning a month
             event = TriggerEvent(
-                key=f"budget:{month}:{b.currency}:{r.category}:{slot}",
+                key=f"budget:{month}{suffix}:{b.currency}:{r.category}:{slot}",
                 type=f"expenses_budget_{kind}",
                 params={
                     "currency": b.currency,
