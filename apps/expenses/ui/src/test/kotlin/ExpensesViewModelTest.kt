@@ -131,7 +131,11 @@ class ExpensesViewModelTest {
         val gets get() = log.filter { it.startsWith("GET") }
     }
 
-    private fun vmOver(server: Server, writeAnswer: String = row("x", "1")): ExpensesViewModel {
+    private fun vmOver(
+        server: Server,
+        writeAnswer: String = row("x", "1"),
+        today: () -> LocalDate = clock,
+    ): ExpensesViewModel {
         val http = platformHttp(dispatcher) { request ->
             val body = request.body.toByteArray().decodeToString()
             val query = request.url.encodedQuery.let { if (it.isEmpty()) "" else "?$it" }
@@ -143,7 +147,7 @@ class ExpensesViewModelTest {
             }
             respond(answer, HttpStatusCode.OK, JSON_HEADERS)
         }
-        return ExpensesViewModel(ExpensesApi(http), clock)
+        return ExpensesViewModel(ExpensesApi(http), today)
     }
 
     @Test
@@ -232,22 +236,59 @@ class ExpensesViewModelTest {
     }
 
     @Test
-    fun `showMonth clamps to the loaded current month, not the calendar's`() = runTest(dispatcher) {
-        val server = Server(
-            mapOf("2026-09" to month(emptyList(), tail = period("2026-09", "2026-09"))),
-            current = "2026-09",
-        )
-        val vm = vmOver(server)
-        vm.refresh()
-        idle()
+    fun `showMonth asks for a month up to today's calendar one, and the answer clamps it to the current month`() =
+        runTest(dispatcher) {
+            val server = Server(
+                mapOf(
+                    "2026-10" to month(emptyList(), tail = period("2026-10", "2026-09")),
+                    "2026-09" to month(emptyList(), tail = period("2026-09", "2026-09")),
+                ),
+                current = "2026-09",
+            )
+            val vm = vmOver(server)
+            vm.refresh()
+            idle()
 
-        // A card dated October 5th names 2026-10, which has not begun for a month starting on the 15th.
-        vm.showMonth(oct)
-        idle()
+            // A card dated October 5th names 2026-10, which has not begun for a month starting on the 15th. November
+            // is past even today's calendar month, so it is never asked for.
+            vm.showMonth(YearMonth.of(2026, 11))
+            idle()
 
-        assertEquals(1, server.gets.size)
-        assertEquals(YearMonth.of(2026, 9), content(vm).month)
-    }
+            assertEquals(
+                listOf(
+                    "GET $EXPENSES?today=2026-10-05",
+                    "GET $EXPENSES?month=2026-10&today=2026-10-05",
+                    "GET $EXPENSES?month=2026-09&today=2026-10-05",
+                ),
+                server.gets,
+            )
+            assertEquals(YearMonth.of(2026, 9), content(vm).month)
+        }
+
+    @Test
+    fun `a card's month that began after the screen loaded is shown, not clamped to the stale current month`() =
+        runTest(dispatcher) {
+            // Loaded on October 14th, the last day of Sep 15 - Oct 14; the card comes on the 16th, in Oct 15 - Nov 14.
+            var now = LocalDate.of(2026, 10, 14)
+            val server = Server(
+                mapOf(
+                    "2026-09" to month(emptyList(), tail = period("2026-09", "2026-09")),
+                    "2026-10" to month(emptyList(), tail = period("2026-10", "2026-10")),
+                ),
+                current = "2026-09",
+            )
+            val vm = vmOver(server, today = { now })
+            vm.refresh()
+            idle()
+            now = LocalDate.of(2026, 10, 16)
+
+            vm.showMonth(oct)
+            idle()
+
+            assertEquals("GET $EXPENSES?month=2026-10&today=2026-10-16", server.gets.last())
+            assertEquals(oct, content(vm).month)
+            assertEquals(oct, content(vm).currentMonth)
+        }
 
     @Test
     fun `a card's month asked before any load is loaded as given, then clamped to the server's current month`() =

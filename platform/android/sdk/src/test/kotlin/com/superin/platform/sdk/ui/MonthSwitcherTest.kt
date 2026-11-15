@@ -6,10 +6,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.assertTouchWidthIsEqualTo
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -108,6 +110,43 @@ class MonthSwitcherTest {
             .assertHasClickAction()
             .performClick()
         assertEquals(1, taps)
+    }
+
+    @Test
+    fun `a clickable label touches at 48dp while its pill, the ripple's bounds, stays inside the 36dp capsule`() {
+        compose.setContent {
+            SuperinTheme {
+                MonthSwitcher(
+                    YearMonth.of(2026, 10),
+                    {},
+                    {},
+                    canGoNext = false,
+                    label = "Oct 15 – Nov 14",
+                    onLabelClick = {},
+                    labelDescription = "Oct 15 – Nov 14, change the month's start day",
+                )
+            }
+        }
+        compose.onNodeWithContentDescription("Oct 15 – Nov 14, change the month's start day")
+            .assertHeightIsEqualTo(32.dp)
+            .assertTouchHeightIsEqualTo(48.dp)
+    }
+
+    @Test
+    fun `becoming clickable swaps the plain label for the button, leaving one heading`() {
+        var click by mutableStateOf<(() -> Unit)?>(null)
+        compose.setContent {
+            SuperinTheme {
+                MonthSwitcher(YearMonth.of(2026, 10), {}, {}, false, label = "Oct 15 – Nov 14", onLabelClick = click)
+            }
+        }
+        compose.onNodeWithText("Oct 15 – Nov 14").assertHasNoClickAction()
+
+        click = {}
+        compose.waitForIdle()
+        compose.onAllNodes(isHeading()).assertCountEquals(1)
+        compose.onNodeWithText("Oct 15 – Nov 14").assertHasClickAction()
+        compose.onAllNodes(hasText("Oct 15 – Nov 14"), useUnmergedTree = true).assertCountEquals(1)
     }
 
     @Test

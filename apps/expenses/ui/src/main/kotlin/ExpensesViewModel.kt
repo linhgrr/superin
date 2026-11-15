@@ -115,12 +115,14 @@ class ExpensesViewModel(private val api: ExpensesApi, private val today: () -> L
     }
 
     /**
-     * Clamped to the loaded current month, which the user's start day may put a calendar month behind today's. With
-     * nothing loaded yet (a chat card's month on arrival) the key goes out as given, and the answer clamps it.
+     * Clamped up front to the later of the loaded current month and today's calendar month, then by the answer. The
+     * loaded one alone goes stale once the user's month rolls over while this ViewModel lives, and would swallow a
+     * card's month that has since begun; no current key is ever past today's calendar month, so that one never does.
+     * With nothing loaded yet (a chat card's month on arrival) the key goes out as given, and the answer clamps it.
      */
     fun showMonth(target: YearMonth) {
         val current = (state.value as? ScreenState.Data)?.value?.currentMonth
-        val clamped = current?.let { minOf(target, it) } ?: target
+        val clamped = current?.let { minOf(target, maxOf(it, YearMonth.from(today()))) } ?: target
         if (clamped == month && state.value is ScreenState.Data) return
         month = clamped
         refresh()
