@@ -71,7 +71,7 @@ async def test_progress_is_the_linked_accounts_balance_else_the_sum_of_contribut
     linked = stub(moves=("2000000",), account_id="a" * 24)
     assert g.progress(unlinked, g.resolve_account(unlinked, [vcb]), Decimal(0)) == Decimal(1500000)
     assert g.progress(linked, g.resolve_account(linked, [vcb]), Decimal(0)) == Decimal(3000000)
-    out = g.to_goal_out(linked, [vcb], TODAY, {})
+    out = g.to_goal_out(linked, [vcb], TODAY, {}, 1)
     assert (out.account_id, out.account_name, out.progress) == ("a" * 24, "VCB", Decimal(3000000))
 
 
@@ -80,7 +80,7 @@ async def test_an_account_gone_turned_debt_or_in_another_currency_reads_as_unlin
     linked = stub(moves=("700000",), account_id="a" * 24)
     for held in ([], [acct(kind="debt")], [acct(currency="USD")], [acct(id_="b" * 24)]):
         assert g.resolve_account(linked, held) is None
-        out = g.to_goal_out(linked, held, TODAY, {})
+        out = g.to_goal_out(linked, held, TODAY, {}, 1)
         assert (out.account_id, out.account_name, out.progress) == (None, None, Decimal(700000))
 
 
@@ -92,39 +92,50 @@ async def test_the_ratio_is_clamped_floored_to_four_places_and_reached_flips_bot
     assert g.ratio(Decimal(-5), Decimal(4)) == Decimal(0)
     vcb = acct(balance="10000000")
     linked = stub(account_id="a" * 24)
-    out = g.to_goal_out(linked, [vcb], TODAY, {})
+    out = g.to_goal_out(linked, [vcb], TODAY, {}, 1)
     assert (out.reached, str(out.ratio), out.pace, out.overdue_months) == (True, "1.0000", None, None)
     # A reached goal whose progress drops goes back to the open ones (spec "Settled").
     vcb.balance = Decimal("9999999")
-    out = g.to_goal_out(linked, [vcb], TODAY, {})
+    out = g.to_goal_out(linked, [vcb], TODAY, {}, 1)
     assert (out.reached, str(out.ratio)) == (False, "0.9999")
 
 
 async def test_the_pace_counts_this_month_and_rounds_up_to_a_whole_unit(expenses_client):
     g = goals()
     # October to February is five months, this one counted: (10,000,000 - 3,330,000) / 5 (spec §4.2's example).
-    p = g.pace(Decimal("10000000"), Decimal("3330000"), date(2027, 2, 6), TODAY)
+    p = g.pace(Decimal("10000000"), Decimal("3330000"), date(2027, 2, 6), TODAY, 1)
     assert (p.months_left, str(p.per_month)) == (5, "1334000")
     # USD rounds up to whole dollars.
-    assert g.pace(Decimal("1000"), Decimal("0"), date(2027, 1, 31), TODAY).per_month == Decimal(250)
-    assert str(g.pace(Decimal("1000.50"), Decimal("0.25"), date(2027, 1, 31), TODAY).per_month) == "251"
+    assert g.pace(Decimal("1000"), Decimal("0"), date(2027, 1, 31), TODAY, 1).per_month == Decimal(250)
+    assert str(g.pace(Decimal("1000.50"), Decimal("0.25"), date(2027, 1, 31), TODAY, 1).per_month) == "251"
     # Due today: one month left, the whole gap.
-    p = g.pace(Decimal("900"), Decimal("100"), TODAY, TODAY)
+    p = g.pace(Decimal("900"), Decimal("100"), TODAY, TODAY, 1)
     assert (p.months_left, p.per_month) == (1, Decimal(800))
     # No pace without a date, once reached, or once overdue.
-    assert g.pace(Decimal("900"), Decimal("100"), None, TODAY) is None
-    assert g.pace(Decimal("900"), Decimal("900"), date(2027, 2, 6), TODAY) is None
-    assert g.pace(Decimal("900"), Decimal("100"), TODAY - timedelta(days=1), TODAY) is None
+    assert g.pace(Decimal("900"), Decimal("100"), None, TODAY, 1) is None
+    assert g.pace(Decimal("900"), Decimal("900"), date(2027, 2, 6), TODAY, 1) is None
+    assert g.pace(Decimal("900"), Decimal("100"), TODAY - timedelta(days=1), TODAY, 1) is None
 
 
 async def test_an_unreached_goal_past_its_date_is_at_least_a_month_overdue(expenses_client):
     g = goals()
-    assert g.overdue_months(Decimal(5), Decimal(0), date(2026, 10, 21), TODAY) == 1
-    assert g.overdue_months(Decimal(5), Decimal(0), date(2026, 8, 31), TODAY) == 2
-    assert g.overdue_months(Decimal(5), Decimal(0), date(2025, 10, 22), TODAY) == 12
-    assert g.overdue_months(Decimal(5), Decimal(0), TODAY, TODAY) is None
-    assert g.overdue_months(Decimal(5), Decimal(5), date(2026, 8, 31), TODAY) is None
-    assert g.overdue_months(Decimal(5), Decimal(0), None, TODAY) is None
+    assert g.overdue_months(Decimal(5), Decimal(0), date(2026, 10, 21), TODAY, 1) == 1
+    assert g.overdue_months(Decimal(5), Decimal(0), date(2026, 8, 31), TODAY, 1) == 2
+    assert g.overdue_months(Decimal(5), Decimal(0), date(2025, 10, 22), TODAY, 1) == 12
+    assert g.overdue_months(Decimal(5), Decimal(0), TODAY, TODAY, 1) is None
+    assert g.overdue_months(Decimal(5), Decimal(5), date(2026, 8, 31), TODAY, 1) is None
+    assert g.overdue_months(Decimal(5), Decimal(0), None, TODAY, 1) is None
+
+
+async def test_the_pace_and_overdue_count_the_users_months(expenses_client):
+    g = goals()
+    seen = date(2026, 11, 20)
+    # Under start day 15 the 20th of November is in November's month, which runs to 14 December.
+    assert g.pace(Decimal(100), Decimal(0), date(2026, 12, 14), seen, 15).months_left == 1
+    assert g.pace(Decimal(100), Decimal(0), date(2026, 12, 15), seen, 15).months_left == 2
+    # Due in October's month (14 Oct), seen in November's (15 Nov): 2, where calendar months give 1.
+    assert g.overdue_months(Decimal(5), Decimal(0), date(2026, 10, 14), date(2026, 11, 15), 15) == 2
+    assert g.overdue_months(Decimal(5), Decimal(0), date(2026, 11, 14), seen, 15) == 1
 
 
 async def test_open_goals_come_soonest_due_first_then_reached_ones_newest_first(expenses_client):
@@ -158,7 +169,7 @@ async def test_a_funds_spending_comes_off_its_contributions_but_never_off_a_link
         (linked.id, "VND"): Decimal(1000),
         (dated.id, "VND"): Decimal(2500000),
     }
-    out = g.to_goal_out(unlinked, [vcb], TODAY, sums)
+    out = g.to_goal_out(unlinked, [vcb], TODAY, sums, 1)
     # Σ contributions less what it paid for, and below 0 is allowed; the bar then reads empty.
     assert (out.spent, out.progress, str(out.ratio), out.reached) == (
         Decimal(2500000),
@@ -167,17 +178,17 @@ async def test_a_funds_spending_comes_off_its_contributions_but_never_off_a_link
         False,
     )
     # A dated one saves the whole gap: 10,500,000 over October to February.
-    assert g.to_goal_out(dated, [vcb], TODAY, sums).pace.per_month == Decimal(2100000)
+    assert g.to_goal_out(dated, [vcb], TODAY, sums, 1).pace.per_month == Decimal(2100000)
     # Linked: the account's balance, which the user updates by hand; what it paid for is reported, not taken off.
-    out = g.to_goal_out(linked, [vcb], TODAY, sums)
+    out = g.to_goal_out(linked, [vcb], TODAY, sums, 1)
     assert (out.spent, out.progress) == (Decimal(1000), Decimal(3000000))
-    assert g.to_goal_out(stub(created=4), [], TODAY, sums).spent == Decimal(0)
+    assert g.to_goal_out(stub(created=4), [], TODAY, sums, 1).spent == Decimal(0)
     # Order follows the progress after spending: 2,000,000 put in and 2,500,000 spent is not reached at 1,000,000.
     small = stub(target="1000000", moves=("2000000",), created=5)
     spent = {(small.id, "VND"): Decimal(2500000)}
     assert [r.name for r in g.order_goals([small], [], {})] == ["Tết"]
-    assert g.to_goal_out(small, [], TODAY, {}).reached is True
-    assert g.to_goal_out(small, [], TODAY, spent).reached is False
+    assert g.to_goal_out(small, [], TODAY, {}, 1).reached is True
+    assert g.to_goal_out(small, [], TODAY, spent, 1).reached is False
     # A fund expense turns a reached goal back into an open one, so it is ordered among the open goals.
     other = stub(target="1000000", moves=("1000000",), created=6)
     rows = [small, other]
@@ -267,7 +278,7 @@ async def test_a_link_must_be_one_of_the_users_asset_accounts_in_the_goals_curre
             await g.create_goal(c, goal_in(account_id=account_id))
         assert (e.value.code, e.value.status_code) == ("expenses_goal_account", 422)
     row = await g.create_goal(c, goal_in(account_id=vcb))
-    assert g.to_goal_out(row, await accounts().user_accounts(c), TODAY, {}).progress == Decimal(3000000)
+    assert g.to_goal_out(row, await accounts().user_accounts(c), TODAY, {}, 1).progress == Decimal(3000000)
     # Two goals may link one account; both read its whole balance.
     assert (await g.create_goal(c, goal_in(name="Laptop", account_id=vcb))).account_id == vcb
 
@@ -322,11 +333,11 @@ async def test_a_goal_whose_account_is_gone_reads_unlinked_takes_contributions_a
     row = await g.create_goal(c, goal_in(account_id=vcb, contributions=[put("100000", t)]))
     gone = await accounts().delete_account(c, vcb)
     row = await g.add_to_goal(c, row, Decimal("50000"), t, None)
-    out = g.to_goal_out(row, await accounts().user_accounts(c), TODAY, {})
+    out = g.to_goal_out(row, await accounts().user_accounts(c), TODAY, {}, 1)
     assert (out.account_id, out.progress) == (None, Decimal(150000))
     # Deleting the account wrote nothing to the goal, so its Undo relinks it (spec §1.1).
     await accounts().restore_account(c, vcb, gone)
-    out = g.to_goal_out(row, await accounts().user_accounts(c), TODAY, {})
+    out = g.to_goal_out(row, await accounts().user_accounts(c), TODAY, {}, 1)
     assert (out.account_id, out.progress) == (vcb, Decimal(3000000))
 
 

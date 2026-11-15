@@ -1545,7 +1545,7 @@ def _goal_card(out: GoalOut, event: str) -> dict:
 
 async def _goal_now(ctx: AppContext, row) -> GoalOut:
     # The tools date a pace by the user's local day (deviation 3); a read needs no zone.
-    return to_goal_out(row, await user_accounts(ctx), _net_today(ctx), await fund_sums(ctx))
+    return to_goal_out(row, await user_accounts(ctx), _net_today(ctx), await fund_sums(ctx), await read_start_day(ctx))
 
 
 @tool("expenses.fund_create", _GOAL_CREATE + _CURRENCY)
