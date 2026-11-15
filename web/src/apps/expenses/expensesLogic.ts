@@ -1,12 +1,14 @@
 import type { components } from "@/generated/api";
 import type { IconName } from "@/generated/icons";
 import type { Accent, AppNotification, NotificationArg } from "@/platform/AppEntry";
-import { dayOrNull, daysBetween, daysInMonth, deviceTimeZone, monthOf, ymdIn } from "@/platform/dates";
+import {
+  addDays, addMonths, clampDay, dayOrNull, daysBetween, daysInMonth, deviceTimeZone, monthName, monthOf, monthYearLabel, ymdIn,
+} from "@/platform/dates";
 import type { Locale, Translator } from "@/platform/i18n";
 import type { UserMessage } from "@/platform/userMessage";
 import type {
   AccountEdit, AccountIn, AccountOut, BalanceIn, CategoryDeleted, CategoryOut, CurrencyBudget, Expense, ExpenseIn, ExpenseUpdate, LoanIn,
-  FundOption, GoalIn, GoalOut, IncomeIn, IncomeOut, LoanOut, RepayIn,
+  ExpenseSettingsChange, FundOption, GoalIn, GoalOut, IncomeIn, IncomeOut, LoanOut, MonthNet, RepayIn,
 } from "./expensesApi";
 
 export { relativeDay } from "@/platform/dates";
@@ -278,12 +280,12 @@ export const incomeDraftOf = (i: IncomeOut): IncomeDraft =>
 
 /**
  * IncomeLogic.kt newIncome: the ring's currency, else the newest expense's, else the language's; today, or a past
- * `month`'s last day, as a new expense's.
+ * `month`'s last day (`toDay` when the server sends it), as a new expense's.
  */
 export const incomeDraftNew = (
-  selected: string | null, recent: readonly string[], month: string, today: string, locale: Locale,
+  selected: string | null, recent: readonly string[], month: string, toDay: string | null, today: string, locale: Locale,
 ): IncomeDraft =>
-  ({ amount: "", currency: newExpenseCurrency(selected, recent, locale), title: "", day: newExpenseDay(month, today) });
+  ({ amount: "", currency: newExpenseCurrency(selected, recent, locale), title: "", day: newExpenseDay(month, toDay, today) });
 
 /** The income as a restore body: Undo puts back exactly what DELETE answered. */
 export const incomeToInput = (i: IncomeOut): IncomeIn =>
@@ -312,10 +314,12 @@ export const currencyOptions = (currencies: readonly string[], draftCurrency: st
 
 /**
  * A new expense's day (ExpenseEditor.kt newExpenseDay): `today` in the current month; in a past `month` ("YYYY-MM"),
- * its last day, so the expense lands in the month on screen instead of vanishing into today's.
+ * its last day, so the expense lands in the month on screen instead of vanishing into today's. `toDay` is that last
+ * day as the server cuts the user's month (pay-period spec §5.5), the calendar month's end from an older server.
+ * Against today, not by key: a month starting on the 15th is current while its key's calendar month is already past.
  */
-export const newExpenseDay = (month: string, today: string): string =>
-  month < monthOf(today) ? `${month}-${String(daysInMonth(month)).padStart(2, "0")}` : today;
+export const newExpenseDay = (month: string, toDay: string | null, today: string): string =>
+  clampDay(toDay ?? `${month}-${String(daysInMonth(month)).padStart(2, "0")}`, today);
 
 /** An amount as typed: whole digits, then a "." or "," the parsers both read as the decimal point. */
 const TYPED_AMOUNT = /^(\d+)([.,]\d*)?$/;
@@ -525,7 +529,39 @@ export type ExpenseCard = {
   expenseId: string; title: string; amount: string; currency: string; categoryKey: string;
   categoryName: string | null; categoryEmoji: string | null; spentOn: string; monthTotal: string; monthLimit: string | null;
   event: "logged" | "updated"; cardId: string | null;
+  // The user's month holding it (pay-period spec §2.6), inclusive; null on a card from before it, or a malformed one.
+  periodFrom: string | null; periodTo: string | null;
 };
+
+/** A card's `periodFrom` and `periodTo` (pay-period spec §2.6), both or neither: a half-readable pair is none. */
+function periodOf(params: Readonly<Record<string, string>>): { periodFrom: string; periodTo: string } | null {
+  const periodFrom = dayOrNull(params.periodFrom);
+  const periodTo = dayOrNull(params.periodTo);
+  return periodFrom !== null && periodTo !== null ? { periodFrom, periodTo } : null;
+}
+const periodParams = (params: Readonly<Record<string, string>>) => periodOf(params) ?? { periodFrom: null, periodTo: null };
+
+/**
+ * The month a card opens (ExpensesChatCard.kt cardMonth, spec §2.6): the one holding `periodFrom`, so a card under a
+ * month starting on the 15th lands on the month its day belongs to; without it, `day`'s calendar month, as before.
+ */
+export const cardMonth = (params: Readonly<Record<string, string>>, day: string): string =>
+  monthOf(periodOf(params)?.periodFrom ?? day);
+
+/**
+ * Whether `today` is in the card's month: null without a readable `periodFrom`/`periodTo` (the caller then falls back).
+ * From a card's params, or from the two days a parsed card holds.
+ */
+export function inPeriod(
+  ...args: [params: Readonly<Record<string, string>>, today: string] | [from: string | null, to: string | null, today: string]
+): boolean | null {
+  if (args.length === 2) {
+    const period = periodOf(args[0]);
+    return period === null ? null : inPeriod(period.periodFrom, period.periodTo, args[1]);
+  }
+  const [from, to, today] = args;
+  return from === null || to === null ? null : from <= today && today <= to;
+}
 
 /** Kotlin's toBigDecimalOrNull: a plain or exponent-form decimal. */
 const DECIMAL = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
@@ -549,7 +585,25 @@ export function expenseCardOf(card: components["schemas"]["ChatCard"]): ExpenseC
     // "" when no budget is active, absent on an older card: both mean no limit line.
     monthLimit: decimalOrNull(p.monthLimit),
     event: p.event === "updated" ? "updated" : "logged", cardId: card.id ?? null,
+    ...periodParams(p),
   };
+}
+
+/**
+ * "This month on food: $326.50" while today is in the expense's month, else "September on food: …"
+ * (ExpensesChatCard.kt monthLine, pay-period spec §5.4). A month starting after the 1st has no name of its own: it
+ * reads as its days, as the switcher does. Without a period, the calendar month as before. The category is lowercased
+ * mid-sentence and the month name starts upper case.
+ */
+export function expenseMonthLine(card: ExpenseCard, today: string, category: string, { t, locale }: Pick<Translator, "t" | "locale">): string {
+  const total = formatMoney(card.monthTotal, card.currency, locale);
+  const label = category.toLocaleLowerCase(locale);
+  const { periodFrom: from, periodTo: to } = card;
+  if (inPeriod(from, to, today) ?? monthOf(card.spentOn) === monthOf(today)) return t("expenses_card_this_month", label, total);
+  const month = from !== null && to !== null && !from.endsWith("-01")
+    ? periodLabel(from, to, today, locale)
+    : monthName(monthOf(card.spentOn), locale);
+  return t("expenses_card_month", month, label, total);
 }
 
 /**
@@ -578,6 +632,8 @@ export function limitLineOf(card: ExpenseCard, { t, locale }: Pick<Translator, "
 export type BudgetCard = {
   currency: string; totalLimit: string; totalSpent: string; dailyLeft: string | null; fromMonth: string; categoryCount: number;
   cardId: string | null;
+  // The days of the month the budget was set for (pay-period spec §2.6), inclusive; null on an older card.
+  periodFrom: string | null; periodTo: string | null;
 };
 
 /** YearMonth.parse's "uuuu-MM", for the years a card can carry. */
@@ -605,8 +661,27 @@ export function budgetCardOf(card: components["schemas"]["ChatCard"]): BudgetCar
     || categoryCount === null) {
     return null;
   }
-  return { currency, totalLimit, totalSpent, dailyLeft, fromMonth, categoryCount, cardId: card.id ?? null };
+  return { currency, totalLimit, totalSpent, dailyLeft, fromMonth, categoryCount, cardId: card.id ?? null, ...periodParams(p) };
 }
+
+/**
+ * The budget card's "a day left" (spec §5.4): while today is in the month it was set for, else none, the figure being
+ * that month's. An older card has no period: while today is in `fromMonth`'s calendar month, as before.
+ */
+export const budgetDailyLeft = (card: BudgetCard, today: string): string | null =>
+  card.dailyLeft !== null && (inPeriod(card.periodFrom, card.periodTo, today) ?? monthOf(today) === card.fromMonth)
+    ? card.dailyLeft
+    : null;
+
+/**
+ * The budget card's "From …" (spec §5.4): the month's first day when the user's month starts after the 1st, since such
+ * a month has no name of its own ("From Oct 15"); else, and on an older card, `fromMonth`'s name as before. Only a
+ * period of `fromMonth` itself is named, so the line never says another month than the budget's.
+ */
+export const budgetScopeFrom = (card: BudgetCard, today: string, locale: Locale): string =>
+  card.periodFrom !== null && !card.periodFrom.endsWith("-01") && monthOf(card.periodFrom) === card.fromMonth
+    ? periodDay(card.periodFrom, today, locale)
+    : monthYearLabel(card.fromMonth, locale);
 
 /**
  * The card's category pill: the emoji the user gave the category, then its name; a default has no emoji, and a blank
@@ -1402,12 +1477,15 @@ export function incomeCardOf(card: components["schemas"]["ChatCard"]): IncomeCar
 /** ExpensesAppEntry.kt IncomeTarget: Spending on `month` ("YYYY-MM"), with `income`'s sheet once it is loaded. */
 export type IncomeTarget = { income: string; month: string };
 
-/** An income card's params (`incomeId` and `day`, parallel to an expense card's `expenseId` and `spentOn`), else null. */
+/**
+ * An income card's params (`incomeId` and `day`, parallel to an expense card's `expenseId` and `spentOn`), else null.
+ * Its month is the user's month holding the day (cardMonth).
+ */
 export function incomeTargetOf(params: Readonly<Record<string, string>>): IncomeTarget | null {
   if (!INCOME_EVENTS.includes(params.event ?? "")) return null;
   const income = params.incomeId || null;
   const day = dayOrNull(params.day);
-  return income !== null && day !== null ? { income, month: monthOf(day) } : null;
+  return income !== null && day !== null ? { income, month: cardMonth(params, day) } : null;
 }
 
 /** ExpensesAppEntry.kt FundsTarget (spec §4.4): a goal whose sheet opens once it is in the loaded view. */
@@ -1419,4 +1497,134 @@ export function fundsTargetOf(params: Readonly<Record<string, string>>): FundsTa
   const goal = params.goal || (goalCard && params.goalId) || null;
   if (params.view !== "funds" && goal === null) return null;
   return { goal };
+}
+
+// The user's month (pay-period spec): PeriodFormat.kt and MonthStartSheet.kt.
+
+const DAY_FORMATS = new Map<string, Intl.DateTimeFormat>();
+/** The locale's own day-and-short-month form ("Oct 15", "15 thg 10"), never a hand-built order; in UTC, so no zone shifts it. */
+function dayText(day: string, withYear: boolean, locale: string): string {
+  const key = `${locale}:${withYear}`;
+  let format = DAY_FORMATS.get(key);
+  if (format === undefined) {
+    format = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: withYear ? "numeric" : undefined, timeZone: "UTC" });
+    DAY_FORMATS.set(key, format);
+  }
+  const [y, m, d] = day.split("-").map(Number);
+  return format.format(Date.UTC(y, m - 1, d));
+}
+
+/**
+ * A month that does not start on the 1st, as its days (spec §5.2): "15 thg 10 – 14 thg 11", "Oct 15 – Nov 14". `to` is
+ * the last day, inclusive. Both ends carry the year when the range crosses one or is not in `today`'s, so a past
+ * year's month never reads as this one.
+ */
+export function periodLabel(from: string, to: string, today: string, locale: string): string {
+  const withYear = from.slice(0, 4) !== to.slice(0, 4) || to.slice(0, 4) !== today.slice(0, 4);
+  return `${dayText(from, withYear, locale)} – ${dayText(to, withYear, locale)}`;
+}
+
+/** One end of a periodLabel alone, e.g. the day a budget applies from: its year only when not `today`'s. */
+export const periodDay = (day: string, today: string, locale: string): string =>
+  dayText(day, day.slice(0, 4) !== today.slice(0, 4), locale);
+
+/**
+ * What the month switcher shows in place of the month's name: the range when the user's month starts after the 1st,
+ * null (the name, "Tháng 11 năm 2026") when it starts on the 1st or the server sent no days.
+ */
+export function switcherLabel(
+  c: { startDay: number; fromDay: string | null; toDay: string | null }, today: string, locale: string,
+): string | null {
+  return c.startDay === 1 || c.fromDay === null || c.toDay === null ? null : periodLabel(c.fromDay, c.toDay, today, locale);
+}
+
+/**
+ * The budget editor's "Applies from {…}" (spec §5.2): the month's first day when the user's month starts after the 1st,
+ * else, and from an older server, the month's name as before. `month` is the one on screen.
+ */
+export const budgetAppliesFrom = (month: string, startDay: number, fromDay: string | null, today: string, locale: Locale): string =>
+  startDay !== 1 && fromDay !== null ? periodDay(fromDay, today, locale) : monthYearLabel(month, locale);
+
+/**
+ * The day the net worth's change line names when the user's month starts after the 1st (spec §2.5): the previous
+ * point's own day, "Nov 14", since "end of October" would be wrong for a 14/11 value. Null for a month starting on the
+ * 1st, an older server's missing start day or a point without a day: the line then names the month, as before.
+ */
+export function changeSinceDay(
+  startDay: number | null | undefined, previous: MonthNet | null | undefined, today: string, locale: string,
+): string | null {
+  if (startDay == null || startDay === 1) return null;
+  const day = dayOrNull(previous?.day ?? undefined);
+  return day === null ? null : periodDay(day, today, locale);
+}
+
+/** The day that stands for "each month's last day": 31 falls back to it in every shorter month (spec §1, decision 3). */
+export const LAST_DAY = 31;
+
+/**
+ * The first month ("YYYY-MM") from `today`'s onward that is shorter than `startDay`, so the sheet can name where 29, 30
+ * or 31 falls back (spec review 9): 31 on 20/11/2026 names November itself (30 days). Null for 1 to 28, which every
+ * month has.
+ */
+export function nextFallback(startDay: number, today: string): string | null {
+  if (startDay <= 28) return null;
+  // Every fourth year at most a February is 28 days long, so this ends within four years.
+  let month = monthOf(today);
+  while (daysInMonth(month) >= startDay) month = addMonths(month, 1);
+  return month;
+}
+
+/**
+ * The month holding `today` with the month starting on `startDay`, first and last day, the last inclusive: a port of
+ * the server's `period_of` and `period_range` (period.py, spec §1.1), for the sheet's preview only. What the screen
+ * shows after Save is the server's answer.
+ */
+export function periodPreview(startDay: number, today: string): [string, string] {
+  const start = (month: string) => `${month}-${String(Math.min(startDay, daysInMonth(month))).padStart(2, "0")}`;
+  const calendar = monthOf(today);
+  const key = today >= start(calendar) ? calendar : addMonths(calendar, -1);
+  return [start(key), addDays(start(addMonths(key, 1)), -1)];
+}
+
+/** The sheet's Save: disabled while the stored day is still selected. */
+export const monthStartCanSave = (selected: number, current: number): boolean => selected !== current;
+
+/** The "Last day" chip shows selected whenever 31 is: they are one choice. */
+export const lastDaySelected = (selected: number): boolean => selected === LAST_DAY;
+
+/**
+ * The sheet's note: "Pick your payday.", or for 29 to 31 the concrete fallback in the locale's standalone month name,
+ * "February will start on day 28." (plan review ruling).
+ */
+export function monthStartNote(selected: number, today: string, { t, locale }: Pick<Translator, "t" | "locale">): string {
+  const fallback = nextFallback(selected, today);
+  return fallback === null
+    ? t("expenses_month_start_note")
+    : t("expenses_month_start_fallback", monthName(fallback, locale), daysInMonth(fallback));
+}
+
+/** The sheet's preview: "This month: Nov 15 – Dec 14", in the switcher's range form. */
+export function monthStartPreview(selected: number, today: string, { t, locale }: Pick<Translator, "t" | "locale">): string {
+  const [from, to] = periodPreview(selected, today);
+  return t("expenses_month_start_preview", periodLabel(from, to, today, locale));
+}
+
+/** "Month starts on"'s value: the day, and 31 as the sheet's "Last day" chip says it. */
+export const monthStartValue = (startDay: number, { t }: Pick<Translator, "t">): string =>
+  startDay === LAST_DAY ? t("expenses_month_start_last_day") : String(startDay);
+
+/**
+ * The snackbar after a new start day lands (spec §5.3): the day, 31 as the last day as the row and the chip say it, and
+ * the first budget that now starts later when there is one. One resource per sentence, never joined here.
+ */
+export function startDaySavedText(change: ExpenseSettingsChange, today: string, { t, locale }: Pick<Translator, "t" | "locale">): string {
+  const lastDay = change.start_day === LAST_DAY;
+  const later = change.budgets_from[0];
+  if (later === undefined) {
+    return lastDay ? t("expenses_month_start_saved_last_day") : t("expenses_month_start_saved", change.start_day);
+  }
+  const from = periodDay(later.from_day, today, locale);
+  return lastDay
+    ? t("expenses_month_start_saved_last_day_budget_from", later.currency, from)
+    : t("expenses_month_start_saved_budget_from", change.start_day, later.currency, from);
 }

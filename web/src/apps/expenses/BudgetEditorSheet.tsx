@@ -1,7 +1,7 @@
 "use client";
 import { useRef } from "react";
 import { AnimatePresence } from "motion/react";
-import { addMonths, monthYearLabel } from "@/platform/dates";
+import { addMonths } from "@/platform/dates";
 import { useT } from "@/platform/i18n";
 import { AnimatedRow } from "@/platform/ui/AnimatedRow";
 import { EditorSheet } from "@/platform/ui/EditorSheet";
@@ -13,9 +13,10 @@ import { resolve, type UserMessage } from "@/platform/userMessage";
 import { CategoryGlyph } from "./CategoriesSheet";
 import type { CategoryOut, CurrencyBudget } from "./expensesApi";
 import {
-  budgetDraftTotal, budgetDraftValid, formatMoney, groupAmount, isPositive, lookOf, monthInSentence, suggestsAnything, type BudgetDraft,
-  type CategoryLook,
+  budgetAppliesFrom, budgetDraftTotal, budgetDraftValid, formatMoney, groupAmount, isPositive, lookOf, monthInSentence, suggestsAnything,
+  type BudgetDraft, type CategoryLook,
 } from "./expensesLogic";
+import { MonthStartRow } from "./MonthStartSheet";
 
 /** Where a limit row's field starts: the row's 16px inset, the 24px glyph box, the field's own 16px. The separator lines up on it. */
 const LIMIT_TEXT_INDENT = 56;
@@ -25,16 +26,23 @@ const LIMIT_TEXT_INDENT = 56;
  * ExpensesRoute, which decides what Save, Turn off and Manage categories do.
  *
  * @param month the month ("YYYY-MM") the budget applies from: the one on screen.
+ * @param startDay the day the user's months start on; with `fromDay`, the month's first day, and `today` it names
+ *   where the budget applies from (pay-period spec §5.2).
  * @param error a failed save or turn-off, drawn here because the scrim hides the screen's snackbar; passed only once
  *   one was tried.
  * @param onTurnOff null when no budget is active, so there is nothing to turn off.
+ * @param onMonthStart swaps the editor for the month-start sheet, as Manage categories swaps it for the categories one.
  */
 export function BudgetEditorSheet({
-  open, currency, month, budget, categories, draft, onDraft, dirty, error, onSave, onTurnOff, onManageCategories, onDismiss,
+  open, currency, month, startDay, fromDay, today, budget, categories, draft, onDraft, dirty, error, onSave, onTurnOff,
+  onManageCategories, onMonthStart, onDismiss,
 }: {
   open: boolean;
   currency: string;
   month: string;
+  startDay: number;
+  fromDay: string | null;
+  today: string;
   budget: CurrencyBudget;
   categories: readonly CategoryOut[];
   draft: BudgetDraft;
@@ -44,6 +52,7 @@ export function BudgetEditorSheet({
   onSave(): void;
   onTurnOff: (() => void) | null;
   onManageCategories(): void;
+  onMonthStart(): void;
   onDismiss(): void;
 }) {
   const translator = useT();
@@ -71,7 +80,9 @@ export function BudgetEditorSheet({
             </span>
           </button>
         </div>
-        <p className="px-4 pt-1 text-body-medium text-label2">{t("expenses_budget_applies", monthYearLabel(month, locale))}</p>
+        <p className="px-4 pt-1 text-body-medium text-label2">
+          {t("expenses_budget_applies", budgetAppliesFrom(month, startDay, fromDay, today, locale))}
+        </p>
         {/* First budget for this currency: the fields hold last month's spending, to review. Nothing spent last month
             leaves nothing to review, so no banner over all-zero fields. */}
         <AnimatedRow shown={suggestsAnything(budget)} className="px-4 pt-3">
@@ -113,6 +124,7 @@ export function BudgetEditorSheet({
         <div className="pt-5">
           <InsetGroup>
             <InsetRow title={t("expenses_categories_manage")} chevron onClick={onManageCategories} />
+            <MonthStartRow startDay={startDay} separator onClick={onMonthStart} />
           </InsetGroup>
         </div>
         <AnimatedRow shown={onTurnOff !== null} className="px-4 pt-3">

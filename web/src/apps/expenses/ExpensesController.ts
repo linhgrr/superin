@@ -3,7 +3,7 @@ import { PluginController } from "@/platform/PluginController";
 import { refreshing } from "@/platform/screenState";
 import type {
   BudgetIn, CategoryDeleted, CategoryIn, CategoryOut, CurrencyBudget, CurrencyTotal, Expense, ExpenseIn, ExpenseMonth,
-  ExpensesApi, ExpenseUpdate, FundOption, IncomeIn, IncomeOut, MonthFigures,
+  ExpenseSettingsChange, ExpensesApi, ExpenseUpdate, FundOption, IncomeIn, IncomeOut, MonthFigures,
 } from "./expensesApi";
 import { EXPENSES_MESSAGES, expenseToInput, incomeKey, incomeToInput, isPositive, ringFigureOf } from "./expensesLogic";
 
@@ -24,6 +24,9 @@ export type ExpensesContent = {
   incomes: IncomeOut[];
   // Each currency's four figures; null only from an older server, which has no /incomes: no month card at all.
   figures: MonthFigures[] | null;
+  // The day the user's months start on (pay-period spec §1.2), 1 from an older server; `fromDay` and `toDay`
+  // ("YYYY-MM-DD", `toDay` inclusive) are this month's days, null from an older server.
+  startDay: number; fromDay: string | null; toDay: string | null;
 };
 
 // A chip per currency the server budgets for: spent this month or last, or with an active budget.
@@ -96,10 +99,15 @@ function mostFrequent(items: readonly Expense[]): string | null {
  * ("YYYY-MM") is the month a chat card opens on.
  */
 export class ExpensesController extends PluginController<ExpensesContent> {
-  private month: string;
+  // The key asked for; null asks for the current one, which only the server can name (pay-period spec §5.1).
+  private month: string | null;
   private chosenCurrency: string | null = null;
   // The write in flight, if any; see mutate().
   private writing = false;
+  // That write, which a start-day Save waits for; see setStartDay().
+  private write: Promise<unknown> | null = null;
+  // The start-day PUT in flight, if any; see setStartDay().
+  private settingStartDay = false;
 
   constructor(
     private readonly api: ExpensesApi,
@@ -107,14 +115,18 @@ export class ExpensesController extends PluginController<ExpensesContent> {
     initialMonth?: string,
   ) {
     super(EXPENSES_MESSAGES);
-    const current = monthOf(today());
-    // A chat card's month, clamped as showMonth clamps; the first load (refreshIfUnloaded) shows it.
-    this.month = initialMonth !== undefined && initialMonth < current ? initialMonth : current;
+    // A chat card's month, asked for as given: no current month is known before an answer names one, and the
+    // answer clamps it (load). The first load (refreshIfUnloaded) shows it.
+    this.month = initialMonth ?? null;
   }
 
-  /** One copy per month for offline (Plan 5): a chat card's month opens on its own copy. */
+  /**
+   * One copy per month for offline (Plan 5): a chat card's month opens on its own copy, and the current month, asked
+   * for by none, on `expenses:current` (plan review ruling). After a start-day change the other months' copies are
+   * stale until they are read again, which is accepted.
+   */
   protected override snapshotKey(): string | null {
-    return `expenses:${this.month}`;
+    return `expenses:${this.month ?? "current"}`;
   }
 
   refresh(): void {
@@ -131,21 +143,30 @@ export class ExpensesController extends PluginController<ExpensesContent> {
     this.load(false);
   }
 
-  /** A future month is clamped to the current one: an expense is money already spent. */
+  /**
+   * A future month is clamped to the current one: an expense is money already spent. Clamped up front to the later of
+   * the loaded current month and today's calendar month, then by the answer (load). The loaded one alone goes stale
+   * once the user's month rolls over while this controller lives, and would swallow a card's month that has since
+   * begun; no current key is ever past today's calendar month, so that one never does. With nothing loaded yet (a
+   * chat card's month on arrival) the key goes out as given, and the answer clamps it.
+   */
   showMonth(target: string): void {
-    const current = monthOf(this.today());
-    const clamped = target < current ? target : current;
+    const current = this.state.kind === "data" ? this.state.value.currentMonth : null;
+    const calendar = monthOf(this.today());
+    const ceiling = current === null ? null : current > calendar ? current : calendar;
+    const clamped = ceiling !== null && target > ceiling ? ceiling : target;
     if (clamped === this.month && this.state.kind === "data") return;
     this.month = clamped;
     this.refresh();
   }
 
+  /** Steps the key; nothing before the first answer has named one. */
   previousMonth(): void {
-    this.showMonth(addMonths(this.month, -1));
+    if (this.month !== null) this.showMonth(addMonths(this.month, -1));
   }
 
   nextMonth(): void {
-    this.showMonth(addMonths(this.month, 1));
+    if (this.month !== null) this.showMonth(addMonths(this.month, 1));
   }
 
   selectCurrency(code: string): void {
@@ -199,10 +220,10 @@ export class ExpensesController extends PluginController<ExpensesContent> {
   }
 
   /**
-   * Every category's limit from `month` ("YYYY-MM") onward (spec §2.3): the viewed month by default. Undo passes the
-   * month the budget was turned off in, which the user may since have stepped away from.
+   * Every category's limit from `month` ("YYYY-MM") onward (spec §2.3). The screen passes the month on screen; Undo
+   * passes the month the budget was turned off in, which the user may since have stepped away from.
    */
-  saveBudget(currency: string, limits: Record<string, string>, month: string = this.month, onSuccess?: () => void): void {
+  saveBudget(currency: string, limits: Record<string, string>, month: string, onSuccess?: () => void): void {
     this.mutate(async () => void (await this.api.putBudget(currency, month, { limits })), onSuccess);
   }
 
@@ -238,13 +259,48 @@ export class ExpensesController extends PluginController<ExpensesContent> {
     this.mutate(async () => void (await this.api.restoreIncome(row.id, incomeToInput(row))));
   }
 
+  /**
+   * A new day the user's months start on (pay-period spec §5.3), then the current month again: every key now names
+   * other days, so the server names the current one afresh. `onDone` gets the change, only once it landed; Undo sends
+   * its `previous_start_day` back through here.
+   *
+   * Not dropped behind another write the way mutate() drops one: the sheet stays open until `onDone`, so a dropped
+   * Save would leave it standing with nothing said. It waits for that write instead, and holds the write slot, so
+   * other writes still go one at a time. A second call while one of its own is in flight is the same Save tapped
+   * twice, and is ignored: the first answer closes the sheet.
+   */
+  setStartDay(day: number, onDone?: (change: ExpenseSettingsChange) => void): void {
+    if (this.settingStartDay || this.refusedOffline()) return;
+    this.settingStartDay = true;
+    const before = this.write;
+    this.write = this.guarded(async (signal) => {
+      try {
+        // A guarded write never rejects: its failure is already the state's error.
+        await before;
+        const change = await this.api.putSettings(day, this.today());
+        if (signal.aborted) return;
+        this.month = null;
+        onDone?.(change);
+        this.load(false);
+      } finally {
+        this.settingStartDay = false;
+      }
+    });
+  }
+
   /** The one GET: `launchLoad` supersedes any older one, so a slower, older GET can never land last. */
   private load(reload: boolean): void {
     const target = this.month;
     void this.launchLoad(async (signal) => {
+      let asked = target;
       let page: ExpenseMonth;
       try {
-        page = await this.api.month(target, this.today());
+        page = await this.api.month(asked, this.today());
+        // A card's month asked before anything loaded can lie past the user's current one: read that instead.
+        if (!signal.aborted && this.keyOf(page, asked) > this.currentOf(page)) {
+          asked = this.currentOf(page);
+          page = await this.api.month(asked, this.today());
+        }
       } catch (e) {
         // A failed switch leaves the old month on screen; month must keep matching it. A load a newer one
         // replaced resets nothing: Kotlin cancels it, and the newer load owns `month` now.
@@ -252,8 +308,20 @@ export class ExpensesController extends PluginController<ExpensesContent> {
         throw e;
       }
       if (signal.aborted) return;
-      this.show(target, page);
+      const shown = this.keyOf(page, asked);
+      this.month = shown;
+      this.show(shown, this.currentOf(page), page);
     }, { reload });
+  }
+
+  // The month an answer is for. It names it, the first load's too; a server older than the start day names none and
+  // read the calendar month asked for, or today's.
+  private keyOf(page: ExpenseMonth, asked: string | null): string {
+    return page.month ?? asked ?? monthOf(this.today());
+  }
+
+  private currentOf(page: ExpenseMonth): string {
+    return page.current_month ?? monthOf(this.today());
   }
 
   /**
@@ -264,9 +332,10 @@ export class ExpensesController extends PluginController<ExpensesContent> {
    * Offline it is refused before the flag is taken (refusedOffline): a refused block never runs, so it could not release one.
    */
   private mutate(call: (signal: AbortSignal) => Promise<void>, onSuccess?: () => void): void {
-    if (this.writing || this.refusedOffline()) return;
+    // A start-day PUT holds the slot too, waiting or in flight (setStartDay).
+    if (this.writing || this.settingStartDay || this.refusedOffline()) return;
     this.writing = true;
-    void this.guarded(async (signal) => {
+    this.write = this.guarded(async (signal) => {
       try {
         await call(signal);
       } finally {
@@ -278,7 +347,7 @@ export class ExpensesController extends PluginController<ExpensesContent> {
     });
   }
 
-  private show(target: string, page: ExpenseMonth): void {
+  private show(target: string, current: string, page: ExpenseMonth): void {
     // Read defensively: a server from before budgets sends none, and the screen must not crash.
     const budgets = page.budgets ?? [];
     const codes = budgets.map((b) => b.currency);
@@ -292,13 +361,16 @@ export class ExpensesController extends PluginController<ExpensesContent> {
         ?? (incomeCurrency !== undefined && codes.includes(incomeCurrency) ? incomeCurrency : undefined)
         ?? budgets.find((b) => b.active)?.currency ?? codes[0] ?? null;
     const value: ExpensesContent = {
-      month: target, currentMonth: monthOf(this.today()), items: page.items, totals: page.totals,
+      month: target, currentMonth: current, items: page.items, totals: page.totals,
       previousTotals: page.previous_totals, selectedCurrency,
       // Read defensively: a server from before categories were the user's sends neither, and lookOf must not crash.
       categories: page.categories ?? [], customCategories: page.custom_categories === true, budgets,
       funds: page.funds ?? [],
       incomes: page.incomes ?? [],
       figures: page.figures ?? null,
+      startDay: page.start_day ?? 1,
+      fromDay: page.from_day ?? null,
+      toDay: page.to_day ?? null,
     };
     // Keep an error a mutation raised while this load was in flight.
     this.updateState((s) => ({ kind: "data", value, error: s.kind === "data" ? s.error : undefined }));

@@ -2,8 +2,8 @@
 import { useId, useState } from "react";
 import { AnimatePresence } from "motion/react";
 import type { ChatCardProps, PlatformContext } from "@/platform/AppEntry";
-import { deviceTimeZone, monthName, monthOf, ymdIn } from "@/platform/dates";
-import { useT, type Translator } from "@/platform/i18n";
+import { deviceTimeZone, ymdIn } from "@/platform/dates";
+import { useT } from "@/platform/i18n";
 import { useCardController, useControllerState } from "@/platform/PluginController";
 import { ActionCard, CardAction, CardPill, DefaultChatCard } from "@/platform/ui/ActionCard";
 import { AnimatedRow } from "@/platform/ui/AnimatedRow";
@@ -15,8 +15,8 @@ import { ProgressBar } from "./BudgetViews";
 import { ExpenseCardController } from "./ExpenseCardController";
 import { createExpensesApi } from "./expensesApi";
 import {
-  barTone, budgetCardOf, categoryPillText, defaultLabelKey, EXPENSES_ACCENT, expenseCardKey, expenseCardOf, formatMoney, fractionOf, limitLineOf,
-  goalCardOf, incomeCardOf, loanCardOf, netWorthCardOf, type ExpenseCard,
+  barTone, budgetCardOf, categoryPillText, defaultLabelKey, EXPENSES_ACCENT, expenseCardKey, expenseCardOf, expenseMonthLine, formatMoney,
+  fractionOf, limitLineOf, goalCardOf, incomeCardOf, loanCardOf, netWorthCardOf, type ExpenseCard,
 } from "./expensesLogic";
 import { dayLabel } from "./ExpensesScreen";
 import { GoalChatCard } from "./GoalChatCard";
@@ -50,19 +50,6 @@ export function ExpensesChatCard({ card, platform, onOpen }: ChatCardProps) {
 }
 
 /**
- * "This month on food: $326.50" when the expense is in the current month, else "September on food: …"
- * (ExpensesChatCard.kt monthLine). The category is lowercased mid-sentence and the month name starts upper case.
- */
-function monthLine(card: ExpenseCard, today: string, category: string, { t, locale }: Translator): string {
-  const total = formatMoney(card.monthTotal, card.currency, locale);
-  const label = category.toLocaleLowerCase(locale);
-  const month = monthOf(card.spentOn);
-  if (month === monthOf(today)) return t("expenses_card_this_month", label, total);
-  const name = monthName(month, locale);
-  return t("expenses_card_month", name.charAt(0).toLocaleUpperCase(locale) + name.slice(1), label, total);
-}
-
-/**
  * "Expenses ✓ Expense logged" (or updated), the amount, what for, the category and day pills and the month's total
  * for that category, with Edit and Delete; once deleted, only Undo, and the card ignores taps (ExpensesChatCard.kt).
  * Per card, not per expense, from the keyed cache: two cards about one expense are two cards, and a write in flight
@@ -77,7 +64,7 @@ function ExpensesChatCardView({ card, platform, onOpen }: { card: ExpenseCard; p
   const titleId = useId();
   // The name the card was made with: the chat keeps no category list, and a default's own name is its label.
   const category = card.categoryName ?? t(defaultLabelKey(card.categoryKey));
-  const line = ui.deleted ? t("expenses_deleted") : monthLine(card, today, category, translator);
+  const line = ui.deleted ? t("expenses_deleted") : expenseMonthLine(card, today, category, translator);
   const limitLine = limitLineOf(card, translator);
   return (
     <ActionCard
