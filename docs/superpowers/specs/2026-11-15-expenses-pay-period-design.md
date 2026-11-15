@@ -43,6 +43,8 @@ Worked examples, which are also the table tests:
 - start 15, `2026-10`: 2026-10-15 → 2026-11-14. 14/11 belongs to `2026-10` and 15/11 to `2026-11`.
 - start 31, `2026-11`: 2026-11-30 → 2026-12-30. `2026-12`: 2026-12-31 → 2027-01-30. `2027-01`: 2027-01-31 → 2027-02-27. `2027-02`: 2027-02-28 → 2027-03-30.
 - start 30, `2028-02` (leap year): 2028-02-29 → 2028-03-29.
+- start 29, `2027-02` (not a leap year): 2027-02-28 → 2027-03-28.
+- Starts 30 and 31 cut November the same way: both start it on 30/11.
 - start 1: `period_range` equals today's `month_range` and `period_of` equals today's `month_of`. A property test over every day of 2025–2028 holds both.
 
 Keys never skip and never overlap. Every day belongs to exactly one key, consecutive keys are contiguous, and the first day of each key lies in its own calendar month. A property test checks every start day 1–31 across 2025–2028.
@@ -69,6 +71,13 @@ Every read re-cuts with the current day (settled 4).
 - **Budgets:** versions are unchanged. `from_month = 2026-11` now means "from the month starting in November". Under day 15 that is from 15/11.
 - **Push keys:** `budget:{month}:{cur}:{cat}:{slot}` gets a `@{start_day}` suffix when `start_day != 1`. A month cut anew can warn again. Day-1 users keep their exact keys, so nothing they were already sent is sent twice.
 - **Confirm tokens** (`expenses.budget_off`) keep `{currency, month}`. A token issued before a change of day names the same key and is still honest.
+- **A budget can start later than expected (spec review 1).**
+  - Example: a budget set this calendar month has `from_month = 2026-11`. On 10/11 the user sets day 15. Today's key becomes `2026-10` (15/10–14/11), and the budget only applies from 15/11.
+  - Versions stay untouched; nothing rewrites a budget behind the user's back. Instead, the change says so.
+  - `ExpenseSettingsChange` and the tool answer carry `budgets_from: [{currency, from_day}]`. It lists each currency whose budget is active at some key but not at today's key, with the first day of the first key where it applies.
+  - The snackbar then reads "Ngân sách áp dụng từ 15 thg 11" and the agent says it.
+  - Tested.
+- **The push suffix re-warns** after a change such as 15→16 within one period. That is harmless while `LIVE_PUSH_TYPES` is empty. Revisit it before flipping the switch.
 
 ---
 
@@ -79,7 +88,8 @@ Every function below takes `start_day` from its caller. Each entry point reads i
 ### 2.1 Totals and the month read
 - `totals(ctx, month, start_day, *, budgeted)` sums over `period_range(month, start_day)`.
 - `totals_between` is unchanged. It already takes any span.
-- `month_totals(ctx, start, end, start_day)`, the per-month split of a span, can no longer group by `$dateToString "%Y-%m"`. It groups by day (`"%Y-%m-%d"`, with the same `$match`), then buckets the days into keys in Python with `period_of`. At most `MAX_RANGE_DAYS` rows come back, the span cap that `day_range` already enforces. Each row is `{month, from_day, to_day, currency, total}`, where `from_day` and `to_day` are that month's days clipped to the span.
+- `month_totals(ctx, start, end, start_day)`, the per-month split of a span, can no longer group by `$dateToString "%Y-%m"`. It groups by day (`"%Y-%m-%d"`, with the same `$match`), then buckets the days into keys in Python with `period_of`. At most `MAX_RANGE_DAYS` rows per currency come back, the span cap that `day_range` already enforces. Each row is `{month, from_day, to_day, currency, total}`, where `from_day` and `to_day` are that month's days clipped to the span.
+- `_summary_between` adds `months` when `period_of(start) != period_of(end - 1 day)`, replacing today's `month_of` test (`tools.py:508`).
 - `figures_of`, `into_funds`, `month_incomes`, and the income tool's `left` all take their span from `period_range`.
 
 ### 2.2 Budget figures (`currency_budgets` / `_currency_budget`)
@@ -104,10 +114,16 @@ Every function below takes `start_day` from its caller. Each entry point reads i
 - A past month's point is its last day, `period_range(m)[1] - 1 day`. M's point is today.
 - `change_vs_last_month` is against the end of the previous user month.
 - `MonthNet.month` keeps the key, and the clients label points by its calendar month as now. With day 15 the "Nov" point is 14/12's value. That is accepted: a sparkline label is too small to read as a range.
+- `MonthNet` gains `day`, the point's date (spec review 2).
+  - The hero's change line reads "%1$s vs end of %2$s" with a month name (`expenses_assets_change`, `AssetsView.kt:203`). Under day 15 that would say "vs end of October" for a 14/11 value.
+  - So when `start_day != 1`, the line names the previous point's `day` instead: "so với 14 thg 11" / "vs Nov 14". The same holds on web and in `expenses.net_worth`'s answer, which also carries the previous point's day.
+  - Day-1 users keep the month wording.
 
 ### 2.6 Cards
 - **The expense card** (`_card`): `month = period_of(expense.spent_on)`. Adds params `periodFrom` and `periodTo`, the month's first and last day (inclusive, YYYY-MM-DD).
 - **The budget card** (`_budget_card`): adds `periodFrom` and `periodTo` for the version's current month, and keeps `fromMonth`.
+- **The income card** (`_income_card`), spec review 3: adds `periodFrom` and `periodTo` for `period_of(received_on)`.
+  - Its client target today opens `YearMonth.from(day)` (`ExpensesAppEntry.kt:81`). An income on 10/11 under day 15 lives in `2026-10`, so the target follows §5.1's rule and fallback on both clients.
 - Old clients ignore unknown params (§5.4).
 
 ---
@@ -115,7 +131,7 @@ Every function below takes `start_day` from its caller. Each entry point reads i
 ## 3. REST
 
 - **`GET /expenses`**
-  - `month` becomes optional. Without it the server reads the month holding `today`, so `today` is then required (`expenses_bad_day` when missing).
+  - `month` becomes optional. Without it the server reads the month holding `today`, so `today` is then required: `AppError("expenses_bad_day", status_code=422)` when both are missing.
   - `ExpenseMonth` gains:
 
     | field | meaning |
@@ -129,7 +145,7 @@ Every function below takes `start_day` from its caller. Each entry point reads i
   - An old client still sends `month` and gets the same answer plus fields it ignores.
 - **`GET /settings`** returns `ExpenseSettingsOut{start_day}`.
 - **`PUT /settings?today=`**
-  - Takes `ExpenseSettingsIn{start_day: int 1..31}` and returns `ExpenseSettingsChange{start_day, previous_start_day, current_month, from_day, to_day}`.
+  - Takes `ExpenseSettingsIn{start_day: int 1..31}` and returns `ExpenseSettingsChange{start_day, previous_start_day, current_month, from_day, to_day, budgets_from}` (§1.3).
   - Without `today`, the last three fields are null.
   - It is idempotent. There is no restore route: the Undo is a PUT of `previous_start_day`.
 - **`PUT /budgets/{cur}?month=`** and **`DELETE /budgets/{cur}?month=`** are unchanged on the wire. The key means the user's month.
@@ -145,14 +161,16 @@ Every function below takes `start_day` from its caller. Each entry point reads i
   - "Set the day the user's month starts on, usually their payday ('luong ve ngay 15', 'tinh thang tu ngay 25'). Every month in Expenses then runs from that day to the day before it in the next month: budgets, their warnings and amount left per day, summaries, figures, funds' pace and net worth. Past months are re-cut the same way. Nothing stored changes, and setting it back restores every number."
   - "day is a whole number from 1 to 31. A month shorter than day starts on its last day. 1 is the calendar month."
   - "Use this only when the user wants their month to start on a day from now on. For one report over some dates, use from_day/to_day on expenses.list or expenses.summary instead."
-  - "Returns start_day, previous_start_day, changed (false when it already was that day), and the user's current month with its from_day and to_day: tell the user the new month's dates."
+  - "For 'the last day of the month' pass 31."
+  - "If the user reports money received ('luong ve 20 trieu hom nay'), that is expenses.income, not this tool."
+  - "Returns start_day, previous_start_day, changed (false when it already was that day), the user's current month with its from_day and to_day, and budgets_from: currencies whose budget now starts on a later day. Tell the user the new month's dates and any budgets_from. To undo, call again with previous_start_day."
 - **Arguments:** `day: Annotated[int, Field(ge=1, le=31)]`. Validation rejects anything else before the handler runs: dispatch answers `{"error": "invalid_arguments", "fields": [...]}` naming `day` (`server/agent/dispatch.py:75`), so the model can always fix the call. The description states the bounds.
 - **Without a known time zone:** the setting is still saved, and the answer carries `current_month: null` with `hint: "timezone unknown, dates not shown"`.
 - **No confirm gate.** The change is fully reversible and destroys nothing, like `budget_set`.
 
 ### 4.2 The month in every other tool
-- **`_MONTH` becomes:** " month is YYYY-MM: the user's month that starts in that calendar month (their month starts on the day in the expenses month line of 'Your data'); the answer's from_day/to_day are its days. It defaults to the user's current month."
-- **`expenses.summary`, `expenses.budget`, `expenses.budget_set`, `expenses.incomes`:** each month-shaped answer adds `from_day` and `to_day`. `expenses.budget_off` adds `from_day`.
+- **`_MONTH` becomes:** " month is YYYY-MM: the user's month that starts in that calendar month (their month starts on the day in the expenses month line of 'Your data'); the answer's from_day/to_day are its days. It defaults to the user's current month. When the start day is not 1, say the month's dates in the reply; if the user wants a calendar month, use from_day/to_day."
+- **`expenses.summary`, `expenses.budget`, `expenses.budget_set`, `expenses.incomes`:** each month-shaped answer adds `from_day` and `to_day`. `expenses.summary` also adds `previous_from_day` and `previous_to_day`, beside its `previous_month`. `expenses.budget_off` adds `from_day`.
 - **`expenses.list`** already answers `from_day`/`to_day`; for a month those are now the period's days.
 - **The span `months` split** (§2.1) is described as "the user's months".
 - **"Calendar month" in descriptions:** every use, such as summary's "touches more than one calendar month", becomes "the user's month". `_BUDGET` says "It repeats every month (the user's month)".
@@ -160,8 +178,8 @@ Every function below takes `start_day` from its caller. Each entry point reads i
 ### 4.3 'Your data'
 - `expenses_context` adds a first line:
   - title: `expenses month`
-  - shape: `start day; this month key = from..to`
-  - content: e.g. `15; 2026-11 = 2026-11-15..2026-12-14`
+  - shape: `start day; this month key = from..to; last month key = from..to`
+  - content: e.g. `15; 2026-11 = 2026-11-15..2026-12-14; 2026-10 = 2026-10-15..2026-11-14`
   - tool: `expenses.month_start_set`
 - It changes only when the setting changes or a new month begins. That is a rare prefix-cache miss, like the currencies line.
 - Without a time zone it reads just the start day.
@@ -170,6 +188,7 @@ Every function below takes `start_day` from its caller. Each entry point reads i
 - **`vi-period/set`:** "lương tớ về ngày 15, tính tháng từ ngày đó nhé". Expect `expenses.month_start_set(day=15)`.
 - **`vi-period/left`:** the user's start day is seeded as 15 and today is the 20th. "tháng này còn lại bao nhiêu". Expect `expenses.summary` with no month or the current key, and a reply naming 15/11–14/12. This needs the eval harness to seed settings, a small addition there.
 - **`en-period/report`:** "how much did I spend from Oct 15 to Nov 14". Expect a `from_day/to_day` summary and no setting change.
+- **`vi-period/income-not-set`:** "lương về rồi, 20 triệu". Expect `expenses.income` and no setting change.
 - **Re-run:** the existing month cases `vi-income/con-lai` and the budget cases. If DeepSeek credits are out, record "skipped: credits" and continue (owner rule: evals save credits).
 
 ---
@@ -191,15 +210,25 @@ Every function below takes `start_day` from its caller. Each entry point reads i
 - **"vs last month" comparisons and "this month" phrases:** keep their words. The user's month is their month.
 
 ### 5.3 Setting the day on screen
-- **Where:** a row in the budget editor, under the categories, beside "Manage categories" and following its pattern. The row reads "Tháng bắt đầu ngày 15" / "Month starts on day 15", with "Đổi" / "Change". It closes the editor and opens the month-start sheet, since sheets never stack.
-  - Why there: the budget is where "my month" matters most, and the editor already hosts the categories link. A user who never budgets can still set the day from chat.
-  - Fable reviews this placement (§7).
+- **Where (spec review 8): three ways in, so a user who never budgets finds it.**
+  1. **The foot of the month (primary).** The Spending view's foot group holds "Manage categories" (`ManageCategoriesRow`, `ExpensesScreen.kt:1340`), shown on every month, full or empty, budget or not.
+     - It becomes a two-row `InsetGroup`: "Manage categories", then "Tháng bắt đầu ngày" / "Month starts on" with the value "15" (or "1") trailing and a chevron.
+     - Web: the same group.
+  2. **The budget editor (secondary).** A row under "Manage categories" there, with the same words and value.
+     - It does what that link does today: it closes the editor (typed, unsaved limits are dropped, as they are for "Manage categories") and opens the month-start sheet, since sheets never stack.
+     - A test pins this hand-off.
+  3. **The switcher label (shortcut).** When `start_day != 1`, tapping the range label opens the sheet too. Its accessibility label says so ("15 thg 10 – 14 thg 11, đổi ngày bắt đầu tháng").
 - **The month-start sheet:**
   - Title: "Tháng của bạn bắt đầu ngày" / "Your month starts on".
+  - A "Cuối tháng" / "Last day" chip above the grid. It selects 31, since 31 always falls back to each month's last day. It is shown selected whenever 31 is.
   - A 7-column grid of 1–31, calendar-like, with the current day selected.
-  - A one-line note: "Lương về ngày nào thì chọn ngày đó. Tháng ngắn hơn sẽ bắt đầu vào ngày cuối tháng." / "Pick your payday. Shorter months start on their last day."
+  - A one-line note: "Lương về ngày nào thì chọn ngày đó." / "Pick your payday."
+    - With 29, 30 or 31 selected, the note names the concrete fallback (spec review 9). The next shorter month is computed from today, e.g. "Tháng 2 sẽ bắt đầu ngày 28." / "February will start on the 28th."
+    - With 31 it names the next 30-day month instead when that comes first.
   - A live preview line: "Tháng này: 15 thg 11 – 14 thg 12", computed on the client from the pure rule (a port of `period_range`, unit-tested against the same table as §1.1). It is only a preview; the server's answer is what the screen shows after Save.
-  - Save is a PUT. Then the sheet closes, the screen reloads the current month, and a snackbar reads "Tháng giờ bắt đầu ngày 15 · Hoàn tác" with Undo PUTting the previous day. Save is disabled while the selection equals the stored day.
+  - Save is a PUT. Then the sheet closes, the screen reloads the current month, and a snackbar reads "Tháng giờ bắt đầu ngày 15 · Hoàn tác" with Undo PUTting the previous day.
+    - When the answer's `budgets_from` is not empty, the snackbar says so instead: "Tháng giờ bắt đầu ngày 15. Ngân sách VND áp dụng từ 15 thg 11 · Hoàn tác".
+    - Save is disabled while the selection equals the stored day.
 - **Motion:** the grid selection animates and the reload swaps through the existing transitions.
 
 ### 5.4 Chat cards
@@ -217,7 +246,11 @@ Every function below takes `start_day` from its caller. Each entry point reads i
 
 - **No migration and no rollout switch.**
   - A user without a setting sees exactly today's numbers and labels. The day-1 property tests prove it.
-  - An old app keeps working. With a start day set (through chat), its numbers are right and its labels are calendar-worded until the store build lands.
+  - **An old app, with a start day set through chat, has a known defect (spec review 4).**
+    - The old app seeds its month as `YearMonth.from(today)` (`ExpensesViewModel.kt:72`; the web always runs the newest build). So before the start day each month, it opens the month that has not started yet: an empty screen, and a budget saved there targets that next month.
+    - The server has no client-version signal to gate on.
+    - Accepted: the store build ships in the same batch, the setting can only be set through chat on an old app, and the owner is the only user with old builds on the internal track.
+    - Its labels are also calendar-worded until it updates.
 - **Order:** gates, then the server deploy, then the master push (which deploys the web), then the internal store build. The store build is pre-approved; announce it.
 - **The account-deletion and export paths** pick up `expenses.settings` from `app.toml`. A test asserts the collection is listed.
 
@@ -225,7 +258,13 @@ Every function below takes `start_day` from its caller. Each entry point reads i
 
 ## 7. Review gates (Fable stands in)
 
-- **Spec review:** this document, with prior art. How do Money Lover, YNAB, Monarch, Spendee, Copilot and Revolut handle a custom month start, the 29–31 fallback, and labels?
+- **Spec review: done 2026-11-15**, approved with changes, all applied. Prior art:
+  - Finny re-cuts history from one setting, as this spec does, but caps the day at 28.
+  - Emma offers named options such as "last working day".
+  - Lunch Money has open bugs for starts on 29–31 and for "last day".
+  - Realbyte and BudgetBakers put the setting in settings.
+  - YNAB, Monarch and Copilot have no custom start.
+  - Conclusion: the 1–31 fallback with property tests and the range label are at least as good as anything found.
 - **Plan review.**
 - **UX:** the setting's placement (§5.3) and the range label (§5.2).
 - **Final whole-branch review.**
@@ -233,7 +272,9 @@ Every function below takes `start_day` from its caller. Each entry point reads i
 ## 8. Testing
 
 - **`period.py`:** the §1.1 table; the contiguity property for every start day across 2025–2028; day-1 equivalence with the old functions.
-- **Settings:** the default is 1 with no row written; the upsert returns `(before, after)`; same-day is a no-op; the REST validation (0, 32 and a string give 422); `app.toml` lists the collection.
+- **Settings:** the default is 1 with no row written; the upsert returns `(before, after)`; same-day is a no-op; the REST validation (0, 32 and a string give 422); `app.toml` lists the collection; `budgets_from` for a budget whose `from_month` is after today's key under the new day.
+- **Cards:** the income card carries `periodFrom`/`periodTo`; both clients' income target opens the period's key.
+- **Net worth wording:** `MonthNet.day`; the change line names a day when `start_day != 1` on both clients.
 - **Ledger and budgets with start 15:**
   - totals at the 14th/15th boundary;
   - a figure's income on the 14th counts in the previous month;
