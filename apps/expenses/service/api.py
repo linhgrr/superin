@@ -63,6 +63,9 @@ from .models import (
     ExpenseIn,
     ExpenseMonth,
     ExpenseOut,
+    ExpenseSettingsChange,
+    ExpenseSettingsIn,
+    ExpenseSettingsOut,
     ExpenseUpdate,
     GoalDeleted,
     GoalIn,
@@ -77,6 +80,8 @@ from .models import (
     to_mongo,
     to_out,
 )
+from .settings import change as change_start_day
+from .settings import read_start_day
 
 router = APIRouter()
 # Identity only: the platform gates every route here on install + entitlement at the mount.
@@ -97,6 +102,19 @@ def _check_today(today: date | None) -> None:
     # The device's calendar day. A day further than one from the server's UTC date is a wrong clock, not a time zone.
     if today is not None and abs((today - datetime.now(UTC).date()).days) > 1:
         raise AppError("expenses_bad_day", status_code=422)
+
+
+@router.get("/settings", response_model=ExpenseSettingsOut)
+async def read_settings(ctx: AppContext = Ctx) -> ExpenseSettingsOut:
+    return ExpenseSettingsOut(start_day=await read_start_day(ctx))
+
+
+@router.put("/settings", response_model=ExpenseSettingsChange)
+async def put_settings(
+    body: ExpenseSettingsIn, today: date | None = None, ctx: AppContext = Ctx
+) -> ExpenseSettingsChange:
+    _check_today(today)
+    return await change_start_day(ctx, body.start_day, today)
 
 
 @router.get("/categories", response_model=list[CategoryOut])

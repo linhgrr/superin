@@ -235,6 +235,18 @@ class ExpenseGoal(Document):
         indexes = [IndexModel([("user_id", 1), ("created_at", 1)])]
 
 
+class ExpenseSettings(Document):
+    """The user's month start day (pay-period spec §1.2): one row per user, written only when the user changes it."""
+
+    user_id: str
+    start_day: int
+    updated_at: UtcMillis = Field(default_factory=utc_now)
+
+    class Settings:
+        name = "expenses.settings"
+        indexes = [IndexModel([("user_id", 1)], unique=True)]
+
+
 class ExpenseIncome(Document):
     """Money the user received (Phase 4 spec §1): a dated amount with a title, nothing more. It moves no account's
     balance and no net worth, and it never enters a CurrencyTotal: the month's figures read it."""
@@ -682,6 +694,36 @@ def to_out(expense: Expense, fund_names: dict[str, str]) -> ExpenseOut:
     )
 
 
+StartDay = Annotated[int, Field(ge=1, le=31)]
+
+
+class ExpenseSettingsIn(BaseModel):
+    start_day: StartDay
+
+
+class ExpenseSettingsOut(BaseModel):
+    start_day: int
+
+
+class BudgetFrom(BaseModel):
+    """A currency whose budget is off in the current month and turns on at `from_day` (spec §1.3)."""
+
+    currency: str
+    from_day: date
+
+
+class ExpenseSettingsChange(BaseModel):
+    """What a start-day change did, so the client can say what moved. `to_day` is inclusive; the three current-month
+    fields are None when the client sent no `today`."""
+
+    start_day: int
+    previous_start_day: int
+    current_month: str | None
+    from_day: date | None
+    to_day: date | None
+    budgets_from: list[BudgetFrom]
+
+
 def to_mongo(fields: dict) -> dict:
     """Encode a partial update for ScopedRepo.update's raw $set. bson cannot encode a Decimal
     or a date on its own. Beanie's encoder turns them into Decimal128 and midnight UTC, the
@@ -698,4 +740,5 @@ DOCUMENTS = [
     ExpenseLoan,
     ExpenseGoal,
     ExpenseIncome,
+    ExpenseSettings,
 ]
