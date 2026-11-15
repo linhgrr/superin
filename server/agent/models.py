@@ -66,7 +66,9 @@ class ChatCard(BaseModel):
     # here, and 200 characters is generous for one.
     params: dict[str, Annotated[str, StringConstraints(max_length=200)]] = Field(
         default_factory=dict,
-        max_length=10,
+        # 12 keys of at most 200 characters keep the route a few KB, far under the Binder limit. Raised from 10
+        # for Expenses' expense card, which carries its user month's days (pay-period spec §2.6).
+        max_length=12,
     )
 
 

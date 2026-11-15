@@ -39,6 +39,8 @@ async def test_log_writes_and_returns_a_card_with_the_month_category_total(expen
         "monthTotal": "26.50",
         "monthLimit": "",
         "event": "logged",
+        "periodFrom": "2026-10-01",
+        "periodTo": "2026-10-31",
     }
 
 
@@ -2382,7 +2384,8 @@ async def test_an_expense_cards_month_total_is_its_users_months(expenses_client,
     await t.expenses_log(c, Decimal("70"), "Calendar Oct 14", "food", "VND", date(2026, 10, 14))  # the month before
     params = (await t.expenses_log(c, Decimal("5"), "Pho", "food", "VND", date(2026, 11, 14)))["display"]["params"]
     assert params["monthTotal"] == "35"
-    assert len(params) <= 10  # ChatCard's cap: one param more and dispatch drops the card
+    assert (params["periodFrom"], params["periodTo"]) == ("2026-10-15", "2026-11-14")
+    assert len(params) <= 12  # ChatCard's cap: one param more and dispatch drops the card
 
 
 async def test_an_income_card_carries_its_users_months_days_and_left_is_that_months(

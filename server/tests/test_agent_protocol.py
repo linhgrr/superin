@@ -91,7 +91,7 @@ def test_an_empty_message_is_rejected():
     ("params", "why"),
     [
         pytest.param({"body": "x" * 201}, "one oversized value", id="value-too-long"),
-        pytest.param({f"k{i}": "v" for i in range(11)}, "too many keys", id="too-many-keys"),
+        pytest.param({f"k{i}": "v" for i in range(13)}, "too many keys", id="too-many-keys"),
     ],
 )
 def test_an_unbounded_card_param_is_rejected(params, why):

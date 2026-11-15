@@ -272,7 +272,7 @@ async def _card(ctx: AppContext, expense: Expense, event: str, category: Expense
     # Plugin-owned keys, read only by Expenses' own ChatCard (apps/expenses/ui). Data and
     # codes, never prose: the client words "This month on food" in the user's language.
     # A fund's expense is outside the budget (spec §4.5, ruling 7): its card has no limit line.
-    # Its ten params are ChatCard's cap (server/agent/models.py): an eleventh drops the whole card.
+    # Twelve params are ChatCard's cap (server/agent/models.py): a thirteenth drops the whole card.
     start_day = await read_start_day(ctx)
     month = period_of(expense.spent_on, start_day)
     from_fund = expense.fund is not None
@@ -302,6 +302,7 @@ async def _card(ctx: AppContext, expense: Expense, event: str, category: Expense
             "monthTotal": f"{month_total:f}",
             "monthLimit": "" if limits is None else f"{limits.get(expense.category, Decimal(0)):f}",
             "event": event,
+            **_period_params(month, start_day),
         },
     }
 
