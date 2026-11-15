@@ -37,7 +37,7 @@
   - `read_only` is accurate.
 - LLM judges, not regexes: no code reads the user's words to infer a payday.
 - Sheets never stack. Every UI state change animates. Each UI change gets a UX critique of placement, hierarchy and copy.
-- Codegen: a model used as both request and response has no defaulted fields. Response-only additions default to `None` when an older server lacks them, following the `ExpenseMonth.funds` comment pattern.
+- Codegen: a model used as both request and response has no defaulted fields. Response-only additions default to `None` when an older server lacks them, following the `ExpenseMonth.funds` comment pattern. This deliberately overrides spec §3's "no defaults" wording (plan review 19).
 
 **Gates and environment** (AGENTS.md; memory `superin-local-gate-env`)
 - Gradle runs through `bash /c/dev/gradle-locked.sh`, with `export JAVA_TOOL_OPTIONS='-Djdk.net.unixdomain.tmpdir=C:\tmp'` and unsandboxed.
@@ -52,7 +52,7 @@
 | File | Responsibility |
 |---|---|
 | `apps/expenses/service/period.py` (new) | the cut rule: pure, imports nothing from Expenses |
-| `apps/expenses/service/settings.py` (new) | `start_day(ctx)`, `set_start_day(ctx, day)`, `budgets_from(...)` |
+| `apps/expenses/service/settings.py` (new) | `read_start_day(ctx)`, `set_start_day(ctx, day)`, `budgets_from(...)` |
 | `apps/expenses/service/models.py` | `ExpenseSettings` document, settings I/O models, new `ExpenseMonth`/`MonthNet` fields, `DOCUMENTS` |
 | `apps/expenses/app.toml` | `expenses.settings` collection |
 | `apps/expenses/service/ledger.py` | totals, budgets maths, figures, month splits, net-worth points, all over periods |
@@ -247,7 +247,7 @@ def days_left(day: date, start_day: int) -> int:
   - `BudgetFrom(BaseModel): currency: str; from_day: date`
   - `ExpenseSettingsChange(BaseModel)` with fields `start_day: int`, `previous_start_day: int`, `current_month: str | None`, `from_day: date | None`, `to_day: date | None`, `budgets_from: list[BudgetFrom]`. `to_day` is inclusive.
   - In `settings.py`:
-    - `async def start_day(ctx) -> int`
+    - `async def read_start_day(ctx) -> int`
     - `async def set_start_day(ctx, day: int) -> tuple[int, int]`
     - `def budgets_from(versions: list, start_day: int, today_key: str) -> list[BudgetFrom]`
     - `async def change(ctx, day: int, today: date | None) -> ExpenseSettingsChange`
@@ -255,7 +255,7 @@ def days_left(day: date, start_day: int) -> int:
 
 **Steps:**
 - [ ] **Step 1: Write the failing tests** (`ctx(user)` as in `test_expenses_budgets.py`, routes at `/v1/apps/expenses/settings`):
-  - `start_day` is 1 with no row, and reading writes no row (`await ctx.repo(ExpenseSettings).count() == 0`).
+  - `read_start_day` is 1 with no row, and reading writes no row (`await ctx.repo(ExpenseSettings).find().count() == 0`).
   - `set_start_day(c, 15)` returns `(1, 15)`. A second call returns `(15, 15)` and leaves `updated_at` unchanged.
   - `GET` answers `{"start_day": 1}`.
   - `PUT` with `{"start_day": 15}` and `today=2026-11-10` answers:
@@ -277,16 +277,18 @@ def days_left(day: date, start_day: int) -> int:
 
 from datetime import date, timedelta
 
-from server.sdk import AppContext
+from pymongo.errors import DuplicateKeyError
+
+from server.sdk import AppContext, utc_now
 
 from .budgets import active_limits, versions
-from .models import BudgetFrom, ExpenseSettings, ExpenseSettingsChange
+from .models import BudgetFrom, ExpenseSettings, ExpenseSettingsChange, to_mongo
 from .period import key_index, month_start, period_of, period_range
 
 DEFAULT_START_DAY = 1
 
 
-async def start_day(ctx: AppContext) -> int:
+async def read_start_day(ctx: AppContext) -> int:
     row = await ctx.repo(ExpenseSettings).find_one()
     return row.start_day if row else DEFAULT_START_DAY
 
@@ -295,10 +297,15 @@ async def set_start_day(ctx: AppContext, day: int) -> tuple[int, int]:
     repo = ctx.repo(ExpenseSettings)
     row = await repo.find_one()
     before = row.start_day if row else DEFAULT_START_DAY
+    if before == day:
+        return before, day
     if row is None:
-        await repo.insert(start_day=day)
-    elif before != day:
-        await repo.update(str(row.id), {"start_day": day})
+        try:
+            await repo.insert(start_day=day)
+            return before, day
+        except DuplicateKeyError:  # a second writer inserted first, as budgets.write_limits handles it
+            row = await repo.find_one()
+    await repo.update(str(row.id), to_mongo({"start_day": day, "updated_at": utc_now()}))
     return before, day
 
 
@@ -336,10 +343,15 @@ async def change(ctx: AppContext, day: int, today: date | None) -> ExpenseSettin
 ```
 
   Implementation details:
-  - Check how `ScopedRepo.insert`/`update` set `updated_at`/`created_at` in `server/sdk`, and follow `ExpenseIncome`'s `created_at: UtcMillis` pattern. If `update` takes a raw `$set` dict, pass `to_mongo({"start_day": day, "updated_at": ...})` as the other modules do.
+  - Check that `utc_now` and `DuplicateKeyError` are imported the way `budgets.py` imports them, and match it.
+  - `updated_at: UtcMillis` follows `ExpenseIncome.created_at`'s pattern.
   - The PUT route calls `_check_today(today)` first.
 - [ ] **Step 4: Run the tests and see them pass.** Run `uv run pytest apps/expenses/tests/test_expenses_settings.py apps/expenses/tests/test_expenses_period.py -q`.
 - [ ] **Step 5: Commit.** `git commit -m "feat(expenses): the month start day setting and /settings"`
+
+**Plan review rulings (Fable, binding; they override the text above):**
+- `_check_today` refuses any `today` more than one day from the server's UTC date. The fixed-date cases (10/11 → "2026-10", `budgets_from`) therefore call `settings.change(c, 15, date(2026, 11, 10))` directly. The REST tests send the real UTC today and compute their expectations with `period`.
+- Add: the same PUT sent twice answers `previous_start_day == start_day` the second time.
 
 ---
 
@@ -402,8 +414,16 @@ async def change(ctx: AppContext, day: int, today: date | None) -> ExpenseSettin
     - each point ends at `period_range(m)[1] - 1 day`, except the last, which is today.
     - `net_figures` sets `MonthNet(month=m, day=end, net=...)`.
   - Update the docstrings that say "calendar month".
-- [ ] **Step 4: Run the touched modules.** Run `uv run pytest apps/expenses/tests/test_expenses_budget_math.py apps/expenses/tests/test_expenses_assets_math.py apps/expenses/tests/test_expenses_income.py -q`. The callers in `api.py`, `tools.py` and `triggers.py` still pass old arguments until Tasks 4–7. To keep the tree importable at every commit, update every call site in this task to pass `await start_day(ctx)` (or `1` in pure test helpers). Tasks 4–7 then add the new behaviour on top.
+- [ ] **Step 4: Run the touched modules.** Run `uv run pytest apps/expenses/tests/test_expenses_budget_math.py apps/expenses/tests/test_expenses_assets_math.py apps/expenses/tests/test_expenses_income.py -q`. The callers in `api.py`, `tools.py` and `triggers.py` still pass old arguments until Tasks 4–7. To keep the tree importable at every commit, update every call site in this task to pass `await read_start_day(ctx)` (or `1` in pure test helpers). Tasks 4–7 then add the new behaviour on top.
 - [ ] **Step 5: Run the whole Expenses suite** (`uv run pytest apps/expenses/tests -q`) and commit: `git commit -m "feat(expenses): budgets, figures and net worth read the user's month"`
+
+**Plan review rulings (Fable, binding; they override the text above):**
+- Every caller of the deleted `month_range` / `month_of` / `days_in` / `previous_month` is mechanically switched in this task: `period_range(m, day)`, `period_of(d, day)` and `period.previous_month`, with `day = await read_start_day(ctx)` read once per entry point.
+  - The callers: `api.py:133,141`, `tools.py:270,306,418,485,508,1731,1812` and `triggers.py:72,163`.
+  - In `budget_events` the read goes after the timezone and day-window returns, and before `versions`.
+  - Parts of the Task 4, 6 and 7 tests may therefore already pass. That is expected.
+- `AssetsOut` gains `start_day: int | None = None` (response only), filled by `assets_out`.
+- Add the test: under start 15, the suggestion for "2026-11" comes from spending in 15/10–14/11.
 
 ---
 
@@ -414,7 +434,7 @@ async def change(ctx: AppContext, day: int, today: date | None) -> ExpenseSettin
 - Test: `apps/expenses/tests/test_expenses_api.py`
 
 **Interfaces:**
-- Consumes (Tasks 2–3): `start_day(ctx)`, the new ledger signatures, `period_of`, `period_range`.
+- Consumes (Tasks 2–3): `read_start_day(ctx)`, the new ledger signatures, `period_of`, `period_range`.
 - Produces: `ExpenseMonth` gains response-only fields, each with an `= None` default and the comment "None only from an older server":
   - `month: str | None`
   - `from_day: date | None`
@@ -438,7 +458,7 @@ async def change(ctx: AppContext, day: int, today: date | None) -> ExpenseSettin
 
 ```python
     _check_today(today)
-    day = await start_day(ctx)
+    day = await read_start_day(ctx)
     if month is None:
         if today is None:
             raise AppError("expenses_bad_day", status_code=422)
@@ -449,6 +469,11 @@ async def change(ctx: AppContext, day: int, today: date | None) -> ExpenseSettin
   Fill the five new fields, with `to_day = end - timedelta(days=1)` and `current_month = period_of(today, day) if today else None`. Pass `day` to every ledger call. Do the same in `put_budget`, `turn_off_budget`, `read_assets` and `read_goals` (Task 5 changes the goals maths).
 - [ ] **Step 4: Run** `uv run pytest apps/expenses/tests/test_expenses_api.py apps/expenses/tests/test_expenses_budgets.py -q`.
 - [ ] **Step 5: Commit.** `git commit -m "feat(expenses): the month read answers its days and the current month"`
+
+**Plan review rulings (Fable, binding; they override the text above):**
+- Drop the `GET /goals` bullet: Task 5 owns goals, and `goals_out`/`goal_out` read the day themselves.
+- REST tests send the real UTC `today` (`_check_today`) and compute expected keys with `period`.
+- Fill `AssetsOut.start_day` in `read_assets`.
 
 ---
 
@@ -463,7 +488,7 @@ async def change(ctx: AppContext, day: int, today: date | None) -> ExpenseSettin
 - `pace(target, have, due, today, start_day)`
 - `overdue_months(target, have, due, today, start_day)`
 - `to_goal_out(row, accounts, today, sums, start_day)`
-- `goals_out(ctx, today)` and `goal_out(ctx, row)` read `start_day(ctx)` themselves.
+- `goals_out(ctx, today)` and `goal_out(ctx, row)` read `read_start_day(ctx)` themselves.
 
 **Steps:**
 - [ ] **Step 1: Failing tests** (start 15):
@@ -476,6 +501,9 @@ async def change(ctx: AppContext, day: int, today: date | None) -> ExpenseSettin
 - [ ] **Step 4: Run** `uv run pytest apps/expenses/tests/test_expenses_goals.py apps/expenses/tests/test_expenses_fund_spend.py -q`.
 - [ ] **Step 5: Commit.** `git commit -m "feat(expenses): funds' pace counts the user's months"`
 
+**Plan review rulings (Fable, binding; they override the text above):**
+- Replace the weak "due 14/11, seen 20/11 → overdue 1" case, which also passes with calendar code because of `max(1, gap)`. Use: due 2026-10-14, seen 2026-11-15, start 15 → `overdue_months == 2` (calendar gives 1).
+
 ---
 
 ### Task 6: pushes
@@ -486,14 +514,14 @@ async def change(ctx: AppContext, day: int, today: date | None) -> ExpenseSettin
 
 **Interfaces:**
 - `budget_warnings(budgets, today, categories, start_day)` builds the key `budget:{month}{suffix}:{cur}:{cat}:{slot}`, where `suffix = "" if start_day == 1 else f"@{start_day}"` and `month = period_of(today, start_day)`. `dailyLeft` uses `per_day_left(..., start_day)`.
-- `budget_events` reads `start_day(ctx)` once and only after the cheap early returns. Keep the "nothing is read" property when every type is off: read the day after `on` is known and before `versions`.
+- `budget_events` reads `read_start_day(ctx)` once and only after the cheap early returns. Keep the "nothing is read" property when every type is off: read the day after `on` is known and before `versions`.
 
 **Steps:**
 - [ ] **Step 1: Failing tests**
   - With start 15 and today 2026-11-16, a full warning's key is `budget:2026-11@15:VND:food:full`.
   - With start 1, the key is exactly `budget:2026-11:VND:food:full`, as today.
   - `dailyLeft` divides by the period's days left.
-  - When every type is off, `budget_events` makes no DB read. Extend the existing test of that property if there is one; otherwise assert that `start_day` is not called by monkeypatching it to raise.
+  - When every type is off, `budget_events` makes no DB read. Extend the existing test of that property if there is one; otherwise assert that `start_day` is not called by monkeypatching `read_start_day` to raise.
 - [ ] **Step 2: See them fail.**
 - [ ] **Step 3: Implement.** Change no `LIVE_PUSH_TYPES`.
 - [ ] **Step 4: Run** `uv run pytest apps/expenses/tests/test_expenses_triggers.py -q`.
@@ -548,6 +576,10 @@ async def change(ctx: AppContext, day: int, today: date | None) -> ExpenseSettin
 - [ ] **Step 4: Run** `uv run pytest apps/expenses/tests/test_expenses_tools.py apps/expenses/tests/test_expenses_ranges.py apps/expenses/tests/test_expenses_context.py apps/expenses/tests/test_expenses_lists_fit.py -q`. `lists_fit` guards the 8,000-char result cap: the new fields must still fit.
 - [ ] **Step 5: Commit.** `git commit -m "feat(expenses): tools speak the user's month and carry its days"`
 
+**Plan review rulings (Fable, binding; they override the text above):**
+- The three-row `months` test seeds one expense in each of the three periods.
+- Drop the net-worth card's `previousDay` param. `_net_worth_card` documents "exactly these 8 params", and its text stays "since last month" (spec §5.2). The tool's answer still carries `previous_day`.
+
 ---
 
 ### Task 8: the new tool `expenses.month_start_set`
@@ -597,6 +629,9 @@ async def expenses_month_start_set(ctx: AppContext, day: StartDay) -> dict:
 - [ ] **Step 4: Run** `uv run pytest apps/expenses/tests/test_expenses_tools.py apps/expenses/tests/test_expenses_chat.py -q`.
 - [ ] **Step 5: Commit.** `git commit -m "feat(expenses): expenses.month_start_set"`
 
+**Plan review rulings (Fable, binding; they override the text above):**
+- The dispatch test follows `test_dispatch_rejects_what_rest_rejects` in `test_expenses_tools.py` (`tools().expenses_month_start_set.__tool__`), not `test_expenses_chat.py`. Also add the tool to `test_every_expenses_tool_is_registered`.
+
 ---
 
 ### Task 9: evals
@@ -612,6 +647,12 @@ async def expenses_month_start_set(ctx: AppContext, day: StartDay) -> dict:
 - [ ] **Step 2: Run** `uv run python tools/evals/tool_routing.py --runs 1 --only vi-period/set vi-period/left en-period/report vi-period/income-not-set vi-income/con-lai`. The CLI's `--only` syntax is in the file's argparse. If DeepSeek answers with a credit or quota error, record "skipped: credits" in the ledger and continue.
 - [ ] **Step 3: Commit.** `git commit -m "test(evals): pay-period routing cases"`
 
+**Plan review rulings (Fable, binding; they override the text above):**
+- The command is `uv run python -m tools.evals.tool_routing --runs 1 --mongo mongodb://localhost:27041 --only <ids>`. The default port is 27031.
+- The harness cannot fix "today" (`_NOW` is real). Add `Case.start_day: int = 1`, seeded with `settings.set_start_day`.
+- For `vi-period/left`, build the `says=` check from `period_range(period_of(_NOW, 15), 15)`: the reply must contain both day numbers.
+- Use `calls=` to assert that no `month_start_set` call happens in `en-period/report` and `vi-period/income-not-set`.
+
 ---
 
 ### Task 10: codegen
@@ -626,6 +667,11 @@ async def expenses_month_start_set(ctx: AppContext, day: StartDay) -> dict:
   - No other drift.
 - [ ] **Step 3: Compile.** Run `bash /c/dev/gradle-locked.sh :apps:expenses:ui:compileDebugKotlin` (or the module's real path from `settings.gradle.kts`) and `cd web && npx tsc --noEmit`. Both pass, since nothing uses the new fields yet.
 - [ ] **Step 4: Commit.** `git commit -m "chore(codegen): pay-period models"`
+
+**Plan review rulings (Fable, binding; they override the text above):**
+- The commands: `uv run python tools/codegen/generate.py`, then `cd web && npm run gen:api && npm run typecheck`.
+- The Gradle modules are `:apps-expenses-ui` and `:platform-sdk`, so compile with `bash /c/dev/gradle-locked.sh :apps-expenses-ui:compileDebugKotlin`.
+- Codegen also generates web strings from Android `strings.xml` (`web/src/generated/strings/{en,vi}.json`).
 
 ---
 
@@ -672,6 +718,11 @@ async def expenses_month_start_set(ctx: AppContext, day: StartDay) -> dict:
 - [ ] **Step 3: Implement.** The screen passes `label = periodLabel(...)` when `startDay != 1` and both days are known, else `null`. `onLabelClick` stays `null` until Task 12 adds the sheet. Keep the motion: the label is a `FadeSwap`/`AnimatedContent` keyed by the label text.
 - [ ] **Step 4: Run** the module's `testDebugUnitTest` for the touched test classes, plus the platform sdk module's tests if `MonthSwitcher` has any.
 - [ ] **Step 5: Commit.** `git commit -m "feat(expenses-android): the server picks the month; range label"`
+
+**Plan review rulings (Fable, binding; they override the text above):**
+- The Gradle module is `:apps-expenses-ui`. Test with `bash /c/dev/gradle-locked.sh :apps-expenses-ui:testDebugUnitTest --tests '<Class>'`, and `:platform-sdk:testDebugUnitTest` for `MonthSwitcher`.
+- Opening on a chat card's month before anything has loaded: with no loaded state, load the target key as given. Clamp after the response: when `month > current_month`, reload the current month.
+- Add no new `@Preview` to `MonthSwitcher.kt`: Roborazzi records `:platform-sdk` previews on Linux Actions, which are blocked.
 
 ---
 
@@ -728,6 +779,14 @@ async def expenses_month_start_set(ctx: AppContext, day: StartDay) -> dict:
 - [ ] **Step 4: Run** the touched test classes, then record and verify the goldens the way the repo does.
 - [ ] **Step 5: Commit.** `git commit -m "feat(expenses-android): set the day the month starts"`
 
+**Plan review rulings (Fable, binding; they override the text above):**
+- **Fallback string:** pass the locale's standalone month name (`LLLL`: "Tháng 2" / "February"). The strings are vi `"%1$s sẽ bắt đầu ngày %2$d."` and en `"%1$s will start on day %2$d."`. There is no ordinal branch.
+- **No goldens** for `MonthStartSheet`. Goldens cover only `:platform-sdk` previews, recorded on blocked Linux Actions. Task 15 captures the sheet in light and dark, with 15 and with 31 selected, into `.superpowers/screens/pay-period/`. This is a recorded deviation from spec §8.
+- **More tests:**
+  - the Undo case: the snackbar action PUTs `previous_start_day`;
+  - the `budgets_from` snackbar text.
+- **After adding strings,** rerun `uv run python tools/codegen/generate.py` and commit the generated `web/src/generated/strings/{en,vi}.json`, or the drift gate fails.
+
 ---
 
 ### Task 13: Android, cards and assets wording
@@ -751,6 +810,10 @@ async def expenses_month_start_set(ctx: AppContext, day: StartDay) -> dict:
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run** the touched test classes.
 - [ ] **Step 5: Commit.** `git commit -m "feat(expenses-android): cards and net worth speak the user's month"`
+
+**Plan review rulings (Fable, binding; they override the text above):**
+- **Assets reads `AssetsOut.start_day`** (Task 3). There is no extra request and no `GET /settings` from the Assets view model.
+- **The old-build card decoder:** confirm that an old `ExpensesChatCard` reads params as a string map (`card.params.orEmpty()`), so new keys are ignored. Note the check in the report.
 
 ---
 
@@ -783,6 +846,12 @@ async def expenses_month_start_set(ctx: AppContext, day: StartDay) -> dict:
   - The fading copies stay `inert`.
 - [ ] **Step 3: Run** `npx vitest run src/apps/expenses src/platform` and `npx tsc --noEmit`, plus the repo's lint (`npm run lint` or as in gate.sh).
 - [ ] **Step 4: Commit.** `git commit -m "feat(expenses-web): the user's month, its label and setting"`
+
+**Plan review rulings (Fable, binding; they override the text above):**
+- **Strings:** use the generated keys (`web/src/generated/strings`) and add nothing by hand.
+- **No component test for the sheet.** Vitest runs in `node` and includes only `*.test.ts`. Put the sheet's state in pure functions in `expensesLogic.ts` (selection, `canSave`, note text, chip-selected) and test those. Do not add jsdom. This is a recorded deviation.
+- **Offline snapshot key:** `expenses:current` while no month was asked for, and `expenses:<key>` otherwise. The constructor's `initialMonth` is used unclamped until a response gives `current_month`. A test covers both.
+- **Stale offline copies:** after a start-day change, the offline copies of other months are stale until reloaded. That is accepted.
 
 ---
 
