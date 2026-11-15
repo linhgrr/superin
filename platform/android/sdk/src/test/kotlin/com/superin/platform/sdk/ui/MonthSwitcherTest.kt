@@ -4,6 +4,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
@@ -74,6 +76,58 @@ class MonthSwitcherTest {
     fun `the label reads the English way`() {
         compose.setContent { SuperinTheme { MonthSwitcher(YearMonth.of(2026, 10), {}, {}, canGoNext = false) } }
         compose.onNodeWithText("October 2026").assertExists()
+    }
+
+    @Test
+    fun `a given label replaces the month name and is not clickable without onLabelClick`() {
+        compose.setContent {
+            SuperinTheme { MonthSwitcher(YearMonth.of(2026, 10), {}, {}, canGoNext = false, label = "Oct 15 – Nov 14") }
+        }
+        compose.onNodeWithText("October 2026").assertDoesNotExist()
+        compose.onNodeWithText("Oct 15 – Nov 14").assertExists().assertHasNoClickAction()
+        compose.onAllNodes(isHeading()).assertCountEquals(1)
+    }
+
+    @Test
+    fun `with onLabelClick the label is a button that speaks its own description`() {
+        var taps = 0
+        compose.setContent {
+            SuperinTheme {
+                MonthSwitcher(
+                    YearMonth.of(2026, 10),
+                    {},
+                    {},
+                    canGoNext = false,
+                    label = "Oct 15 – Nov 14",
+                    onLabelClick = { taps++ },
+                    labelDescription = "Oct 15 – Nov 14, change the month's start day",
+                )
+            }
+        }
+        compose.onNodeWithContentDescription("Oct 15 – Nov 14, change the month's start day")
+            .assertHasClickAction()
+            .performClick()
+        assertEquals(1, taps)
+    }
+
+    @Test
+    fun `a label change cross-fades like a month change`() {
+        var label by mutableStateOf("Sep 15 – Oct 14")
+        compose.setContent { SuperinTheme { MonthSwitcher(YearMonth.of(2026, 9), {}, {}, true, label = label) } }
+        compose.mainClock.autoAdvance = false
+
+        compose.runOnUiThread { label = "Oct 15 – Nov 14" }
+        // As a month change: one frame composes, reading the tree lays out, the next frame starts the fade.
+        compose.mainClock.advanceTimeByFrame()
+        compose.onNodeWithText("Sep 15 – Oct 14").assertExists()
+        compose.mainClock.advanceTimeByFrame()
+        compose.onNodeWithText("Oct 15 – Nov 14").assertExists()
+        compose.onNodeWithText("Sep 15 – Oct 14").assertDoesNotExist()
+        compose.onAllNodes(isHeading()).assertCountEquals(1)
+
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        compose.onNodeWithText("Sep 15 – Oct 14").assertDoesNotExist()
     }
 
     @Test

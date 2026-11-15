@@ -75,12 +75,23 @@ class ExpenseEditorTest {
     @Test
     fun `a new expense lands in the viewed month, on its last day when that month is past`() {
         val today = LocalDate.of(2026, 10, 21)
-        assertEquals(today, newExpenseDay(YearMonth.of(2026, 10), today))
-        assertEquals(LocalDate.of(2026, 9, 30), newExpenseDay(YearMonth.of(2026, 9), today))
-        assertEquals(LocalDate.of(2024, 2, 29), newExpenseDay(YearMonth.of(2024, 2), today))
-        assertEquals(LocalDate.of(2025, 12, 31), newExpenseDay(YearMonth.of(2025, 12), today))
+        // An older server sends no last day: the calendar month's.
+        assertEquals(today, newExpenseDay(YearMonth.of(2026, 10), null, today))
+        assertEquals(LocalDate.of(2026, 9, 30), newExpenseDay(YearMonth.of(2026, 9), null, today))
+        assertEquals(LocalDate.of(2024, 2, 29), newExpenseDay(YearMonth.of(2024, 2), null, today))
+        assertEquals(LocalDate.of(2025, 12, 31), newExpenseDay(YearMonth.of(2025, 12), null, today))
         // A month past today's cannot be viewed; were it, the expense is still not in the future.
-        assertEquals(today, newExpenseDay(YearMonth.of(2026, 11), today))
+        assertEquals(today, newExpenseDay(YearMonth.of(2026, 11), null, today))
+    }
+
+    @Test
+    fun `a new expense in a past pay month lands on that month's last day`() {
+        val today = LocalDate.of(2026, 11, 20)
+        // The month starting on the 15th: October's runs Oct 15 - Nov 14.
+        val octoberEnds = LocalDate.of(2026, 11, 14)
+        assertEquals(octoberEnds, newExpenseDay(YearMonth.of(2026, 10), octoberEnds, today))
+        // The current one (Nov 15 - Dec 14) opens on today, though its key's calendar month is past.
+        assertEquals(today, newExpenseDay(YearMonth.of(2026, 11), LocalDate.of(2026, 12, 14), today))
     }
 
     @Test

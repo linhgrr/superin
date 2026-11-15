@@ -169,10 +169,13 @@ internal fun currencyOptions(currencies: List<String>, draftCurrency: String, lo
 
 /**
  * A new expense's day: today in the current month; in a past one, its last day, so the expense lands
- * in the month on screen instead of vanishing into today's.
+ * in the month on screen instead of vanishing into today's. [toDay] is that last day as the server cuts
+ * the month from the user's start day (pay-period spec §5.5); null, from an older server, is the
+ * calendar month's. Compared with today rather than by key: a month starting on the 15th is current
+ * while its key's calendar month is past.
  */
-internal fun newExpenseDay(viewed: YearMonth, today: LocalDate): LocalDate =
-    if (viewed < YearMonth.from(today)) viewed.atEndOfMonth() else today
+internal fun newExpenseDay(viewed: YearMonth, toDay: LocalDate?, today: LocalDate): LocalDate =
+    minOf(toDay ?: viewed.atEndOfMonth(), today)
 
 /**
  * The expense editor, one sheet for adding and editing, in NotesEditorSheet's shape: the draft

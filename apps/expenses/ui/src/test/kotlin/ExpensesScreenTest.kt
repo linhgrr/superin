@@ -525,6 +525,21 @@ class ExpensesScreenTest {
     }
 
     @Test
+    fun `a month that starts after the 1st shows its days in the switcher in place of the month's name`() {
+        val days = content().copy(fromDay = LocalDate.of(2026, 10, 1), toDay = LocalDate.of(2026, 10, 31))
+        var state by mutableStateOf<ScreenState<ExpensesContent>>(ScreenState.Data(days))
+        compose.setContent { ExpensesScreenUnderTest(state) }
+        // Starting on the 1st keeps the month's name, the server's days notwithstanding.
+        compose.onNodeWithText("October 2026").assertIsDisplayed()
+
+        val payday = days.copy(startDay = 15, fromDay = LocalDate.of(2026, 10, 15), toDay = LocalDate.of(2026, 11, 14))
+        state = ScreenState.Data(payday)
+
+        compose.onNode(hasText("Oct 15 – Nov 14") and isHeading()).assertIsDisplayed()
+        compose.onNodeWithText("October 2026").assertDoesNotExist()
+    }
+
+    @Test
     fun `the comparison line shows the difference with the previous month, and is absent without one`() {
         var state by mutableStateOf<ScreenState<ExpensesContent>>(
             ScreenState.Data(content(previous = listOf(total("USD", "520.30")))),

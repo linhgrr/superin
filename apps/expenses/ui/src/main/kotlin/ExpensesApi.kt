@@ -14,6 +14,9 @@ import com.superin.apps.expenses.generated.CurrencyBudget
 import com.superin.apps.expenses.generated.ExpenseIn
 import com.superin.apps.expenses.generated.ExpenseMonth
 import com.superin.apps.expenses.generated.ExpenseOut
+import com.superin.apps.expenses.generated.ExpenseSettingsChange
+import com.superin.apps.expenses.generated.ExpenseSettingsIn
+import com.superin.apps.expenses.generated.ExpenseSettingsOut
 import com.superin.apps.expenses.generated.ExpenseUpdate
 import com.superin.apps.expenses.generated.GoalDeleted
 import com.superin.apps.expenses.generated.GoalIn
@@ -46,6 +49,7 @@ private const val ACCOUNTS_PATH = "/v1/apps/expenses/accounts"
 private const val LOANS_PATH = "/v1/apps/expenses/loans"
 private const val GOALS_PATH = "/v1/apps/expenses/goals"
 private const val INCOMES_PATH = "/v1/apps/expenses/incomes"
+private const val SETTINGS_PATH = "/v1/apps/expenses/settings"
 
 // Expenses' own error codes (apps/expenses/service/api.py). The SDK maps only the platform's.
 internal val EXPENSES_MESSAGES = mapOf(
@@ -82,12 +86,22 @@ class ExpensesApi(http: PlatformHttp) {
 
     /** One month, unpaginated (<= 500 rows server-side), with its totals, the previous month's, the user's
      *  categories and every currency's budget. [today] is the device's day: it makes the current month's
-     *  per-day and pace numbers. */
-    suspend fun month(month: YearMonth, today: LocalDate): ExpenseMonth = client.get(EXPENSES_PATH) {
+     *  per-day and pace numbers. [month] is the key of a month that starts on the user's day (pay-period spec §1.1);
+     *  null asks for the user's current one, which the server works out from [today] and names in the answer. */
+    suspend fun month(month: YearMonth?, today: LocalDate): ExpenseMonth = client.get(EXPENSES_PATH) {
         url {
-            parameters.append("month", month.toString())
+            month?.let { parameters.append("month", it.toString()) }
             parameters.append("today", today.toString())
         }
+    }.body()
+
+    /** The day of the month the user's months start on, 1-31 (31 is each month's last day). */
+    suspend fun settings(): ExpenseSettingsOut = client.get(SETTINGS_PATH).body()
+
+    /** A new start day. [today] makes the answer's current month and which budgets move (spec §1.3). */
+    suspend fun putSettings(startDay: Int, today: LocalDate): ExpenseSettingsChange = client.put(SETTINGS_PATH) {
+        url { parameters.append("today", today.toString()) }
+        setBody(ExpenseSettingsIn(startDay = startDay))
     }.body()
 
     /** Every category's limit, for [month] onward. */

@@ -1,5 +1,6 @@
 package com.superin.apps.expenses
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -23,6 +24,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.time.LocalDate
+import java.time.YearMonth
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
@@ -165,5 +168,42 @@ class BudgetViewsTest {
         compose.onNodeWithText("Over $40.00", useUnmergedTree = true).assertIsDisplayed()
         // Only the overspent row says so.
         compose.onNodeWithText("Over $", substring = true, useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Composable
+    private fun Editor(startDay: Int, fromDay: LocalDate?) = SuperinTheme {
+        BudgetEditorSheet(
+            currency = "USD",
+            month = YearMonth.of(2026, 11),
+            startDay = startDay,
+            fromDay = fromDay,
+            today = LocalDate.of(2026, 11, 20),
+            budget = BUDGET,
+            categories = CATS,
+            draft = BudgetDraft.of(BUDGET, CATS),
+            onDraft = {},
+            dirty = false,
+            error = null,
+            onSave = {},
+            onTurnOff = {},
+            onManageCategories = {},
+            onDismiss = {},
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "vi-rVN")
+    fun `the editor names the month's first day when the month starts after the 1st`() {
+        compose.setContent { Editor(startDay = 15, fromDay = LocalDate.of(2026, 11, 15)) }
+
+        compose.onNodeWithText("Áp dụng từ 15 thg 11 trở đi", substring = true).assertExists()
+    }
+
+    @Test
+    @Config(qualifiers = "vi-rVN")
+    fun `the editor names the month when the month starts on the 1st`() {
+        compose.setContent { Editor(startDay = 1, fromDay = LocalDate.of(2026, 11, 1)) }
+
+        compose.onNodeWithText("Áp dụng từ Tháng 11 2026 trở đi", substring = true).assertExists()
     }
 }

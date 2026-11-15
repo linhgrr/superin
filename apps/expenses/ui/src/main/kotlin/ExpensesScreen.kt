@@ -418,7 +418,7 @@ fun ExpensesScreen(
             title = "",
             category = loaded?.categories?.firstOrNull()?.key ?: OTHER_KEY,
             // Into the month on screen: a past month's expense would otherwise land today, out of sight.
-            day = loaded?.let { newExpenseDay(it.month, today) } ?: today,
+            day = loaded?.let { newExpenseDay(it.month, it.toDay, today) } ?: today,
         )
         target = expense?.id ?: NEW_EXPENSE
         seed = start
@@ -570,7 +570,14 @@ fun ExpensesScreen(
         if (goalFor != null) closeGoal()
         // A new one in the ring's currency, dated into the month on screen (spec §4.4).
         val start = income?.let(IncomeDraft::of)
-            ?: newIncome(month.selectedCurrency, month.items.map { it.currency }, month.month, today, locale)
+            ?: newIncome(
+                month.selectedCurrency,
+                month.items.map { it.currency },
+                month.month,
+                month.toDay,
+                today,
+                locale,
+            )
         incomeFor = income?.id ?: NEW_INCOME
         incomeSeed = start
         incomeDraft = start
@@ -1076,6 +1083,9 @@ fun ExpensesScreen(
         BudgetEditorSheet(
             currency = budgetCurrency,
             month = loaded.month,
+            startDay = loaded.startDay,
+            fromDay = loaded.fromDay,
+            today = today,
             budget = budgetShown,
             categories = loaded.categories,
             draft = budgetOpen,
@@ -1258,6 +1268,7 @@ private fun LazyListScope.spendingItems(
             onNextMonth,
             content.canGoNext,
             rowMotion().padding(horizontal = Spacing.screenMargin),
+            label = remember(content, today, locale) { content.switcherLabel(today, locale) },
         )
     }
     if (empty) {

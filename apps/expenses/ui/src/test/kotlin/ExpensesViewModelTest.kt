@@ -82,6 +82,13 @@ private val INCOME_ONLY_MONTH = month(emptyList(), budgets = "[${budget("VND")}]
 
 private const val INCOME_IN = """{"amount":"20000000","currency":"VND","title":"Salary","received_on":"2026-10-05"}"""
 
+/** What this server adds to a month: its key, its days with the month starting on the 15th, and the current key. */
+private fun period(month: String, current: String): String {
+    val from = YearMonth.parse(month).atDay(15)
+    return ""","month":"$month","from_day":"$from","to_day":"${from.plusMonths(1).minusDays(1)}",""" +
+        """"start_day":15,"current_month":"$current""""
+}
+
 private fun total(currency: String, amount: String) =
     """{"currency":"$currency","total":"$amount","by_category":[{"category":"food","total":"$amount"}]}"""
 
@@ -115,8 +122,11 @@ class ExpensesViewModelTest {
 
     private fun content(vm: ExpensesViewModel) = data(vm).value
 
-    /** Answers GET ?month=YYYY-MM from [months] (an unknown month is empty) and records every request. */
-    private class Server(val months: Map<String, String> = emptyMap()) {
+    /**
+     * Answers GET ?month=YYYY-MM from [months] (an unknown month is empty) and records every request. A GET without a
+     * month answers [current]'s, as the server answers the user's current month.
+     */
+    private class Server(val months: Map<String, String> = emptyMap(), val current: String = "2026-10") {
         val log = mutableListOf<String>()
         val gets get() = log.filter { it.startsWith("GET") }
     }
@@ -127,7 +137,7 @@ class ExpensesViewModelTest {
             val query = request.url.encodedQuery.let { if (it.isEmpty()) "" else "?$it" }
             server.log += "${request.method.value} ${request.url.encodedPath}$query $body".trim()
             val answer = if (request.method == HttpMethod.Get) {
-                server.months[request.url.parameters["month"]] ?: month(emptyList())
+                server.months[request.url.parameters["month"] ?: server.current] ?: month(emptyList())
             } else {
                 writeAnswer
             }
@@ -137,17 +147,129 @@ class ExpensesViewModelTest {
     }
 
     @Test
-    fun `first load reads the current month from the injected clock`() = runTest(dispatcher) {
+    fun `an older server's month, which names none, is the injected clock's`() = runTest(dispatcher) {
         val server = Server()
         val vm = vmOver(server)
 
         vm.refresh()
         idle()
 
-        assertTrue(server.gets.single().contains("month=2026-10"))
+        assertEquals("GET $EXPENSES?today=2026-10-05", server.gets.single())
         assertEquals(oct, content(vm).month)
+        assertEquals(oct, content(vm).currentMonth)
+        assertEquals(1, content(vm).startDay)
+        assertNull(content(vm).fromDay)
         assertFalse(content(vm).canGoNext)
     }
+
+    @Test
+    fun `the first load sends no month, and the server's month and current month seed the state`() =
+        runTest(dispatcher) {
+            val server = Server(mapOf("2026-10" to month(emptyList(), tail = period("2026-10", "2026-10"))))
+            val vm = vmOver(server)
+
+            vm.refresh()
+            idle()
+
+            assertEquals("GET $EXPENSES?today=2026-10-05", server.gets.single())
+            assertEquals(oct, content(vm).month)
+            assertEquals(oct, content(vm).currentMonth)
+            assertEquals(15, content(vm).startDay)
+            assertEquals(LocalDate.of(2026, 10, 15), content(vm).fromDay)
+            assertEquals(LocalDate.of(2026, 11, 14), content(vm).toDay)
+        }
+
+    @Test
+    fun `a pay month that started last calendar month is the current one`() = runTest(dispatcher) {
+        // October 5th with the month starting on the 15th: the current month is September's (Sep 15 - Oct 14).
+        val server = Server(
+            mapOf("2026-09" to month(emptyList(), tail = period("2026-09", "2026-09"))),
+            current = "2026-09",
+        )
+        val vm = vmOver(server)
+
+        vm.refresh()
+        idle()
+
+        assertEquals(YearMonth.of(2026, 9), content(vm).month)
+        assertTrue(content(vm).isCurrentMonth)
+        assertFalse(content(vm).canGoNext)
+    }
+
+    @Test
+    fun `nextMonth from the current month asks for nothing`() = runTest(dispatcher) {
+        val server = Server(mapOf("2026-10" to month(emptyList(), tail = period("2026-10", "2026-10"))))
+        val vm = vmOver(server)
+        vm.refresh()
+        idle()
+
+        vm.nextMonth()
+        idle()
+
+        assertEquals(1, server.gets.size)
+        assertEquals(oct, content(vm).month)
+    }
+
+    @Test
+    fun `previousMonth steps the key back from the server's month`() = runTest(dispatcher) {
+        val server = Server(
+            mapOf(
+                "2026-10" to month(emptyList(), tail = period("2026-10", "2026-10")),
+                "2026-09" to month(emptyList(), tail = period("2026-09", "2026-10")),
+            ),
+        )
+        val vm = vmOver(server)
+        vm.refresh()
+        idle()
+
+        vm.previousMonth()
+        idle()
+
+        assertEquals("GET $EXPENSES?month=2026-09&today=2026-10-05", server.gets.last())
+        assertEquals(YearMonth.of(2026, 9), content(vm).month)
+        assertEquals(LocalDate.of(2026, 9, 15), content(vm).fromDay)
+        assertTrue(content(vm).canGoNext)
+    }
+
+    @Test
+    fun `showMonth clamps to the loaded current month, not the calendar's`() = runTest(dispatcher) {
+        val server = Server(
+            mapOf("2026-09" to month(emptyList(), tail = period("2026-09", "2026-09"))),
+            current = "2026-09",
+        )
+        val vm = vmOver(server)
+        vm.refresh()
+        idle()
+
+        // A card dated October 5th names 2026-10, which has not begun for a month starting on the 15th.
+        vm.showMonth(oct)
+        idle()
+
+        assertEquals(1, server.gets.size)
+        assertEquals(YearMonth.of(2026, 9), content(vm).month)
+    }
+
+    @Test
+    fun `a card's month asked before any load is loaded as given, then clamped to the server's current month`() =
+        runTest(dispatcher) {
+            val server = Server(
+                mapOf(
+                    "2026-10" to month(emptyList(), tail = period("2026-10", "2026-09")),
+                    "2026-09" to month(emptyList(), tail = period("2026-09", "2026-09")),
+                ),
+                current = "2026-09",
+            )
+            val vm = vmOver(server)
+
+            vm.showMonth(oct)
+            idle()
+
+            assertEquals(
+                listOf("GET $EXPENSES?month=2026-10&today=2026-10-05", "GET $EXPENSES?month=2026-09&today=2026-10-05"),
+                server.gets,
+            )
+            assertEquals(YearMonth.of(2026, 9), content(vm).month)
+        }
 
     @Test
     fun `the selected currency defaults to the one with the most expenses`() = runTest(dispatcher) {
@@ -223,8 +345,12 @@ class ExpensesViewModelTest {
         idle()
 
         assertEquals(
-            listOf("2026-10", "2026-09", "2026-10"),
-            server.gets.map { it.substringAfter("month=").take(7) },
+            listOf(
+                "GET $EXPENSES?today=2026-10-05",
+                "GET $EXPENSES?month=2026-09&today=2026-10-05",
+                "GET $EXPENSES?month=2026-10&today=2026-10-05",
+            ),
+            server.gets,
         )
     }
 
@@ -232,12 +358,14 @@ class ExpensesViewModelTest {
     fun `showMonth clamps a future month to the current one`() = runTest(dispatcher) {
         val server = Server()
         val vm = vmOver(server)
+        vm.refresh()
+        idle()
 
         vm.showMonth(YearMonth.of(2027, 1))
         idle()
 
         assertEquals(oct, content(vm).month)
-        assertTrue(server.gets.single().contains("month=2026-10"))
+        assertEquals(1, server.gets.size)
     }
 
     @Test
@@ -308,7 +436,7 @@ class ExpensesViewModelTest {
     fun `a failed month switch leaves the month matching what is on screen`() = runTest(dispatcher) {
         val gets = mutableListOf<String>()
         val http = platformHttp(dispatcher) { request ->
-            val m = request.url.parameters["month"]!!
+            val m = request.url.parameters["month"] ?: "2026-10"
             gets += m
             if (m == "2026-10") {
                 respond(month(listOf(row("1", "1"))), HttpStatusCode.OK, JSON_HEADERS)
@@ -543,10 +671,41 @@ class ExpensesViewModelTest {
         vm.refresh()
         idle()
 
-        assertEquals("GET $EXPENSES?month=2026-10&today=2026-10-05", server.gets.single())
+        assertEquals("GET $EXPENSES?today=2026-10-05", server.gets.single())
         assertEquals("VND", content(vm).budgets.single().currency)
         assertEquals("VND", content(vm).selectedCurrency)
         assertEquals("3000000", content(vm).selectedBudget?.totalLimit)
+    }
+
+    @Test
+    fun `the start day is read, and a new one PUT with the device's day`() = runTest(dispatcher) {
+        val log = mutableListOf<String>()
+        val http = platformHttp(dispatcher) { request ->
+            val body = request.body.toByteArray().decodeToString()
+            log += "${request.method.value} ${request.url.encodedPath}?${request.url.encodedQuery} $body".trim()
+            val answer = if (request.method == HttpMethod.Get) {
+                """{"start_day":1}"""
+            } else {
+                """{"start_day":15,"previous_start_day":1,"current_month":"2026-09","from_day":"2026-09-15",""" +
+                    """"to_day":"2026-10-14","budgets_from":[{"currency":"VND","from_day":"2026-10-15"}]}"""
+            }
+            respond(answer, HttpStatusCode.OK, JSON_HEADERS)
+        }
+        val api = ExpensesApi(http)
+
+        val read = api.settings()
+        val change = api.putSettings(15, LocalDate.of(2026, 10, 5))
+
+        assertEquals(1, read.startDay)
+        assertEquals(
+            listOf(
+                "GET /v1/apps/expenses/settings?",
+                """PUT /v1/apps/expenses/settings?today=2026-10-05 {"start_day":15}""",
+            ),
+            log,
+        )
+        assertEquals("2026-09", change.currentMonth)
+        assertEquals("2026-10-15", change.budgetsFrom.single().fromDay)
     }
 
     @Test
@@ -560,7 +719,7 @@ class ExpensesViewModelTest {
         val getsBefore = server.gets.size
         var saved = false
 
-        vm.saveBudget("VND", mapOf("food" to "3000000", "other" to "0")) { saved = true }
+        vm.saveBudget("VND", mapOf("food" to "3000000", "other" to "0"), YearMonth.of(2026, 9)) { saved = true }
         idle()
 
         assertEquals(

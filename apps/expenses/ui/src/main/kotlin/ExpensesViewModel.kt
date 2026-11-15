@@ -54,6 +54,11 @@ data class ExpensesContent(
     // Each currency's four figures; null only from a server older than Phase 4, which has no /incomes, so the screen
     // then shows no month card at all (spec §4.2).
     val figures: List<MonthFigures>? = null,
+    // The day the user's months start on (pay-period spec §1); 1 from a server that has no such setting.
+    val startDay: Int = 1,
+    // The month's first and last day, the last inclusive; null from a server older than the start day.
+    val fromDay: LocalDate? = null,
+    val toDay: LocalDate? = null,
 ) {
     // A chip per currency the server budgets for: spent this month or last, or with an active budget.
     val currencies: List<String> get() = budgets.map { it.currency }
@@ -69,7 +74,8 @@ class ExpensesViewModel(private val api: ExpensesApi, private val today: () -> L
     private val _state = MutableStateFlow<ScreenState<ExpensesContent>>(ScreenState.Loading)
     val state: StateFlow<ScreenState<ExpensesContent>> = _state
 
-    private var month: YearMonth = YearMonth.from(today())
+    // Null until the first answer names it: the server works out the current month from the user's start day.
+    private var month: YearMonth? = null
     private var chosenCurrency: String? = null
 
     // Cancelled by every newer load or mutation, so a slower, older GET can never land last.
@@ -108,16 +114,25 @@ class ExpensesViewModel(private val api: ExpensesApi, private val today: () -> L
         load(reload = false)
     }
 
+    /**
+     * Clamped to the loaded current month, which the user's start day may put a calendar month behind today's. With
+     * nothing loaded yet (a chat card's month on arrival) the key goes out as given, and the answer clamps it.
+     */
     fun showMonth(target: YearMonth) {
-        val clamped = minOf(target, YearMonth.from(today()))
+        val current = (state.value as? ScreenState.Data)?.value?.currentMonth
+        val clamped = current?.let { minOf(target, it) } ?: target
         if (clamped == month && state.value is ScreenState.Data) return
         month = clamped
         refresh()
     }
 
-    fun previousMonth() = showMonth(month.minusMonths(1))
+    fun previousMonth() {
+        month?.let { showMonth(it.minusMonths(1)) }
+    }
 
-    fun nextMonth() = showMonth(month.plusMonths(1))
+    fun nextMonth() {
+        month?.let { showMonth(it.plusMonths(1)) }
+    }
 
     fun selectCurrency(code: String) {
         chosenCurrency = code
@@ -152,15 +167,11 @@ class ExpensesViewModel(private val api: ExpensesApi, private val today: () -> L
     fun restoreCategory(deleted: CategoryDeleted) = mutate(onSuccess = {}) { api.restoreCategory(deleted) }
 
     /**
-     * Every category's limit from [month] onward (spec §2.3): the viewed month by default. Undo
+     * Every category's limit from [month] onward (spec §2.3). The screen passes the month on screen; Undo
      * passes the month the budget was turned off in, which the user may since have stepped away from.
      */
-    fun saveBudget(
-        currency: String,
-        limits: Map<String, String>,
-        month: YearMonth = this.month,
-        onSuccess: () -> Unit = {},
-    ) = mutate(onSuccess) { api.putBudget(currency, month, BudgetIn(limits = limits)) }
+    fun saveBudget(currency: String, limits: Map<String, String>, month: YearMonth, onSuccess: () -> Unit = {}) =
+        mutate(onSuccess) { api.putBudget(currency, month, BudgetIn(limits = limits)) }
 
     /**
      * Off from [month] onward. [onOff] gets the limits DELETE returned; Undo saves exactly those back
@@ -186,7 +197,16 @@ class ExpensesViewModel(private val api: ExpensesApi, private val today: () -> L
         val target = month
         loadJob = launchGuarded(reload) {
             try {
-                show(target, api.month(target, today()))
+                var asked = target
+                var page = api.month(asked, today())
+                // A card's month asked before anything loaded can lie past the user's current one: read that instead.
+                if (page.key(asked) > page.current()) {
+                    asked = page.current()
+                    page = api.month(asked, today())
+                }
+                val shown = page.key(asked)
+                month = shown
+                show(shown, page.current(), page)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -210,8 +230,15 @@ class ExpensesViewModel(private val api: ExpensesApi, private val today: () -> L
         }
     }
 
+    // The month an answer is for. It names it, the first load's too; a server older than the start day names none and
+    // read the calendar month asked for, or today's.
+    private fun ExpenseMonth.key(asked: YearMonth?): YearMonth =
+        this.month?.let(YearMonth::parse) ?: asked ?: YearMonth.from(today())
+
+    private fun ExpenseMonth.current(): YearMonth = currentMonth?.let(YearMonth::parse) ?: YearMonth.from(today())
+
     // Not `apply`: a member by that name would shadow the stdlib scope function in this class.
-    private fun show(target: YearMonth, page: ExpenseMonth) {
+    private fun show(shown: YearMonth, current: YearMonth, page: ExpenseMonth) {
         val currencies = page.budgets.map { it.currency }
         val selected = chosenCurrency?.takeIf { it in currencies }
             ?: page.items.groupingBy { it.currency }.eachCount().maxByOrNull { it.value }?.key
@@ -220,8 +247,8 @@ class ExpensesViewModel(private val api: ExpensesApi, private val today: () -> L
             ?: page.budgets.firstOrNull { it.active }?.currency
             ?: currencies.firstOrNull()
         val content = ExpensesContent(
-            target,
-            YearMonth.from(today()),
+            shown,
+            current,
             page.items,
             page.totals,
             page.previousTotals,
@@ -232,6 +259,9 @@ class ExpensesViewModel(private val api: ExpensesApi, private val today: () -> L
             funds = page.funds.orEmpty(),
             incomes = page.incomes.orEmpty(),
             figures = page.figures,
+            startDay = page.startDay ?: 1,
+            fromDay = page.fromDay?.let(LocalDate::parse),
+            toDay = page.toDay?.let(LocalDate::parse),
         )
         // Keep an error a mutation raised while this load was in flight.
         _state.update { ScreenState.Data(content, error = (it as? ScreenState.Data)?.error) }
