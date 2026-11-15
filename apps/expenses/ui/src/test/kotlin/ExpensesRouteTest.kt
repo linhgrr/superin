@@ -102,12 +102,14 @@ class ExpensesRouteTest {
         }
         val today = { LocalDate.of(2026, 11, 16) }
         val vm = ExpensesViewModel(ExpensesApi(http), today)
+        val assets = AssetsViewModel(ExpensesApi(http), today)
+        val funds = FundsViewModel(ExpensesApi(http), today)
         compose.setContent {
             SuperinTheme {
                 ExpensesRoute(
                     vm,
-                    AssetsViewModel(ExpensesApi(http), today),
-                    FundsViewModel(ExpensesApi(http), today),
+                    assets,
+                    funds,
                     editExpenseId = "e1",
                     editMonth = YearMonth.of(2026, 11),
                     openBudget = null,
