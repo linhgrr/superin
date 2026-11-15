@@ -1,4 +1,4 @@
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Annotated
 
@@ -80,7 +80,7 @@ from .models import (
     to_mongo,
     to_out,
 )
-from .period import period_range, previous_month
+from .period import period_of, period_range, previous_month
 from .settings import change as change_start_day
 from .settings import read_start_day
 
@@ -147,9 +147,14 @@ async def undo_remove_category(key: CategoryPath, body: CategoryDeleted, ctx: Ap
 
 
 @router.get("/expenses", response_model=ExpenseMonth)
-async def read_month(month: MonthQuery, ctx: AppContext = Ctx, today: date | None = None) -> ExpenseMonth:
+async def read_month(month: MonthQuery | None = None, ctx: AppContext = Ctx, today: date | None = None) -> ExpenseMonth:
     _check_today(today)
     day = await read_start_day(ctx)
+    if month is None:
+        # No month names the user's current one, which only the device's day can say.
+        if today is None:
+            raise AppError("expenses_bad_day", status_code=422)
+        month = period_of(today, day)
     start, end = period_range(month, day)
     rows = (
         await ctx.repo(Expense)
@@ -173,6 +178,11 @@ async def read_month(month: MonthQuery, ctx: AppContext = Ctx, today: date | Non
         funds=[fund_option(g) for g in goals],
         incomes=[to_income_out(r) for r in await month_incomes(ctx, start, end, MONTH_CAP)],
         figures=figures,
+        month=month,
+        from_day=start,
+        to_day=end - timedelta(days=1),
+        start_day=day,
+        current_month=period_of(today, day) if today else None,
     )
 
 

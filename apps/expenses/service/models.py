@@ -463,6 +463,13 @@ class ExpenseMonth(BaseModel):
     # server always fills both; None is only an older server's, which the clients read as no month card at all.
     incomes: list[IncomeOut] | None = None
     figures: list[MonthFigures] | None = None
+    # The month the read answers, its days (to_day inclusive), the user's start day and the month `today` falls in
+    # (pay-period spec §2.4). None only from an older server.
+    month: str | None = None
+    from_day: date | None = None
+    to_day: date | None = None
+    start_day: int | None = None
+    current_month: str | None = None
 
 
 class AccountIn(BaseModel):
