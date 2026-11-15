@@ -71,11 +71,8 @@ from .ledger import (
     CurrencyNet,
     figures_of,
     month_budgets,
-    month_of,
-    month_range,
     month_totals,
     net_worth,
-    previous_month,
     totals,
     totals_between,
 )
@@ -115,6 +112,8 @@ from .models import (
     to_mongo,
     to_out,
 )
+from .period import period_of, period_range, previous_month
+from .settings import read_start_day
 
 # Wave 2 part 1 (capture smarts spec §1): the model always names the currency, judged from raw counts; the server
 # never decides or asks. Each tool appends how its own wrong currency is fixed.
@@ -267,14 +266,15 @@ async def _card(ctx: AppContext, expense: Expense, event: str, category: Expense
     # Plugin-owned keys, read only by Expenses' own ChatCard (apps/expenses/ui). Data and
     # codes, never prose: the client words "This month on food" in the user's language.
     # A fund's expense is outside the budget (spec §4.5, ruling 7): its card has no limit line.
-    month = month_of(expense.spent_on)
+    start_day = await read_start_day(ctx)
+    month = period_of(expense.spent_on, start_day)
     from_fund = expense.fund is not None
     limits = None if from_fund else active_limits(await versions(ctx, expense.currency), expense.currency, month)
     # The budget's figure against the limit; without a limit, the category's whole month, as the list shows it.
     month_total = next(
         (
             cat.total
-            for cur in await totals(ctx, month, budgeted=limits is not None)
+            for cur in await totals(ctx, month, start_day, budgeted=limits is not None)
             if cur.currency == expense.currency
             for cat in cur.by_category
             if cat.category == expense.category
@@ -299,11 +299,11 @@ async def _card(ctx: AppContext, expense: Expense, event: str, category: Expense
     }
 
 
-def _month(ctx: AppContext, month: str | None) -> str | None:
+def _month(ctx: AppContext, month: str | None, start_day: int) -> str | None:
     if month is not None:
         return month
     today = _today(ctx)
-    return month_of(today) if today else None
+    return period_of(today, start_day) if today else None
 
 
 def _fund_candidate(row: ExpenseGoal) -> dict:
@@ -412,10 +412,11 @@ async def expenses_list(
     elif day is not None:
         start, end = day, day + timedelta(days=1)
     else:
-        month = _month(ctx, month)
+        start_day = await read_start_day(ctx)
+        month = _month(ctx, month, start_day)
         if month is None:
             return {"error": "timezone_unknown"}
-        start, end = month_range(month)
+        start, end = period_range(month, start_day)
     clauses = [Expense.spent_on >= start, Expense.spent_on < end]
     if category is not None:
         row, missing = await _resolve(ctx, category)
@@ -479,17 +480,18 @@ async def expenses_summary(
         return refused
     if from_day is not None or to_day is not None:
         return await _summary_between(ctx, from_day, to_day)
-    month = _month(ctx, month)
+    start_day = await read_start_day(ctx)
+    month = _month(ctx, month, start_day)
     if month is None:
         return {"error": "timezone_unknown"}
     previous = previous_month(month)
     return {
         "month": month,
-        "totals": [t.model_dump(mode="json") for t in await totals(ctx, month)],
+        "totals": [t.model_dump(mode="json") for t in await totals(ctx, month, start_day)],
         "previous_month": previous,
-        "previous_totals": [t.model_dump(mode="json") for t in await totals(ctx, previous)],
+        "previous_totals": [t.model_dump(mode="json") for t in await totals(ctx, previous, start_day)],
         # Phase 4 spec §5.1: the four figures per currency, fund_spent included, as the month read answers them.
-        "figures": [f.model_dump(mode="json") for f in await figures_of(ctx, month)],
+        "figures": [f.model_dump(mode="json") for f in await figures_of(ctx, month, start_day)],
     }
 
 
@@ -505,8 +507,9 @@ async def _summary_between(ctx: AppContext, from_day: date | None, to_day: date 
         "totals": [t.model_dump(mode="json") for t in await totals_between(ctx, start, end)],
         "income": [{"currency": c, "amount": str(a)} for c, a in sorted(income.items())],
     }
-    if month_of(start) != month_of(end - timedelta(days=1)):
-        out["months"] = await month_totals(ctx, start, end)
+    start_day = await read_start_day(ctx)
+    if period_of(start, start_day) != period_of(end - timedelta(days=1), start_day):
+        out["months"] = await month_totals(ctx, start, end, start_day)
     return out
 
 
@@ -699,8 +702,8 @@ def _budget_card(b: CurrencyBudget) -> dict:
     }
 
 
-async def _budget_of(ctx: AppContext, currency: str, month: str) -> CurrencyBudget | None:
-    return next((b for b in await month_budgets(ctx, month, _today(ctx)) if b.currency == currency), None)
+async def _budget_of(ctx: AppContext, currency: str, month: str, start_day: int) -> CurrencyBudget | None:
+    return next((b for b in await month_budgets(ctx, month, start_day, _today(ctx)) if b.currency == currency), None)
 
 
 @tool(
@@ -712,11 +715,12 @@ async def _budget_of(ctx: AppContext, currency: str, month: str) -> CurrencyBudg
     read_only=True,
 )
 async def expenses_budget(ctx: AppContext, currency: Currency | None = None, month: Month | None = None) -> dict:
-    month = _month(ctx, month)
+    start_day = await read_start_day(ctx)
+    month = _month(ctx, month, start_day)
     if month is None:
         return {"error": "timezone_unknown"}
     names = _names(await user_categories(ctx))
-    found = [b for b in await month_budgets(ctx, month, _today(ctx)) if currency in (None, b.currency)]
+    found = [b for b in await month_budgets(ctx, month, start_day, _today(ctx)) if currency in (None, b.currency)]
     return {"month": month, "budgets": [_named(b, names) for b in found]}
 
 
@@ -734,7 +738,8 @@ async def expenses_budget(ctx: AppContext, currency: Currency | None = None, mon
 async def expenses_budget_set(
     ctx: AppContext, currency: Currency, limits: dict[CategoryKey, Limit], month: Month | None = None
 ) -> dict:
-    month = _month(ctx, month)
+    start_day = await read_start_day(ctx)
+    month = _month(ctx, month, start_day)
     if month is None:
         return {"error": "timezone_unknown"}
     rows = await user_categories(ctx)
@@ -747,7 +752,7 @@ async def expenses_budget_set(
     missing = [r.key for r in rows if r.key not in chosen]
     if missing:
         # The server holds this line, not the description (wave-2 lesson): nothing half-set is ever saved.
-        budget = await _budget_of(ctx, currency, month)
+        budget = await _budget_of(ctx, currency, month, start_day)
         if budget is None:
             known: dict = {}
         elif budget.active:
@@ -761,7 +766,7 @@ async def expenses_budget_set(
             "names": {k: names[k] for k in missing},
         }
     await write_limits(ctx, currency, month, chosen)
-    budget = await _budget_of(ctx, currency, month)
+    budget = await _budget_of(ctx, currency, month, start_day)
     out = _named(budget, _names(rows))
     out["display"] = _budget_card(budget)
     return out
@@ -776,7 +781,7 @@ async def expenses_budget_set(
 async def expenses_budget_off(
     ctx: AppContext, currency: Currency, month: Month | None = None, confirm: str | None = None
 ) -> dict:
-    month = _month(ctx, month)
+    month = _month(ctx, month, await read_start_day(ctx))
     if month is None:
         return {"error": "timezone_unknown"}
     if active_limits(await versions(ctx, currency), currency, month) is None:
@@ -904,7 +909,8 @@ def _net_today(ctx: AppContext) -> date:
 
 async def _card_after_write(ctx: AppContext, row: ExpenseAccount, event: str) -> dict:
     """The card after a write, or {"error": "account_not_found"} when the account vanished meanwhile."""
-    n = next((n for n in await net_worth(ctx, _net_today(ctx)) if n.currency == row.currency), None)
+    nets = await net_worth(ctx, _net_today(ctx), await read_start_day(ctx))
+    n = next((n for n in nets if n.currency == row.currency), None)
     if n is None:
         return {"error": "account_not_found"}
     return _net_worth_card(n, event, row)
@@ -921,7 +927,7 @@ async def _card_after_write(ctx: AppContext, row: ExpenseAccount, event: str) ->
     read_only=True,
 )
 async def expenses_net_worth(ctx: AppContext, currency: Currency | None = None) -> dict:
-    nets = await net_worth(ctx, _net_today(ctx))
+    nets = await net_worth(ctx, _net_today(ctx), await read_start_day(ctx))
     if not nets:
         return {"currencies": []}
     shown = next((n for n in nets if n.currency == currency), nets[0])
@@ -1728,7 +1734,8 @@ _INCOME = (
 
 async def _income_left(ctx: AppContext, row) -> str:
     """The month's Left in the income's currency, after it (spec §5.2)."""
-    figures = await figures_of(ctx, month_of(row.received_on))
+    start_day = await read_start_day(ctx)
+    figures = await figures_of(ctx, period_of(row.received_on, start_day), start_day)
     return next((f"{f.left:f}" for f in figures if f.currency == row.currency), f"{row.amount:f}")
 
 
@@ -1806,10 +1813,11 @@ async def _income_miss(ctx: AppContext) -> dict:
     read_only=True,
 )
 async def expenses_incomes(ctx: AppContext, month: Month | None = None) -> dict:
-    month = _month(ctx, month)
+    start_day = await read_start_day(ctx)
+    month = _month(ctx, month, start_day)
     if month is None:
         return {"error": "timezone_unknown"}
-    start, end = month_range(month)
+    start, end = period_range(month, start_day)
     rows = await month_incomes(ctx, start, end, INCOME_LIST_CAP)
     total = await count_incomes(ctx, start, end)
     return fit(

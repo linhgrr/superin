@@ -8,6 +8,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from server.sdk import AppContext
+
 EXPENSES = "/v1/apps/expenses/expenses"
 INCOMES = "/v1/apps/expenses/incomes"
 GOALS = "/v1/apps/expenses/goals"
@@ -276,6 +278,59 @@ async def test_month_figures_are_plain_and_sorted_and_into_funds_reads_each_cont
         SimpleNamespace(amount=Decimal("5"), date=date(2026, 10, 31)),
         SimpleNamespace(amount=Decimal("7"), date=date(2026, 11, 1)),
     ]
-    assert lg.into_funds([SimpleNamespace(currency="VND", contributions=contributions)], "2026-10") == {
+    assert lg.into_funds([SimpleNamespace(currency="VND", contributions=contributions)], "2026-10", 1) == {
         "VND": Decimal("5")
     }
+    # Under a start day of 15, "2026-10" is 15/10..14/11: both contributions are in it.
+    assert lg.into_funds([SimpleNamespace(currency="VND", contributions=contributions)], "2026-10", 15) == {
+        "VND": Decimal("12")
+    }
+
+
+# Pay-period spec §2.1-§2.2: the ledger cuts its sums by the user's month. A start day of 15 is passed straight in, as
+# every entry point passes the one it read.
+
+
+def zoned(user_id: str) -> AppContext:
+    return AppContext(user_id=user_id, app_id="expenses", timezone="Asia/Ho_Chi_Minh")
+
+
+async def test_the_14th_is_the_month_before_under_a_start_of_15(expenses_client, expenses_user):
+    await spend(expenses_client, "100", day="2026-11-14")
+    await spend(expenses_client, "200", day="2026-11-15")
+    c = zoned(expenses_user)
+    [october] = await ledger().totals(c, "2026-10", 15)
+    [november] = await ledger().totals(c, "2026-11", 15)
+    assert (october.total, november.total) == (Decimal(100), Decimal(200))
+    [calendar] = await ledger().totals(c, "2026-11", 1)
+    assert calendar.total == Decimal(300)
+
+
+async def test_an_income_on_the_14th_is_the_month_befores_figure(expenses_client, expenses_user):
+    await income(expenses_client, received_on="2026-11-14")
+    [october] = await ledger().figures_of(zoned(expenses_user), "2026-10", 15)
+    assert (october.currency, october.income) == ("VND", Decimal(20000000))
+    assert await ledger().figures_of(zoned(expenses_user), "2026-11", 15) == []
+
+
+async def test_month_totals_split_a_span_by_the_users_months_clipped_to_it(expenses_client, expenses_user):
+    await spend(expenses_client, "10", day="2026-10-10")
+    await spend(expenses_client, "20", day="2026-10-20")
+    await spend(expenses_client, "0.05", day="2026-11-20")
+    await spend(expenses_client, "0.10", day="2026-11-20")
+    rows = await ledger().month_totals(zoned(expenses_user), date(2026, 10, 1), date(2026, 12, 1), 15)
+    assert rows == [
+        {"month": "2026-09", "from_day": "2026-10-01", "to_day": "2026-10-14", "currency": "VND", "total": "10"},
+        {"month": "2026-10", "from_day": "2026-10-15", "to_day": "2026-11-14", "currency": "VND", "total": "20"},
+        {"month": "2026-11", "from_day": "2026-11-15", "to_day": "2026-11-30", "currency": "VND", "total": "0.15"},
+    ]
+
+
+async def test_the_suggestion_reads_last_month_by_the_users_month(expenses_client, expenses_user):
+    # Plan review ruling: under 15, the suggestion for "2026-11" comes from the spending of 15/10..14/11.
+    for amount, day in [("100000", "2026-10-14"), ("200000", "2026-10-15"), ("300000", "2026-11-14")]:
+        await spend(expenses_client, amount, day=day)
+    await spend(expenses_client, "400000", day="2026-11-15")
+    [vnd] = await ledger().month_budgets(zoned(expenses_user), "2026-11", 15, None)
+    assert not vnd.active and vnd.total_spent == Decimal(400000)
+    assert vnd.suggested["food"] == Decimal(500000) and vnd.previous_spent == {"food": Decimal(500000)}

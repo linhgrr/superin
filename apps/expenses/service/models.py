@@ -647,6 +647,9 @@ class MonthNet(BaseModel):
     month: str
     # None while nothing in this currency has a snapshot or a loan dated by the month's end (spec §2).
     net: Money | None
+    # The point's date: the user's month's last day, or today for the current month (pay-period spec §2.5). Response
+    # only; None only from an older server.
+    day: date | None = None
 
 
 class AssetsOut(BaseModel):
@@ -668,6 +671,8 @@ class AssetsOut(BaseModel):
     loans: list[LoanOut]
     # Every person on any of the user's loans, once each, newest first: the loan sheet's suggestions.
     people: list[str]
+    # The user's month start day the points were cut by (pay-period spec §2.5). None only from an older server.
+    start_day: int | None = None
 
 
 class GoalsOut(BaseModel):

@@ -186,9 +186,10 @@ async def test_amount_schema_is_a_string_in_both_directions(expenses_client):
 
 async def test_previous_month_and_range_helpers(expenses_client):
     # Through sys.modules, as apps/todo/tests/test_todo.py does: the loader imports the plugin
-    # as superin_apps.expenses.service once the app (the fixture) is up.
-    ledger = sys.modules["superin_apps.expenses.service.ledger"]
-    assert ledger.previous_month("2026-01") == "2025-12"
-    assert ledger.previous_month("2026-10") == "2026-09"
-    assert ledger.month_range("2026-12") == (date(2026, 12, 1), date(2027, 1, 1))
-    assert ledger.month_of(date(2026, 3, 9)) == "2026-03"
+    # as superin_apps.expenses.service once the app (the fixture) is up. ledger's calendar helpers moved to period.py
+    # (pay-period spec §1.1); under a start day of 1 they are the calendar month's.
+    period = sys.modules["superin_apps.expenses.service.period"]
+    assert period.previous_month("2026-01") == "2025-12"
+    assert period.previous_month("2026-10") == "2026-09"
+    assert period.period_range("2026-12", 1) == (date(2026, 12, 1), date(2027, 1, 1))
+    assert period.period_of(date(2026, 3, 9), 1) == "2026-03"

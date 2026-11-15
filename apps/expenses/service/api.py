@@ -43,7 +43,7 @@ from .goals import (
     user_goals,
 )
 from .incomes import create_income, delete_income, edit_income, month_incomes, restore_income, to_income_out
-from .ledger import assets_out, figures_of, month_budgets, month_range, previous_month, totals
+from .ledger import assets_out, figures_of, month_budgets, totals
 from .loans import create_loan, delete_loan, edit_loan, find_loan, repay, restore_loan, to_loan_out
 from .models import (
     MONTH_PATTERN,
@@ -80,6 +80,7 @@ from .models import (
     to_mongo,
     to_out,
 )
+from .period import period_range, previous_month
 from .settings import change as change_start_day
 from .settings import read_start_day
 
@@ -148,7 +149,8 @@ async def undo_remove_category(key: CategoryPath, body: CategoryDeleted, ctx: Ap
 @router.get("/expenses", response_model=ExpenseMonth)
 async def read_month(month: MonthQuery, ctx: AppContext = Ctx, today: date | None = None) -> ExpenseMonth:
     _check_today(today)
-    start, end = month_range(month)
+    day = await read_start_day(ctx)
+    start, end = period_range(month, day)
     rows = (
         await ctx.repo(Expense)
         .find(Expense.spent_on >= start, Expense.spent_on < end)
@@ -156,10 +158,10 @@ async def read_month(month: MonthQuery, ctx: AppContext = Ctx, today: date | Non
         .limit(MONTH_CAP)
         .to_list()
     )
-    current, previous = await totals(ctx, month), await totals(ctx, previous_month(month))
+    current, previous = await totals(ctx, month, day), await totals(ctx, previous_month(month), day)
     goals = await user_goals(ctx)
     names = names_of(goals)
-    figures = await figures_of(ctx, month, every=current, goals=goals)
+    figures = await figures_of(ctx, month, day, every=current, goals=goals)
     return ExpenseMonth(
         items=[to_out(r, names) for r in rows],
         totals=current,
@@ -167,7 +169,7 @@ async def read_month(month: MonthQuery, ctx: AppContext = Ctx, today: date | Non
         categories=[to_category_out(r) for r in await user_categories(ctx)],
         custom_categories=custom_categories_on(),
         # Every currency with a figure has a chip, an income-only one included (Phase 4 spec §2, ruling 5).
-        budgets=await month_budgets(ctx, month, today, also=[f.currency for f in figures]),
+        budgets=await month_budgets(ctx, month, day, today, also=[f.currency for f in figures]),
         funds=[fund_option(g) for g in goals],
         incomes=[to_income_out(r) for r in await month_incomes(ctx, start, end, MONTH_CAP)],
         figures=figures,
@@ -181,7 +183,7 @@ async def put_budget(
     keys = [r.key for r in await user_categories(ctx)]
     check_limits(keys, body.limits)
     await write_limits(ctx, currency, month, {k: body.limits[k] for k in keys})
-    return next(b for b in await month_budgets(ctx, month, None) if b.currency == currency)
+    return next(b for b in await month_budgets(ctx, month, await read_start_day(ctx), None) if b.currency == currency)
 
 
 @router.delete("/budgets/{currency}", response_model=BudgetIn)
@@ -241,7 +243,7 @@ async def restore_expense(expense_id: ExpenseId, body: ExpenseIn, ctx: AppContex
 async def read_assets(ctx: AppContext = Ctx, currency: CurrencyQuery = None, today: date | None = None) -> AssetsOut:
     # `today` dates the last point; without one the server's UTC date stands in.
     _check_today(today)
-    return await assets_out(ctx, currency, today or datetime.now(UTC).date())
+    return await assets_out(ctx, currency, today or datetime.now(UTC).date(), await read_start_day(ctx))
 
 
 @router.post("/accounts", response_model=AccountOut, status_code=201)

@@ -181,7 +181,8 @@ async def test_creating_an_account_writes_its_first_snapshot_and_the_assets_read
     assert page["currencies"] == ["VND"] and page["currency"] == "VND"
     assert (page["net"], page["assets_total"], page["debts_total"]) == ("8000000", "10000000", "2000000")
     assert page["change_vs_last_month"] is None
-    assert page["months"][-1] == {"month": f"{t:%Y-%m}", "net": "8000000"}
+    assert page["months"][-1] == {"month": f"{t:%Y-%m}", "net": "8000000", "day": t.isoformat()}
+    assert page["start_day"] == 1
     assert len(page["months"]) == 12 and all(p["net"] is None for p in page["months"][:-1])
     assert [a["name"] for a in page["accounts"]] == ["VCB", "Visa"]
 

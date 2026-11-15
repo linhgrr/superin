@@ -147,10 +147,12 @@ async def test_summary_over_two_months_has_exact_totals_months_and_income(expens
     assert (out["from_day"], out["to_day"]) == ("2026-09-01", "2026-10-05")
     assert [(x["currency"], x["total"]) for x in out["totals"]] == [("USD", "4.50"), ("VND", "600")]
     assert out["income"] == [{"currency": "USD", "amount": "20"}, {"currency": "VND", "amount": "5000"}]
+    # Each month's days, clipped to the span (pay-period spec §2.1).
+    sep, oct_ = {"from_day": "2026-09-01", "to_day": "2026-09-30"}, {"from_day": "2026-10-01", "to_day": "2026-10-05"}
     assert out["months"] == [
-        {"month": "2026-09", "currency": "VND", "total": "300"},
-        {"month": "2026-10", "currency": "USD", "total": "4.50"},
-        {"month": "2026-10", "currency": "VND", "total": "300"},
+        {"month": "2026-09", **sep, "currency": "VND", "total": "300"},
+        {"month": "2026-10", **oct_, "currency": "USD", "total": "4.50"},
+        {"month": "2026-10", **oct_, "currency": "VND", "total": "300"},
     ]
     assert "figures" not in out and "previous_month" not in out
 
