@@ -128,7 +128,12 @@ _CURRENCY = (
 )
 _CURRENCY_FIX = " A wrong currency is fixed with expenses.update."
 _DAY = " day is the user's local date, YYYY-MM-DD; never a future date; leave it out for today."
-_MONTH = " month is YYYY-MM and defaults to the user's current month."
+_MONTH = (
+    " month is YYYY-MM: the user's month that starts in that calendar month (their month starts on the day in the"
+    " expenses month line of 'Your data'); the answer's from_day/to_day are its days. It defaults to the user's current"
+    " month. When the start day is not 1, say the month's dates in the reply; if the user wants a calendar month, use"
+    " from_day/to_day."
+)
 # What a search reads before it filters (range-reads spec §2.1): the period's newest expenses, then q in Python.
 SCAN_CAP = 5000
 # What expenses.list's answer may take: rows past it are left out from the end (final review finding 1), since
@@ -266,6 +271,7 @@ async def _card(ctx: AppContext, expense: Expense, event: str, category: Expense
     # Plugin-owned keys, read only by Expenses' own ChatCard (apps/expenses/ui). Data and
     # codes, never prose: the client words "This month on food" in the user's language.
     # A fund's expense is outside the budget (spec §4.5, ruling 7): its card has no limit line.
+    # Its ten params are ChatCard's cap (server/agent/models.py): an eleventh drops the whole card.
     start_day = await read_start_day(ctx)
     month = period_of(expense.spent_on, start_day)
     from_fund = expense.fund is not None
@@ -297,6 +303,12 @@ async def _card(ctx: AppContext, expense: Expense, event: str, category: Expense
             "event": event,
         },
     }
+
+
+def _period_params(month: str, start_day: int) -> dict:
+    """A card's periodFrom and periodTo (pay-period spec §2.6): the user's month's first and last day, inclusive."""
+    days = span(*period_range(month, start_day))
+    return {"periodFrom": days["from_day"], "periodTo": days["to_day"]}
 
 
 def _month(ctx: AppContext, month: str | None, start_day: int) -> str | None:
@@ -376,10 +388,10 @@ async def expenses_log(
     " (the rows, at most limit, fewer when more would not fit in one answer). total and sums count every match,"
     " not only the rows shown: quote them, never add rows up yourself. For 'this week', a trip or any span use"
     " from_day/to_day; sort=amount for the biggest. Each"
-    " row has its id, which expenses.update and expenses.delete need. The period is month (YYYY-MM, the default is"
-    " the user's current month), day (YYYY-MM-DD, that one day) or from_day/to_day; give one of them, more than one"
-    " answers invalid_range." + RANGE + " category narrows it to one category, by its key; an unknown category"
-    " answers not_found instead of a list. currency (ISO 4217 code) keeps one currency: amounts in different"
+    " row has its id, which expenses.update and expenses.delete need. The period is month (YYYY-MM, the user's"
+    " month; the default is the current one), day (YYYY-MM-DD, that one day) or from_day/to_day; give one of them,"
+    " more than one answers invalid_range." + RANGE + " category narrows it to one category, by its key; an unknown"
+    " category answers not_found instead of a list. currency (ISO 4217 code) keeps one currency: amounts in different"
     " currencies do not compare, so pass currency for 'the biggest expense'. sort is newest (the default, newest day"
     " first) or amount (largest first, ties newest first). limit is capped at 50; with total above the rows shown,"
     " narrow the period or q to see the rest. q keeps only the expenses whose"
@@ -463,12 +475,14 @@ async def expenses_list(
 @tool(
     "expenses.summary",
     "The user's spending totals: per currency, the total and the total per category. With month (the default) it"
-    " also gives the previous month's totals to compare with, and figures: each currency's income, spent,"
+    " also gives the previous month's totals to compare with (previous_month, with its days previous_from_day and"
+    " previous_to_day), and figures: each currency's income, spent,"
     " into_funds, left and fund_spent for the month. figures.spent leaves out what was paid from funds"
     " (fund_spent); totals keep it. For 'how much is left this month' ('thang nay con lai bao nhieu') answer"
     " figures.left." + _MONTH + " For any other span (a week, a trip, the year so far) give from_day/to_day"
     " instead: the answer is from_day, to_day, totals, income (the money received, per currency) and, when the span"
-    " touches more than one calendar month, months (the total per month and currency, oldest first). A span has no"
+    " touches more than one of the user's months, months (the total per user month and currency, oldest first, each"
+    " with its from_day and to_day). A span has no"
     " figures and no previous period; for 'how much is left' use month. month and from_day/to_day together answer"
     " invalid_range." + RANGE,
     read_only=True,
@@ -485,10 +499,14 @@ async def expenses_summary(
     if month is None:
         return {"error": "timezone_unknown"}
     previous = previous_month(month)
+    before = span(*period_range(previous, start_day))
     return {
         "month": month,
+        **span(*period_range(month, start_day)),
         "totals": [t.model_dump(mode="json") for t in await totals(ctx, month, start_day)],
         "previous_month": previous,
+        "previous_from_day": before["from_day"],
+        "previous_to_day": before["to_day"],
         "previous_totals": [t.model_dump(mode="json") for t in await totals(ctx, previous, start_day)],
         # Phase 4 spec §5.1: the four figures per currency, fund_spent included, as the month read answers them.
         "figures": [f.model_dump(mode="json") for f in await figures_of(ctx, month, start_day)],
@@ -665,7 +683,8 @@ async def expenses_category_delete(ctx: AppContext, category: CategoryKey, confi
 
 _BUDGET = (
     " A budget is per currency: a monthly limit for every one of the user's categories, 0 allowed."
-    " It repeats every month; setting it for a month changes that month and the ones after, never earlier ones."
+    " It repeats every month (the user's month); setting it for a month changes that month and the ones after, never"
+    " earlier ones."
 )
 
 
@@ -684,8 +703,9 @@ def _named(budget: CurrencyBudget, names: dict[str, str]) -> dict:
     return out
 
 
-def _budget_card(b: CurrencyBudget) -> dict:
-    # Read only by Expenses' own ChatCard; openBudget is Content's key for landing on the editor.
+def _budget_card(b: CurrencyBudget, month: str, start_day: int) -> dict:
+    # Read only by Expenses' own ChatCard; openBudget is Content's key for landing on the editor. The period is the
+    # month the budget was set for: the current one, or the month argument (pay-period spec §2.6).
     return {
         "app_id": "expenses",
         "title": b.currency,
@@ -695,6 +715,7 @@ def _budget_card(b: CurrencyBudget) -> dict:
             "totalSpent": f"{b.total_spent:f}",
             "dailyLeft": "" if b.daily_left is None else f"{b.daily_left:f}",
             "fromMonth": b.from_month or "",
+            **_period_params(month, start_day),
             "categoryCount": str(len(b.rows)),
             "openBudget": b.currency,
             "event": "budget_set",
@@ -721,7 +742,7 @@ async def expenses_budget(ctx: AppContext, currency: Currency | None = None, mon
         return {"error": "timezone_unknown"}
     names = _names(await user_categories(ctx))
     found = [b for b in await month_budgets(ctx, month, start_day, _today(ctx)) if currency in (None, b.currency)]
-    return {"month": month, "budgets": [_named(b, names) for b in found]}
+    return {"month": month, **span(*period_range(month, start_day)), "budgets": [_named(b, names) for b in found]}
 
 
 @tool(
@@ -767,21 +788,25 @@ async def expenses_budget_set(
         }
     await write_limits(ctx, currency, month, chosen)
     budget = await _budget_of(ctx, currency, month, start_day)
-    out = _named(budget, _names(rows))
-    out["display"] = _budget_card(budget)
+    out = _named(budget, _names(rows)) | span(*period_range(month, start_day))
+    out["display"] = _budget_card(budget, month, start_day)
     return out
 
 
 @tool(
     "expenses.budget_off",
     "Turn off the user's budget in one currency from a month on; earlier months keep theirs. Only when the user asked"
-    " to. Returns turned_off (the currency) and from_month. no_budget means there was none to turn off;"
-    " timezone_unknown means the month could not be worked out, so pass month." + _MONTH + " " + CONFIRM_RULE,
+    " to. Returns turned_off (the currency), from_month and from_day (that month's first day). no_budget means there"
+    " was none to turn off; timezone_unknown means the month could not be worked out, so pass month."
+    + _MONTH
+    + " "
+    + CONFIRM_RULE,
 )
 async def expenses_budget_off(
     ctx: AppContext, currency: Currency, month: Month | None = None, confirm: str | None = None
 ) -> dict:
-    month = _month(ctx, month, await read_start_day(ctx))
+    start_day = await read_start_day(ctx)
+    month = _month(ctx, month, start_day)
     if month is None:
         return {"error": "timezone_unknown"}
     if active_limits(await versions(ctx, currency), currency, month) is None:
@@ -796,7 +821,7 @@ async def expenses_budget_off(
     if asked is not None:
         return asked
     await write_limits(ctx, currency, month, None)
-    return {"turned_off": currency, "from_month": month}
+    return {"turned_off": currency, "from_month": month, "from_day": span(*period_range(month, start_day))["from_day"]}
 
 
 _ACCOUNT = (
@@ -867,6 +892,8 @@ def _net_row(n: CurrencyNet) -> dict:
         "assets_total": f"{f.assets_total:f}",
         "debts_total": f"{f.debts_total:f}",
         "change_vs_last_month": None if f.change_vs_last_month is None else f"{f.change_vs_last_month:f}",
+        # The day the change is against: the last day of the user's previous month (pay-period spec §2.5).
+        "previous_day": f.months[-2].day.isoformat(),
         "accounts": [
             {
                 "id": str(a.id),
@@ -921,7 +948,9 @@ async def _card_after_write(ctx: AppContext, row: ExpenseAccount, event: str) ->
     "Read the user's net worth per currency: what their asset accounts hold minus what their debt accounts owe, plus"
     " what people still owe the user (lent) and minus what the user still owes people (borrowed); loans lists the"
     " open ones. Each account row has id, name, kind, type, balance and the day the balance is from (its currency is"
-    " the group's); use expenses.accounts for a plain account list. Also the change since the end of last month."
+    " the group's); use expenses.accounts for a plain account list. Also the change since the end of the user's last"
+    " month (change_vs_last_month) and that end's date (previous_day, YYYY-MM-DD): name that date when the user's"
+    " month does not start on day 1."
     " Balances are only what the user set; nothing else moves them. currency (ISO 4217) picks which currency the"
     " card shows.",
     read_only=True,
@@ -1726,22 +1755,29 @@ _INCOME = (
     + _LOAN_DATE
     + ' A person paying the user back ("Nam tra to 500k") is not an income; use expenses.repay. A balance'
     ' ("VCB con 30tr") is not an income; use expenses.balance_set. Money taken out of a fund is not an income; use'
-    " expenses.fund_add. The result's left is what is left of the month in that currency: its income less its"
+    " expenses.fund_add. The result's left is what is left, in that currency, of the user's month holding the income:"
+    " its income less its"
     " spending less what went into funds. To fix an income already logged use expenses.income_update, never a second"
     " expenses.income; to remove one, expenses.income_delete; expenses.incomes lists them with ids."
 )
 
 
-async def _income_left(ctx: AppContext, row) -> str:
-    """The month's Left in the income's currency, after it (spec §5.2)."""
+async def _income_answer(ctx: AppContext, row, event: str) -> dict:
+    """The income, its month's Left in its currency after it (spec §5.2) and its card."""
     start_day = await read_start_day(ctx)
-    figures = await figures_of(ctx, period_of(row.received_on, start_day), start_day)
-    return next((f"{f.left:f}" for f in figures if f.currency == row.currency), f"{row.amount:f}")
+    month = period_of(row.received_on, start_day)
+    figures = await figures_of(ctx, month, start_day)
+    left = next((f"{f.left:f}" for f in figures if f.currency == row.currency), f"{row.amount:f}")
+    out = to_income_out(row).model_dump(mode="json")
+    out["left"] = left
+    out["display"] = _income_card(row, left, event, _period_params(month, start_day))
+    return out
 
 
-def _income_card(row, left: str, event: str) -> dict:
-    # Spec §5.2: exactly these 7 params, read only by Expenses' own ChatCard; `event` is inside params, as on every
+def _income_card(row, left: str, event: str, period: dict) -> dict:
+    # Spec §5.2: exactly these 9 params, read only by Expenses' own ChatCard; `event` is inside params, as on every
     # Expenses card: income_logged or income_updated (audit A3 §3.6). The title is the income's own: data, not prose.
+    # periodFrom/periodTo are the days of the user's month holding it (pay-period spec §2.6).
     return {
         "app_id": "expenses",
         "title": row.title,
@@ -1752,6 +1788,7 @@ def _income_card(row, left: str, event: str) -> dict:
             "currency": row.currency,
             "day": row.received_on.isoformat(),
             "left": left,
+            **period,
             "event": event,
         },
     }
@@ -1774,11 +1811,7 @@ async def expenses_income(
         row = await create_income(ctx, IncomeIn(amount=amount, currency=currency, title=title, received_on=day))
     except AppError as e:
         return _error(e)
-    left = await _income_left(ctx, row)
-    out = to_income_out(row).model_dump(mode="json")
-    out["left"] = left
-    out["display"] = _income_card(row, left, "income_logged")
-    return out
+    return await _income_answer(ctx, row, "income_logged")
 
 
 # Measured (test_a_full_incomes_page_and_an_income_miss_fit_the_dispatchers_cap): a row at every field's cap is about
@@ -1808,8 +1841,9 @@ async def _income_miss(ctx: AppContext) -> dict:
     "expenses.incomes",
     "List the user's incomes in one month, newest first, to find one to fix or remove: each row has its id (which"
     " expenses.income_update and expenses.income_delete need), amount (a decimal string), currency, title and"
-    " received_on (YYYY-MM-DD). Returns month, incomes (at most 30 rows) and total (how many incomes the month has"
-    " in all, so total above the rows means more were not shown). To log a new income use expenses.income." + _MONTH,
+    " received_on (YYYY-MM-DD). Returns month, from_day and to_day (its days), incomes (at most 30 rows) and total"
+    " (how many incomes the month has in all, so total above the rows means more were not shown). To log a new"
+    " income use expenses.income." + _MONTH,
     read_only=True,
 )
 async def expenses_incomes(ctx: AppContext, month: Month | None = None) -> dict:
@@ -1823,6 +1857,7 @@ async def expenses_incomes(ctx: AppContext, month: Month | None = None) -> dict:
     return fit(
         lambda k: {
             "month": month,
+            **span(start, end),
             "incomes": [to_income_out(r).model_dump(mode="json") for r in rows[:k]],
             "total": total,
         },
@@ -1868,11 +1903,7 @@ async def expenses_income_update(
         if e.code == "expenses_not_found":  # deleted between the read and the write
             return await _income_miss(ctx)
         return _error(e)
-    left = await _income_left(ctx, row)
-    out = to_income_out(row).model_dump(mode="json")
-    out["left"] = left
-    out["display"] = _income_card(row, left, "income_updated")
-    return out
+    return await _income_answer(ctx, row, "income_updated")
 
 
 @tool(

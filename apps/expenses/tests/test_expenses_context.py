@@ -1,5 +1,7 @@
 import sys
+from datetime import datetime
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 from server.sdk import AppContext
 
@@ -70,6 +72,37 @@ async def test_the_currencies_line_counts_the_last_20_expenses_most_used_first(e
     # 22 logged: the first USD and the first VND fell out of the newest 20.
     assert (line.columns, line.tool) == ("code count, of the last 20 expenses", "expenses.list")
     assert line.rows == ("VND 17", "USD 2", "JPY 1")
+
+
+def frozen_at(monkeypatch, local: datetime) -> None:
+    """Freeze tools' clock, which the context reads its today from, at a local wall time in ZONE."""
+    instant = local.replace(tzinfo=ZoneInfo(ZONE))
+
+    class Frozen(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return instant.astimezone(tz)
+
+    monkeypatch.setattr(tools(), "datetime", Frozen)
+
+
+async def test_the_month_line_comes_first_with_the_start_day_and_this_and_last_months_days(
+    expenses_client, expenses_user, monkeypatch
+):
+    c = ctx(expenses_user)
+    await sys.modules["superin_apps.expenses.service.settings"].set_start_day(c, 15)
+    frozen_at(monkeypatch, datetime(2026, 11, 20, 12))
+
+    first = (await context()(c))[0]
+
+    assert (first.entity, first.tool) == ("expenses month", "expenses.month_start_set")
+    assert first.columns == "start day; this month key = from..to; last month key = from..to"
+    assert first.rows == ("15; 2026-11 = 2026-11-15..2026-12-14; 2026-10 = 2026-10-15..2026-11-14",)
+
+
+async def test_the_month_line_without_a_zone_is_the_start_day_alone(expenses_client, expenses_user):
+    no_zone = AppContext(user_id=expenses_user, app_id="expenses", timezone=None)
+    assert (await context()(no_zone))[0].rows == ("1",)
 
 
 async def test_a_user_sees_only_their_own_rows(expenses_client, expenses_user, entitled_user):
