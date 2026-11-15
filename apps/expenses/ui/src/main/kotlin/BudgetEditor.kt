@@ -102,6 +102,8 @@ internal fun suggestsAnything(budget: CurrencyBudget): Boolean =
  * @param today the device's day, which decides whether [fromDay] needs its year.
  * @param error a failed save or turn-off, drawn here because the scrim hides the screen's snackbar.
  * @param onTurnOff null when no budget is active, so there is nothing to turn off.
+ * @param onMonthStart the "Month starts on" row under Manage categories: the screen closes this editor, typed limits
+ *   and all, and opens the month-start sheet (pay-period spec §5.3), as it does for Manage categories.
  */
 @Composable
 internal fun BudgetEditorSheet(
@@ -119,6 +121,7 @@ internal fun BudgetEditorSheet(
     onSave: () -> Unit,
     onTurnOff: (() -> Unit)?,
     onManageCategories: () -> Unit,
+    onMonthStart: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val locale = LocalConfiguration.current.locales[0]
@@ -200,6 +203,8 @@ internal fun BudgetEditorSheet(
                     onClick = onManageCategories,
                     chevron = true,
                 )
+                InsetSeparator()
+                MonthStartRow(startDay, onMonthStart)
             }
             onTurnOff?.let { turnOff ->
                 TextButton(
@@ -358,6 +363,7 @@ private fun BudgetEditorPreview(darkTheme: Boolean, budget: CurrencyBudget) {
             onSave = {},
             onTurnOff = {}.takeIf { budget.active },
             onManageCategories = {},
+            onMonthStart = {},
             onDismiss = {},
         )
     }

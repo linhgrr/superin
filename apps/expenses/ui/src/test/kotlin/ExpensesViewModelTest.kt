@@ -126,7 +126,7 @@ class ExpensesViewModelTest {
      * Answers GET ?month=YYYY-MM from [months] (an unknown month is empty) and records every request. A GET without a
      * month answers [current]'s, as the server answers the user's current month.
      */
-    private class Server(val months: Map<String, String> = emptyMap(), val current: String = "2026-10") {
+    private class Server(val months: Map<String, String> = emptyMap(), var current: String = "2026-10") {
         val log = mutableListOf<String>()
         val gets get() = log.filter { it.startsWith("GET") }
     }
@@ -748,6 +748,36 @@ class ExpensesViewModelTest {
         assertEquals("2026-09", change.currentMonth)
         assertEquals("2026-10-15", change.budgetsFrom.single().fromDay)
     }
+
+    @Test
+    fun `setStartDay PUTs the day, hands back the change, and reloads the current month the server names`() =
+        runTest(dispatcher) {
+            val change = """{"start_day":15,"previous_start_day":1,"current_month":"2026-09",""" +
+                """"from_day":"2026-09-15","to_day":"2026-10-14","budgets_from":[]}"""
+            val server = Server(mapOf("2026-09" to month(emptyList(), tail = period("2026-09", "2026-09"))))
+            val vm = vmOver(server, writeAnswer = change)
+            vm.refresh()
+            idle()
+            var got: Int? = null
+
+            vm.setStartDay(15) { got = it.previousStartDay }
+            // October 5th with the month now starting on the 15th: the server's current month is September's.
+            server.current = "2026-09"
+            idle()
+
+            // No month on the reload: 2026-10 names other days now, and the server picks the current one.
+            assertEquals(
+                listOf(
+                    "GET $EXPENSES?today=2026-10-05",
+                    """PUT /v1/apps/expenses/settings?today=2026-10-05 {"start_day":15}""",
+                    "GET $EXPENSES?today=2026-10-05",
+                ),
+                server.log,
+            )
+            assertEquals(1, got)
+            assertEquals(YearMonth.of(2026, 9), content(vm).month)
+            assertEquals(15, content(vm).startDay)
+        }
 
     @Test
     fun `saving a budget PUTs every limit for the viewed month, then the month reloads`() = runTest(dispatcher) {

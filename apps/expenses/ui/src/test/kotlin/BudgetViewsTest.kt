@@ -8,10 +8,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import com.superin.apps.expenses.generated.BudgetPace
 import com.superin.apps.expenses.generated.BudgetRow
 import com.superin.apps.expenses.generated.CategoryOut
@@ -23,6 +25,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.time.LocalDate
 import java.time.YearMonth
@@ -59,6 +62,8 @@ private val BUDGET = CurrencyBudget(
 class BudgetViewsTest {
     @get:Rule
     val compose = createComposeRule()
+
+    private fun string(id: Int): String = RuntimeEnvironment.getApplication().getString(id)
 
     @Test
     fun `the hero shows what is left with the ring's description, and opens the editor`() {
@@ -171,7 +176,7 @@ class BudgetViewsTest {
     }
 
     @Composable
-    private fun Editor(startDay: Int, fromDay: LocalDate?) = SuperinTheme {
+    private fun Editor(startDay: Int, fromDay: LocalDate?, onMonthStart: () -> Unit = {}) = SuperinTheme {
         BudgetEditorSheet(
             currency = "USD",
             month = YearMonth.of(2026, 11),
@@ -187,8 +192,23 @@ class BudgetViewsTest {
             onSave = {},
             onTurnOff = {},
             onManageCategories = {},
+            onMonthStart = onMonthStart,
             onDismiss = {},
         )
+    }
+
+    @Test
+    fun `the editor's month-start row shows the day under Manage categories and opens the sheet`() {
+        var opened = 0
+        compose.setContent { Editor(startDay = 15, fromDay = LocalDate.of(2026, 11, 15), onMonthStart = { opened++ }) }
+
+        val manage = compose.onNodeWithText(string(R.string.expenses_categories_manage)).performScrollTo()
+        val row = compose.onNodeWithText(string(R.string.expenses_month_start_row)).performScrollTo()
+        assertTrue(row.getUnclippedBoundsInRoot().top > manage.getUnclippedBoundsInRoot().top)
+        compose.onNodeWithText("15", useUnmergedTree = true).assertIsDisplayed()
+        row.performClick()
+
+        assertEquals(1, opened)
     }
 
     @Test

@@ -11,6 +11,7 @@ import com.superin.apps.expenses.generated.CurrencyTotal
 import com.superin.apps.expenses.generated.ExpenseIn
 import com.superin.apps.expenses.generated.ExpenseMonth
 import com.superin.apps.expenses.generated.ExpenseOut
+import com.superin.apps.expenses.generated.ExpenseSettingsChange
 import com.superin.apps.expenses.generated.ExpenseUpdate
 import com.superin.apps.expenses.generated.FundOption
 import com.superin.apps.expenses.generated.IncomeIn
@@ -193,6 +194,17 @@ class ExpensesViewModel(private val api: ExpensesApi, private val today: () -> L
         mutate(onSuccess = {}) { onDeleted(api.deleteIncome(id)) }
 
     fun restoreIncome(income: IncomeOut) = mutate(onSuccess = {}) { api.restoreIncome(income.id, income.toInput()) }
+
+    /**
+     * A new day the user's months start on (pay-period spec §5.3), then the current month again: every key now names
+     * other days, so the server names the current one afresh. [onDone] gets the change; Undo sends its
+     * `previousStartDay` back through here.
+     */
+    fun setStartDay(day: Int, onDone: (ExpenseSettingsChange) -> Unit = {}) = mutate(onSuccess = {}) {
+        val change = api.putSettings(day, today())
+        month = null
+        onDone(change)
+    }
 
     private fun load(reload: Boolean) {
         loadJob?.cancel()

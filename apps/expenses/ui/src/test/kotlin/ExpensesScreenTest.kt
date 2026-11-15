@@ -12,6 +12,8 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -48,6 +50,7 @@ import com.superin.apps.expenses.generated.AccountIn
 import com.superin.apps.expenses.generated.AccountOut
 import com.superin.apps.expenses.generated.AssetsOut
 import com.superin.apps.expenses.generated.BalanceIn
+import com.superin.apps.expenses.generated.BudgetFrom
 import com.superin.apps.expenses.generated.BudgetIn
 import com.superin.apps.expenses.generated.BudgetRow
 import com.superin.apps.expenses.generated.CategoryDeleted
@@ -59,6 +62,7 @@ import com.superin.apps.expenses.generated.CurrencyBudget
 import com.superin.apps.expenses.generated.CurrencyTotal
 import com.superin.apps.expenses.generated.ExpenseIn
 import com.superin.apps.expenses.generated.ExpenseOut
+import com.superin.apps.expenses.generated.ExpenseSettingsChange
 import com.superin.apps.expenses.generated.ExpenseUpdate
 import com.superin.apps.expenses.generated.FundOption
 import com.superin.apps.expenses.generated.GoalDeleted
@@ -420,6 +424,7 @@ private fun ExpensesScreenUnderTest(
     onSaveIncome: (String, IncomeIn, () -> Unit) -> Unit = { _, _, _ -> },
     onDeleteIncome: (String, (IncomeOut) -> Unit) -> Unit = { _, _ -> },
     onRestoreIncome: (IncomeOut) -> Unit = {},
+    onSetStartDay: (Int, (ExpenseSettingsChange) -> Unit) -> Unit = { _, _ -> },
     chrome: WindowInsets = WindowInsets(0, 0, 0, 0),
 ) {
     CompositionLocalProvider(LocalChromeInsets provides chrome) {
@@ -479,6 +484,7 @@ private fun ExpensesScreenUnderTest(
                 onSaveIncome = onSaveIncome,
                 onDeleteIncome = onDeleteIncome,
                 onRestoreIncome = onRestoreIncome,
+                onSetStartDay = onSetStartDay,
             )
         }
     }
@@ -991,11 +997,13 @@ class ExpensesScreenTest {
         compose.waitForIdle()
 
         val accessory = compose.onNodeWithText(string(R.string.expenses_add)).getUnclippedBoundsInRoot()
-        val manage = compose.onNodeWithText(string(R.string.expenses_categories_manage))
-        manage.assertIsDisplayed()
-        val row = manage.getUnclippedBoundsInRoot()
+        compose.onNodeWithText(string(R.string.expenses_categories_manage)).assertIsDisplayed()
+        // The foot's last row since the month-start row joined it (pay-period spec §5.3).
+        val last = compose.onNodeWithText(string(R.string.expenses_month_start_row))
+        last.assertIsDisplayed()
+        val row = last.getUnclippedBoundsInRoot()
         assertTrue(
-            "manage row ends at ${row.bottom}, accessory starts at ${accessory.top}",
+            "foot ends at ${row.bottom}, accessory starts at ${accessory.top}",
             row.bottom <= accessory.top,
         )
         // Still the empty state above it, on the same page.
@@ -2362,5 +2370,126 @@ class ExpensesScreenTest {
         state = ScreenState.Data(content(incomes = listOf(SALARY.copy(amount = "3100.00")), figures = listOf(FIGURES)))
         compose.onNodeWithText(string(R.string.expenses_income_edit)).assertDoesNotExist()
         assertEquals(1, consumed)
+    }
+
+    // The day the month starts on (pay-period spec §5.3).
+
+    private fun monthStartTitle() = compose.onNodeWithText(string(R.string.expenses_month_start_title))
+
+    /** What PUT /settings answers for 1 -> 15 on 5 October; [budgetsFrom] are the budgets that now start later. */
+    private fun startDayChange(budgetsFrom: List<BudgetFrom> = emptyList()) = ExpenseSettingsChange(
+        startDay = 15,
+        previousStartDay = 1,
+        currentMonth = "2026-09",
+        fromDay = "2026-09-15",
+        toDay = "2026-10-14",
+        budgetsFrom = budgetsFrom,
+    )
+
+    /** The foot's row, past the days and clear of the accessory. */
+    private fun footMonthStartRow() = compose.onNode(
+        hasText(string(R.string.expenses_month_start_row)) and hasAnyAncestor(hasScrollToIndexAction()),
+    )
+
+    @Test
+    fun `the foot of a full month offers the day the month starts on, after Manage categories, and opens the sheet`() {
+        compose.setContent { ExpensesScreenUnderTest(ScreenState.Data(content().copy(startDay = 15))) }
+        toEnd()
+
+        assertTrue(
+            footMonthStartRow().getUnclippedBoundsInRoot().top >
+                top(string(R.string.expenses_categories_manage)),
+        )
+        compose.onNodeWithText("15", useUnmergedTree = true).assertIsDisplayed()
+        footMonthStartRow().performClick()
+
+        monthStartTitle().assertIsDisplayed()
+    }
+
+    @Test
+    fun `an empty month offers the month-start row too, and 31 reads as Last day`() {
+        val empty = content(items = emptyList(), totals = emptyList(), selected = null).copy(startDay = 31)
+        compose.setContent { ExpensesScreenUnderTest(ScreenState.Data(empty)) }
+        toEnd()
+        footMonthStartRow().assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.expenses_month_start_last_day), useUnmergedTree = true)
+            .assertIsDisplayed()
+        footMonthStartRow().performClick()
+
+        monthStartTitle().assertIsDisplayed()
+    }
+
+    @Test
+    fun `the budget editor's month-start row closes the editor, then opens the sheet`() {
+        compose.setContent { ExpensesScreenUnderTest(ScreenState.Data(content(budgets = listOf(USD_BUDGET)))) }
+        openActiveBudget()
+        compose.onNode(hasSetTextAction() and hasText("400")).performTextReplacement("450")
+        // The sheet's own row, not the one at the foot of the month behind it.
+        compose.onNode(
+            hasText(string(R.string.expenses_month_start_row)) and !hasAnyAncestor(hasScrollToIndexAction()),
+        ).performScrollTo().performClick()
+
+        // No "Discard changes?" in between: the typed limits go, as Manage categories drops them.
+        compose.onNodeWithText(budgetTitle()).assertDoesNotExist()
+        monthStartTitle().assertIsDisplayed()
+    }
+
+    @Test
+    fun `the switcher's range opens the sheet and says so, and the month's name is not a button`() {
+        val payday = content().copy(
+            startDay = 15,
+            fromDay = LocalDate.of(2026, 10, 15),
+            toDay = LocalDate.of(2026, 11, 14),
+        )
+        var state by mutableStateOf<ScreenState<ExpensesContent>>(ScreenState.Data(content()))
+        compose.setContent { ExpensesScreenUnderTest(state) }
+        compose.onNodeWithText("October 2026").assertHasNoClickAction()
+
+        state = ScreenState.Data(payday)
+        compose.onNodeWithContentDescription("Oct 15 – Nov 14, change the day your month starts")
+            .assertHasClickAction()
+            .performClick()
+
+        monthStartTitle().assertIsDisplayed()
+    }
+
+    @Test
+    fun `Save closes the sheet, sends the day, and the snackbar's Undo sends the day the change replaced`() {
+        val sent = mutableListOf<Int>()
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                ScreenState.Data(content()),
+                onSetStartDay = { day, done ->
+                    sent += day
+                    if (day == 15) done(startDayChange())
+                },
+            )
+        }
+        toEnd()
+        footMonthStartRow().performClick()
+        compose.onNodeWithText("15").performClick()
+        compose.onNodeWithText(string(R.string.expenses_save)).performClick()
+
+        monthStartTitle().assertDoesNotExist()
+        compose.onNodeWithText("Your month now starts on day 15").assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.expenses_undo)).performClick()
+
+        assertEquals(listOf(15, 1), sent)
+    }
+
+    @Test
+    fun `a budget that now starts later is named in the snackbar`() {
+        compose.setContent {
+            ExpensesScreenUnderTest(
+                ScreenState.Data(content()),
+                onSetStartDay = { _, done -> done(startDayChange(listOf(BudgetFrom("VND", "2026-10-15")))) },
+            )
+        }
+        toEnd()
+        footMonthStartRow().performClick()
+        compose.onNodeWithText("15").performClick()
+        compose.onNodeWithText(string(R.string.expenses_save)).performClick()
+
+        compose.onNodeWithText("Your month now starts on day 15. VND budget applies from Oct 15").assertIsDisplayed()
     }
 }

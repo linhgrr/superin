@@ -310,4 +310,14 @@
     <string name="expenses_card_income_left">Left this month: %1$s</string>
     <string name="expenses_card_income_over">Over by %1$s this month</string>
     <string name="expenses_card_open_income">Open</string>
+    <!-- The day the month starts on (pay-period spec §5.3) -->
+    <string name="expenses_month_start_row">Month starts on</string>
+    <string name="expenses_month_start_title">Your month starts on</string>
+    <string name="expenses_month_start_last_day">Last day</string>
+    <string name="expenses_month_start_note">Pick your payday.</string>
+    <string name="expenses_month_start_fallback">%1$s will start on day %2$d.</string>
+    <string name="expenses_month_start_preview">This month: %1$s</string>
+    <string name="expenses_month_start_saved">Your month now starts on day %1$d</string>
+    <string name="expenses_month_start_budget_from">%1$s budget applies from %2$s</string>
+    <string name="expenses_month_start_label_cd">%1$s, change the day your month starts</string>
 </resources>
