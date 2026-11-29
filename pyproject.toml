@@ -3,32 +3,32 @@ name = "superin"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
-    "fastapi>=0.115",
-    "uvicorn[standard]>=0.32",
-    "beanie>=1.27,<2",
-    "pydantic-settings>=2.6",
+    "fastapi>=0.165.0",
+    "uvicorn[standard]>=0.54.0",
+    "beanie>=2.2.0,<3",
+    "pydantic-settings>=2.16.3",
     "structlog>=26.1.0",
-    "pydantic-ai-slim[openai]>=2.37.0",
-    "pyjwt>=2.13.0",
-    "google-auth>=2.57.0",
+    "pydantic-ai-slim[openai]>=2.75.0",
+    "pyjwt>=2.15.1",
+    "google-auth>=2.63.1",
     "httpx>=0.27",
     "requests>=2.32",
-    "sse-starlette>=3.4.10",
-    "python-dotenv>=1.2.3",
-    "tzdata>=2025.2",
-    "python-dateutil>=2.9.0.post0",
+    "sse-starlette>=3.7.1",
+    "python-dotenv>=1.2.4",
+    "tzdata>=2026.6",
+    "python-dateutil>=4.0.0",
 ]
 
 [dependency-groups]
 dev = [
-    "pytest>=8.3",
-    "pytest-asyncio>=0.24",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
     "asgi-lifespan>=2.1",
     # Used by tools/lint/check_isolation.py to tokenise Kotlin sources (real
     # lexer instead of a comment/string-literal regex) when scanning plugin
     # code for cross-app references.
     "pygments>=2.18",
-    "ruff>=0.14",
+    "ruff>=0.17.6",
 ]
 
 [tool.pytest.ini_options]
