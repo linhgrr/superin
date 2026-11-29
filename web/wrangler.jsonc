@@ -1,0 +1,11 @@
+// Cloudflare Workers static assets: the exported site in out/ is served as files, no Worker code runs
+// (spec §1). Deploy with tools/local/deploy-web.sh; headers live in public/_headers.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "superin-web",
+  "compatibility_date": "2026-11-27",
+  "assets": {
+    "directory": "./out",
+    "not_found_handling": "404-page"
+  }
+}

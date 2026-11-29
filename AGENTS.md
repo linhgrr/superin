@@ -119,6 +119,11 @@ The Android app (`app/`, `apps/*/ui`) and the web PWA (`web/`) are two clients o
 - `tools/lint/check_parity.py` stays green: a Kotlin test with a web port keeps its title
   there, or `tools/lint/parity_exceptions.txt` says why not. Port the test or give the reason;
   never add a reason-free line.
+- The web ships by hand: `bash tools/local/deploy-web.sh` builds HEAD and deploys `web/out` to Cloudflare
+  (Workers static assets, https://superin-web.ngtuanlinh-148.workers.dev). A push deploys nothing. Its build
+  config is `web/.env.production.local` (gitignored); response headers live in `web/public/_headers`. A new web
+  origin also needs a line in the server's `SUPERIN_CORS_ORIGINS` and in the Google Web client's JavaScript
+  origins and redirect URIs.
 
 ## Cleaning up
 
