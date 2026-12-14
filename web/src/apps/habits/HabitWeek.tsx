@@ -5,6 +5,7 @@ import { formatDate, isoWeekday, weekdayName } from "@/platform/dates";
 import { useT } from "@/platform/i18n";
 import { AnimatedRow } from "@/platform/ui/AnimatedRow";
 import { FadeSwap } from "@/platform/ui/FadeSwap";
+import { Wing } from "@/platform/ui/Brand";
 import { Icon } from "@/platform/ui/Icon";
 import { fadeMotion, fast } from "@/platform/ui/motion";
 import { NOT_PAUSED, weekDays } from "./habitsLogic";
@@ -189,7 +190,7 @@ function DotFace({ checked, dash, anchor }: { checked: boolean; dash: boolean; a
   const fill = checked ? (anchor ? "bg-tint" : "bg-tint-soft") : dash ? "bg-transparent" : anchor ? "bg-card" : "bg-gray-fill";
   return (
     <span
-      className={`grid size-8 place-items-center rounded-full border-2 transition-[background-color,border-color,opacity,scale] duration-200 group-active:scale-90 group-active:opacity-60 ${fill} ${
+      className={`grid size-8 place-items-center rounded-full border-2 transition-[background-color,border-color,opacity,scale] duration-200 group-active:scale-95 group-active:opacity-60 ${fill} ${
         anchor && !checked && !dash ? "border-tint" : "border-transparent"
       } ${anchor ? "text-grouped" : "text-tint"}`}
     >
@@ -213,7 +214,7 @@ function DotFace({ checked, dash, anchor }: { checked: boolean; dash: boolean; a
             transition={fast}
             className="col-start-1 row-start-1 grid"
           >
-            <Icon name="habits_ic_check" size={18} />
+            <Wing size={18} />
           </motion.span>
         )}
       </AnimatePresence>

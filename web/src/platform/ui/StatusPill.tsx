@@ -21,6 +21,6 @@ export function StatusPill({ text, tone }: { text: string; tone: StatusTone }) {
 
 /** The Premium badge (PremiumPill.kt). */
 export function PremiumPill() {
-  const t = useT();
-  return <StatusPill text={t.t("store_badge_premium")} tone="positive" />;
+  const { t } = useT();
+  return <span className="shrink-0 text-label-medium tracking-normal text-label2">{t("store_badge_premium")}</span>;
 }

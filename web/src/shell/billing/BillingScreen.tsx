@@ -33,7 +33,7 @@ export function BillingScreen({ entitlement, onRetry }: {
   const { t, locale } = useT();
   const active = entitlement?.premium_active === true;
   const until = active ? activeUntilText(entitlement.premium_until, t, locale) : null;
-  const button = "mt-6 rounded-full border border-outline px-6 py-3 text-label-large text-tint";
+  const button = "primary-action mt-6";
   return (
     <AnimatePresence mode="wait" initial={false}>
       <motion.div
@@ -46,11 +46,11 @@ export function BillingScreen({ entitlement, onRetry }: {
       >
         {active ? (
           <>
-            <Mascot pose="happy" size={96} />
+            <Mascot pose="happy" size={152} />
             <div className="mt-3">
               <PremiumPill />
             </div>
-            <h2 className="mt-3 text-headline-small text-label">{t("billing_active_title")}</h2>
+            <h2 className="chat-title mt-4 text-label">{t("billing_active_title")}</h2>
             {until && <p className="mt-2 text-body-medium text-label2">{until}</p>}
             <a href={MANAGE_SUBSCRIPTION_URL} target="_blank" rel="noopener noreferrer" className={button}>
               {t("billing_manage")}
@@ -58,7 +58,7 @@ export function BillingScreen({ entitlement, onRetry }: {
           </>
         ) : (
           <>
-            <Mascot pose="oops" size={96} />
+            <Mascot pose="oops" size={152} />
             <p className="mt-4 text-body-medium text-label2">{t("billing_unavailable")}</p>
             <button type="button" onClick={onRetry} className={button}>
               {t("superin_action_retry")}

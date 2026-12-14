@@ -3,21 +3,21 @@ import type { Accent } from "../AppEntry";
 import type { AppIcon } from "../appIdentity";
 
 // Literal class names so Tailwind emits each --color-accent-* (an unused theme variable is dropped).
-const FILL: Record<Accent, string> = {
-  iris: "bg-accent-iris", teal: "bg-accent-teal", green: "bg-accent-green", violet: "bg-accent-violet",
-  sky: "bg-accent-sky", orange: "bg-accent-orange", pink: "bg-accent-pink", indigo: "bg-accent-indigo",
+export const appInk: Record<Accent, string> = {
+  iris: "text-accent-iris", teal: "text-accent-teal", green: "text-accent-green", violet: "text-accent-violet",
+  sky: "text-accent-sky", orange: "text-accent-orange", pink: "text-accent-pink", indigo: "text-accent-indigo",
 };
 
-/** An app's squircle: its accent fill with a white glyph (60% of the tile) or an emoji (50%). Decorative. */
+/** A folded paper icon. The app's accent supplies both the ink and the paper tint. */
 export function AppTile({ icon, accent, size }: { icon: AppIcon; accent: Accent; size: number }) {
   return (
     <span
       aria-hidden
-      className={`flex shrink-0 items-center justify-center rounded-[22%] text-white ${FILL[accent]}`}
+      className={`flex shrink-0 items-center justify-center app-glyph rounded-[20%] ${appInk[accent]}`}
       style={{ width: size, height: size }}
     >
       {icon.kind === "glyph" ? (
-        <Icon name={icon.name} size={size * 0.6} />
+        <Icon name={icon.name} size={Math.round(size * 0.56)} />
       ) : (
         <span style={{ fontSize: size * 0.5, lineHeight: 1 }}>{icon.text}</span>
       )}

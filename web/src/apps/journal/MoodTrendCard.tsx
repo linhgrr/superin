@@ -14,7 +14,7 @@ const DOT = 4;
 const EDGE = 12;
 
 /** How long the line takes to draw itself in. */
-const DRAW = { duration: 0.6, ease: [0.4, 0, 0.2, 1] } as const;
+const DRAW = { duration: 0.5, ease: fast.ease } as const;
 
 /**
  * The month's mood line (JournalScreen.kt MoodTrendCard, spec §5.4), drawn as plain SVG with no chart library: great
@@ -29,7 +29,12 @@ export function MoodTrendCard({ month, entries }: { month: string; entries: read
   const mood = mostly ? t(moodLabelKey(mostly)).toLocaleLowerCase(locale) : "";
   return (
     <RaisedCard className="flex flex-col gap-2 p-4">
-      <h2 className="text-title-small text-label">{t("journal_mood_trend")}</h2>
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="text-title-small text-label">{t("journal_mood_trend")}</h2>
+        <span aria-hidden className="text-body-small text-label2">
+          {plural("journal_trend_summary", points.length, points.length, mood)}
+        </span>
+      </div>
       <div role="img" aria-label={plural("journal_trend_summary", points.length, points.length, mood)} className="flex h-24 gap-2">
         <div aria-hidden className="flex flex-col justify-between text-label2">
           <Icon name={moodIcon("great")} />

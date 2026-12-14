@@ -10,13 +10,13 @@ import { StoreActionButton } from "./StoreActionButton";
 import type { StoreAppOut } from "./storeApi";
 import { storeAction, type StoreAction } from "./storeLogic";
 
-const TILE = 52;
+const TILE = 40;
 /** Where a row's text starts (16 padding + tile + 12 gap), so the separator above it starts there too. */
 const TEXT_INDENT = 16 + TILE + 12;
 
 /**
- * One app in an inset group: the Store's "All apps" and My apps' "Suggested" (StoreAppRow.kt). A 52px
- * squircle, the name with a Premium badge, the description (two lines at most), and a gray capsule.
+ * One app in an inset group: the Store's "All apps" and My apps' "Suggested" (StoreAppRow.kt).
+ * A folded icon, name and plan, description (two lines at most), and a secondary action.
  *
  * A bundled app's row opens its detail sheet. One this build does not bundle is inert, says to
  * update, and has no button: installing would grant an entitlement for code the user does not have.
@@ -73,7 +73,7 @@ export function StoreAppRow({
           // Which app's Details: VoiceOver would otherwise hear one identical button per row.
           aria-describedby={nameId}
           onClick={onOpenDetails}
-          className="absolute inset-0 transition-colors duration-200 active:bg-hairline"
+          className="absolute inset-0 transition-colors duration-200 hover:bg-hairline active:bg-hairline"
         />
       )}
       {action && <StoreActionButton action={action} busy={busy} onAction={onAction} variant="gray" />}

@@ -105,7 +105,7 @@ function FundsEmpty({ onAddTet, onAdd }: { onAddTet: (() => void) | null; onAdd(
   ];
   return (
     <div className="flex flex-col items-center">
-      <IllustratedState pose="present" title={t("expenses_funds_empty_title")} />
+      <IllustratedState pose="expenses" title={t("expenses_funds_empty_title")} />
       <div className="flex flex-wrap justify-center gap-x-2 px-4 pb-4">
         {actions.map(({ key, label, onClick }) => (
           // A 40px tonal pill inside a 48px target, as Material's FilledTonalButton in its touch box.

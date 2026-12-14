@@ -29,7 +29,7 @@ export function CapsuleChip({ selected, onClick, label, icon, emoji, single, dis
       className="flex min-h-12 shrink-0 items-center transition-opacity duration-200 disabled:opacity-38"
     >
       <span
-        className={`flex h-8 items-center gap-2 rounded-full pe-4 text-label-large whitespace-nowrap transition-colors duration-200 ${
+        className={`flex min-h-8 items-center gap-2 rounded-xs pe-3 text-label-large whitespace-nowrap transition-colors duration-200 ${
           leading ? "ps-2" : "ps-4"
         } ${selected ? "bg-tint-soft text-tint" : "bg-gray-fill text-label"}`}
       >

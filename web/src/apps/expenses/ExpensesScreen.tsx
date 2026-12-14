@@ -1063,10 +1063,10 @@ export function ExpensesScreen({
         <div className="relative flex flex-1 flex-col">
           <AnimatePresence initial={false} mode="popLayout">
             <ViewItem key="title">
-              <LargeTitle>{t("expenses_title")}</LargeTitle>
+              <LargeTitle companion="expenses">{t("expenses_title")}</LargeTitle>
             </ViewItem>
             {/* An item, so it scrolls away with the title (plan 1 deviation 8). */}
-            <ViewItem key="switch" className="px-4">
+            <ViewItem key="switch" className="px-4 pb-2">
               <ViewSwitch view={view} onView={onView} />
             </ViewItem>
             {view === "spending"
@@ -1307,11 +1307,11 @@ function spendingItems({
       ? [
         // Centred in the spare height, and inside the pull, as the shell's empty states are.
         <ViewItem key="empty" className="flex flex-1 flex-col justify-center">
-          <IllustratedState pose="rest" title={t("expenses_empty_title")} body={t("expenses_empty_body")} />
+          <IllustratedState pose="expenses" title={t("expenses_empty_title")} body={t("expenses_empty_body")} />
         </ViewItem>,
       ]
       : [
-        <ViewItem key="summary" className="px-4">
+        <ViewItem key="summary" className="px-4 pt-3">
           <MonthSummary content={content} onSelectCurrency={onSelectCurrency} onOpenBudget={onOpenBudget} />
         </ViewItem>,
         // Ruling 1: between the hero and By category, its own item so it comes and goes with item motion (spec §4.1);
@@ -1348,7 +1348,7 @@ function spendingItems({
     )),
     // Last, after the days or the empty state: the way into the categories sheet (spec §1.5), then the month-start
     // sheet's (pay-period spec §5.3), found without budgeting.
-    <ViewItem key="manage" className="pt-8 pb-4">
+    <ViewItem key="manage" className={empty ? "py-2" : "pt-8 pb-4"}>
       <InsetGroup>
         <InsetRow title={t("expenses_categories_manage")} chevron onClick={onManage} />
         <MonthStartRow startDay={content.startDay} separator onClick={onMonthStart} />
@@ -1450,7 +1450,7 @@ function TotalHero({ content, total, offer, onOpenBudget }: {
         {offer && (
           // A 40px tonal pill inside a 48px target, as Material's FilledTonalButton in its touch box.
           <button type="button" onClick={() => onOpenBudget(offer.currency)} className="flex min-h-12 w-fit items-center">
-            <span className="flex h-10 items-center rounded-full bg-tint-soft px-5 text-label-large text-tint">{t("expenses_budget_set")}</span>
+            <span className="flex h-10 items-center rounded-md bg-tint-soft px-5 text-label-large text-tint">{t("expenses_budget_set")}</span>
           </button>
         )}
       </AnimatedRow>

@@ -1,6 +1,6 @@
-/** Motion.kt: fast for fades, medium for size and position. */
-export const fast = { duration: 0.2, ease: [0.4, 0, 0.2, 1] } as const;
-export const medium = { type: "spring", stiffness: 400, damping: 40 } as const;
+/** Shared ease-out for tap feedback and changes of position. */
+export const fast = { duration: 0.16, ease: [0.22, 1, 0.36, 1] } as const;
+export const medium = { ...fast, duration: 0.32 } as const;
 
 /** Spread onto a motion.* list item (animateItem on Android). */
 export const rowMotion = {

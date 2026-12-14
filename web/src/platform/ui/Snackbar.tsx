@@ -131,7 +131,7 @@ export function SnackbarHost({ className }: { className?: string }) {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 8 }}
             transition={fast}
-            className="pointer-events-auto col-start-1 row-start-1 flex min-h-12 items-center gap-2 rounded-full border border-hairline bg-frosted py-1 ps-5 pe-2 backdrop-blur-xl"
+            className="pointer-events-auto col-start-1 row-start-1 flex min-h-12 items-center gap-2 paper-button rounded-md py-1 ps-5 pe-2"
           >
             <span className="min-w-0 flex-1 py-2 text-body-medium whitespace-pre-line text-label">{current.text}</span>
             {current.action && (

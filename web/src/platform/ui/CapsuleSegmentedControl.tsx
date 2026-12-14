@@ -23,15 +23,15 @@ export function CapsuleSegmentedControl<T extends string>({ options, selected, o
   const text = options.length <= 3 ? "text-label-large" : "text-label-small";
   return (
     <div role={role === "tab" ? "tablist" : "radiogroup"} aria-label={label} className="relative flex min-h-12 px-0.5">
-      <span aria-hidden className="absolute inset-x-0 inset-y-[7px] rounded-full bg-gray-fill" />
+      <span aria-hidden className="absolute inset-x-0 inset-y-1 rounded-md bg-gray-fill" />
       {index >= 0 && (
         // The thumb's band: the track less 2px a side, as are the segments, so it follows the row's height and never sets it.
-        <span aria-hidden className="absolute inset-x-0.5 inset-y-[9px]">
+        <span aria-hidden className="absolute inset-x-0.5 inset-y-[6px]">
           <motion.span
             initial={false}
             animate={{ x: `${index * 100}%` }}
             transition={medium}
-            className="block h-full rounded-full border border-hairline bg-segment-thumb"
+            className="block h-full rounded-[10px] border border-hairline bg-segment-thumb"
             style={{ width: `${100 / options.length}%` }}
           />
         </span>
@@ -47,7 +47,7 @@ export function CapsuleSegmentedControl<T extends string>({ options, selected, o
             aria-checked={role === "radio" ? on : undefined}
             onClick={() => onSelect(o.value)}
             // Inside the touch box: a wrapped label stays within the thumb.
-            className={`relative min-h-12 min-w-0 flex-1 px-2 py-[9px] text-center break-words text-label ${text}`}
+            className={`relative min-h-12 min-w-0 flex-1 px-2 py-2 text-center break-words transition-colors ${on ? "text-label" : "text-label2 hover:text-label"} ${text}`}
           >
             {o.label}
           </button>

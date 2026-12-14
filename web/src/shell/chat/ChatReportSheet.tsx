@@ -68,7 +68,7 @@ function ReportForm({ onSubmit }: { onSubmit(reason: ReportReason, note: string)
       <button
         type="submit"
         disabled={reason === null}
-        className="rounded-full bg-tint px-6 py-3 text-label-large text-grouped transition-opacity duration-200 disabled:opacity-40"
+        className="rounded-md bg-tint px-6 py-3 text-label-large text-grouped transition-opacity duration-200 disabled:opacity-40"
       >
         {t("chat_report_send")}
       </button>

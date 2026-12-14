@@ -2,19 +2,12 @@
 import type { AppEntry, Bundled } from "@/platform/AppEntry";
 import { appNameOf } from "@/platform/appIdentity";
 import { useT } from "@/platform/i18n";
-import { Icon } from "@/platform/ui/Icon";
+import { Mascot } from "@/platform/ui/Mascot";
 import { StoreActionButton } from "./StoreActionButton";
 import type { StoreAppOut } from "./storeApi";
 import { storeAction } from "./storeLogic";
 
-const ART = 78;
-
-/**
- * The Store's Featured card (StoreFeatured.kt): on Iris in both themes, with white text, the eyebrow
- * "FEATURED", the app's name, its store description, its first prompt as a quoted chip, a white
- * capsule, and a 78px white squircle holding the glyph in Iris. Its tap opens the detail sheet, as a
- * row's does; the capsule installs.
- */
+/** The owl presents a single ability. Keep its prompt readable at phone widths. */
 export function StoreFeatured({
   app,
   entry,
@@ -35,30 +28,21 @@ export function StoreFeatured({
   // Bundled by construction (featuredApp), so the rule never returns null here.
   const action = storeAction(app, true);
   return (
-    <div className="relative mx-4 my-2 flex flex-col gap-3 overflow-hidden rounded-lg bg-accent-iris p-5 text-white">
-      <div className="flex items-start gap-3">
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
-          {/* CSS uppercases it, so VoiceOver reads it in its own case, as SectionHeader does. */}
-          <p className="text-label-medium font-semibold uppercase">{t("store_featured")}</p>
-          <p className="text-headline-medium">{appNameOf(app.id, bundled, app.name, t)}</p>
-          <p className="text-body-medium">{t(entry.descriptionKey)}</p>
+    <div className="relative mx-4 mt-3 flex flex-col gap-4 overflow-hidden rounded-lg paper-card bg-card p-4 text-label sm:p-6">
+      <div className="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-2 sm:gap-x-6">
+        <div className="flex min-w-0 flex-col gap-1 sm:self-end">
+          <p className="text-label-medium tracking-normal text-label2">{t("store_featured")}</p>
+          <h2 className="text-headline-large font-semibold">{appNameOf(app.id, bundled, app.name, t)}</h2>
         </div>
-        <span
-          aria-hidden
-          className="grid shrink-0 place-items-center rounded-[22%] bg-white text-accent-iris"
-          style={{ width: ART, height: ART }}
-        >
-          <Icon name={entry.icon} size={ART / 2} />
-        </span>
+        <span className="pointer-events-none flex w-20 sm:row-span-2 sm:w-32"><Mascot pose={busy ? "think" : "shop"} size={128} /></span>
+        <p className="col-span-full max-w-prose text-body-medium tracking-normal text-pretty text-label2 sm:col-span-1 sm:self-start">{t(entry.descriptionKey)}</p>
       </div>
-      {/* The chip takes every px the capsule leaves, ellipsizing only past that. */}
-      <div className="flex items-center gap-2">
+      <div className="flex items-center justify-between gap-3">
         {prompt && (
-          <span className="min-w-0 truncate rounded-full bg-white/12 px-3 py-2 text-body-medium">
+          <span className="min-w-0 border-s-2 border-tint ps-3 text-body-medium tracking-normal text-pretty">
             {t("store_prompt_quoted", t(prompt.textKey))}
           </span>
         )}
-        <span className="flex-1" />
         {action && <StoreActionButton action={action} busy={busy} onAction={onInstall} variant="featured" />}
       </div>
       {/* Over the card, under the capsule (z-10): the card's tap opens Details. */}
@@ -66,7 +50,7 @@ export function StoreFeatured({
         type="button"
         aria-label={t("apps_action_details")}
         onClick={onOpenDetails}
-        className="absolute inset-0 transition-colors duration-200 active:bg-white/12"
+        className="absolute inset-0 transition-colors duration-200 hover:bg-hairline active:bg-hairline"
       />
     </div>
   );

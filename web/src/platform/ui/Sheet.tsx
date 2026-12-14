@@ -46,7 +46,7 @@ export function Sheet({
           onEscapeKeyDown={onEscapeKeyDown}
           onPointerDownOutside={onPointerDownOutside}
           onCloseAutoFocus={onCloseAutoFocus}
-          className={`[--c-card:var(--c-elevated)] fixed inset-x-0 bottom-0 flex max-h-[90%] flex-col rounded-t-xl bg-sheet ${bare ? "" : "px-4"} pt-2 pb-[max(16px,env(safe-area-inset-bottom))] outline-none`}
+          className={`[--c-card:var(--c-elevated)] fixed inset-x-0 bottom-0 mx-auto flex w-full max-w-[640px] border border-hairline max-h-[90%] flex-col rounded-t-xl bg-sheet ${bare ? "" : "px-4"} pt-2 pb-[max(16px,env(safe-area-inset-bottom))] outline-none`}
         >
           <div className="mx-auto mb-3 h-1 w-9 shrink-0 rounded-full bg-gray-fill" />
           <Drawer.Title className={bare ? "sr-only" : "text-title-large text-label"}>{title}</Drawer.Title>

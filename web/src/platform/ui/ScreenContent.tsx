@@ -15,18 +15,18 @@ const SKELETON_CARDS = 4;
 function Skeleton() {
   const t = useT();
   return (
-    <div role="progressbar" aria-label={t.t("superin_cd_loading")} className="flex flex-col py-2">
+    <div role="progressbar" aria-label={t.t("superin_cd_loading")} className="mx-4 flex flex-col py-2">
       {Array.from({ length: SKELETON_CARDS }, (_, i) => (
         <div
           key={i}
           className={`flex items-center gap-3 bg-card px-4 py-3 ${i === 0 ? "rounded-t-md" : "border-t border-hairline"} ${i === SKELETON_CARDS - 1 ? "rounded-b-md" : ""}`}
         >
-          <div className="size-13 shrink-0 animate-pulse rounded-md bg-gray-fill" />
+          <div className="size-10 shrink-0 rounded-md bg-gray-fill" />
           <div className="flex flex-1 flex-col gap-2">
-            <div className="h-3.5 w-[55%] animate-pulse rounded-xs bg-gray-fill" />
-            <div className="h-3 w-4/5 animate-pulse rounded-xs bg-gray-fill" />
+            <div className="h-3.5 w-[55%] rounded-xs bg-gray-fill" />
+            <div className="h-3 w-4/5 rounded-xs bg-gray-fill" />
           </div>
-          {i < 2 && <div className="h-7.5 w-17 animate-pulse rounded-full bg-gray-fill" />}
+          {i < 2 && <div className="h-11 w-16 rounded-xs bg-gray-fill" />}
         </div>
       ))}
     </div>
@@ -89,7 +89,7 @@ export function ScreenContent<T>({
               <button
                 type="button"
                 onClick={onRetry}
-                className="rounded-full bg-tint px-6 py-3 text-label-large text-grouped"
+                className="primary-action"
               >
                 {t.t("superin_action_retry")}
               </button>

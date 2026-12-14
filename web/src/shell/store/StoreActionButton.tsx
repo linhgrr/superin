@@ -10,17 +10,13 @@ const LABEL: Record<StoreAction, string> = { install: "action_install", open: "a
 
 /**
  * Busy keeps each pair (no disabled dimming), so the capsule does not fade into its row or card.
- * gray: the inset list's (gray fill, tint text). featured: white with Iris text, on the Iris card.
+ * gray: the inset list's secondary button. featured: solid primary action.
  * tint: the detail sheet's, tonal for Open.
  */
 const colors = (variant: "gray" | "tint" | "featured", action: StoreAction) =>
-  variant === "gray"
-    ? "bg-gray-fill text-tint"
-    : variant === "featured"
-      ? "bg-white text-accent-iris"
-      : action === "open"
-        ? "bg-tint-soft text-tint"
-        : "bg-tint text-grouped";
+  variant === "gray" ? "bg-gray-fill text-label"
+    : variant === "tint" && action === "open" ? "bg-tint-soft text-tint"
+      : "bg-tint text-grouped";
 
 /**
  * Every Store capsule (StoreAction.kt): one label, busy state and shape wherever it sits. While busy
@@ -50,7 +46,7 @@ export function StoreActionButton({
       aria-label={name}
       aria-busy={busy}
       onClick={() => onAction(action)}
-      className={`relative z-10 grid min-h-10 shrink-0 place-items-center rounded-full px-5 text-label-large transition-opacity duration-200 ${resting ? "opacity-38" : ""} ${colors(variant, action)}`}
+      className={`relative z-10 grid min-h-11 min-w-16 shrink-0 place-items-center rounded-xs px-3 text-label-large font-medium tracking-normal transition-colors enabled:hover:border-tint border border-transparent duration-200 ${resting ? "opacity-38" : ""} ${colors(variant, action)}`}
     >
       <motion.span aria-hidden animate={{ opacity: busy ? 0 : 1 }} transition={fast} className="col-start-1 row-start-1">
         {name}

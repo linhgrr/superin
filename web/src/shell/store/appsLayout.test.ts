@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { AppEntry, Bundled } from "@/platform/AppEntry";
-import { gridRows, installedCardTap, suggestedApps, tileColumns } from "./appsLayout";
+import { appGridColumns, gridRows, installedCardTap, suggestedApps, tileColumns } from "./appsLayout";
 import type { StoreAppOut } from "./storeApi";
 
 const app = (id: string, installed: boolean, entitled = installed): StoreAppOut =>
@@ -28,6 +28,13 @@ describe("AppsScreenTest", () => {
     expect(tileColumns(320)).toBe(2);
     expect(tileColumns(411)).toBe(2);
     expect(tileColumns(840)).toBe(5);
+  });
+
+  test("balances a wide grid including Add more without stretching sparse rows", () => {
+    expect(appGridColumns(960, 5)).toBe(3);
+    expect(appGridColumns(960, 7)).toBe(4);
+    expect(appGridColumns(960, 1)).toBe(5);
+    expect(appGridColumns(320, 4)).toBe(2);
   });
 
   test("the grid ends with an Add more tile, chunked into rows", () => {

@@ -94,13 +94,13 @@ export function FirstAppsGate({
   );
 }
 
-const TILE = 48;
+const TILE = 40;
 /** Where a row's text starts (16 padding + tile + 12 gap), so the separator above it starts there too. */
 const TEXT_INDENT = 16 + TILE + 12;
 
 /**
  * The first pick (spec §4 first-apps): the offer as one inset group of check rows under a headline,
- * with Start over Skip, both full width, at the foot. A centred column of at most 600px inside the safe area.
+ * with Start over Skip, both full width, at the foot. A centred column of at most 720px inside the safe area.
  */
 export function FirstAppsScreen({
   apps,
@@ -119,11 +119,11 @@ export function FirstAppsScreen({
 }) {
   const { t } = useT();
   return (
-    <div className="mx-auto flex h-full w-full max-w-[600px] flex-col pt-[env(safe-area-inset-top)] pb-[max(8px,env(safe-area-inset-bottom))]">
+    <div className="mx-auto flex h-full w-full max-w-[720px] flex-col pt-[env(safe-area-inset-top)] pb-[max(8px,env(safe-area-inset-bottom))]">
       <div className="min-h-0 flex-1 overflow-y-auto pb-4">
-        <div className="flex flex-col items-center gap-2 p-4 text-center">
-          <Mascot pose="present" size={96} />
-          <h1 className="text-headline-large text-label">{t("first_apps_title")}</h1>
+        <div className="first-apps-header flex flex-col items-center gap-2 p-4 text-center">
+          <Mascot pose="unpack" size={128} />
+          <h1 className="page-title text-label">{t("first_apps_title")}</h1>
           <p className="text-body-medium text-label2">{t("first_apps_body")}</p>
         </div>
         <InsetGroup className="relative">
@@ -141,7 +141,7 @@ export function FirstAppsScreen({
           type="button"
           onClick={onStart}
           disabled={selected.size === 0}
-          className="h-12 w-full rounded-full bg-tint text-label-large text-grouped transition-opacity duration-200 disabled:opacity-38"
+          className="primary-action w-full transition-opacity duration-200 disabled:opacity-38"
         >
           {t("first_apps_start")}
         </button>

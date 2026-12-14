@@ -11,6 +11,7 @@ import { CircleButton } from "@/platform/ui/CircleButton";
 import { Icon } from "@/platform/ui/Icon";
 import { IllustratedState } from "@/platform/ui/IllustratedState";
 import { InsetGroup, InsetRow, Separator } from "@/platform/ui/InsetGroup";
+import { appPose, Mascot } from "@/platform/ui/Mascot";
 import { LargeTitle } from "@/platform/ui/LargeTitle";
 import { fast, itemMotion, rowMotion } from "@/platform/ui/motion";
 import { PullToRefresh } from "@/platform/ui/PullToRefresh";
@@ -26,7 +27,7 @@ import { BUNDLED_BY_ID } from "../bundled";
 import { doneStepText } from "../chat/presentation";
 import { pushOffered, usePushStatus, type Push } from "../push/push";
 import { AppDetailSheetHost, useDetailSheet } from "./AppDetailSheet";
-import { gridRows, installedCardTap, suggestedApps, tileColumns } from "./appsLayout";
+import { gridRows, installedCardTap, suggestedApps, appGridColumns } from "./appsLayout";
 import { notificationSwitchOn, offeredPrefs } from "./detail";
 import { useNotificationPrefs, type NotificationsController } from "./NotificationsController";
 import type { StoreAppOut } from "./storeApi";
@@ -185,7 +186,7 @@ export function AppsScreen({
     <div className="flex flex-1 flex-col">
       {/* The floating "+", level with the large title, opens the Store. Outside ScreenContent so it
           does not blink through a load or an error. */}
-      <div className="pointer-events-none sticky top-[max(16px,env(safe-area-inset-top))] z-20 flex h-0 justify-end px-4">
+      <div className="tab-action pointer-events-none sticky top-[max(16px,env(safe-area-inset-top))] z-20 flex h-0 justify-end px-4">
         <CircleButton label={t("apps_action_browse_store")} onClick={onBrowseStore}>
           <Icon name="superin_ic_add" />
         </CircleButton>
@@ -279,7 +280,7 @@ function AppsData({
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
-  const columns = tileColumns(width);
+  const columns = appGridColumns(width, installed.length);
   const empty = installed.length === 0;
   return (
     // flex-1: an empty tab is exactly where a user pulls to check whether an install landed, so the
@@ -287,9 +288,7 @@ function AppsData({
     <PullToRefresh refreshing={refreshing} onRefresh={onRefresh} className="flex-1">
       <div ref={measure} className="relative flex flex-col">
         <AnimatePresence initial={false} mode="popLayout">
-          {/* pb-2: the floating "+" reaches just below the title, so whatever comes first (the strip or a
-              card) starts clear of it. */}
-          <motion.div key="title" {...itemMotion} className="pb-2">
+          <motion.div key="title" {...itemMotion}>
             <LargeTitle>{t("apps_title")}</LargeTitle>
           </motion.div>
           {empty && (
@@ -312,16 +311,15 @@ function AppsData({
               <motion.div
                 key={row[0] === "add" ? "add-row" : `row-${row[0].id}`}
                 {...itemMotion}
-                // A row of `columns` equal tracks, so an incomplete last row keeps its tile widths; its
-                // cells stretch to the tallest, so the row's cards share one height.
+                // Equal tracks keep installed tiles aligned. A lone Add more becomes a full-width action.
                 className="mx-4 mb-3 grid gap-3"
                 style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
               >
                 <AnimatePresence initial={false} mode="popLayout">
                   {row.map((cell) => (
-                    <motion.div key={cell === "add" ? "add" : cell.id} {...itemMotion} className="flex flex-col">
+                    <motion.div key={cell === "add" ? "add" : cell.id} {...itemMotion} className="flex flex-col only:col-span-full">
                       {cell === "add" ? (
-                        <AddMoreTile onClick={onBrowseStore} />
+                        <AddMoreTile compact={row.length === 1} onClick={onBrowseStore} />
                       ) : (
                         <InstalledAppCard
                           app={cell}
@@ -412,18 +410,20 @@ function RecentActivityRow({ latest, bundled, apps, onClick }: {
 }
 
 /** The grid's last cell, a dashed outline: the Store keeps growing, so there is always more to add. */
-function AddMoreTile({ onClick }: { onClick: () => void }) {
+function AddMoreTile({ compact, onClick }: { compact: boolean; onClick: () => void }) {
   const { t } = useT();
   return (
     <button
       type="button"
       onClick={onClick}
-      className="flex min-h-37 flex-1 flex-col items-center justify-center gap-2 rounded-lg border-[1.5px] border-dashed border-outline p-4 transition-colors duration-200 active:bg-hairline"
+      className={`flex flex-1 items-center justify-center gap-2 border border-dashed border-outline text-tint transition-colors hover:bg-tint-soft active:bg-hairline ${
+        compact ? "min-h-12 rounded-md" : "min-h-37 flex-col rounded-lg p-4"
+      }`}
     >
-      <span aria-hidden className="grid size-10 place-items-center rounded-full bg-tint-soft text-tint">
+      <span aria-hidden className={compact ? "flex" : "grid size-10 place-items-center rounded-md bg-tint-soft"}>
         <Icon name="superin_ic_add" />
       </span>
-      <span className="text-title-medium text-tint">{t("apps_add_more")}</span>
+      <span className="text-label-large tracking-normal">{t("apps_add_more")}</span>
     </button>
   );
 }
@@ -446,11 +446,12 @@ function InstalledAppCard({ app, bundled, status, busy, onOpen, onUpgrade, onOpt
   const { t } = useT();
   const nameId = useId();
   const isBundled = Object.hasOwn(bundled, app.id);
+  const pose = appPose(app.id);
   const tap = installedCardTap(app, isBundled);
   const name = appNameOf(app.id, bundled, app.name, t);
   return (
     <div
-      className={`relative flex min-h-37 flex-1 flex-col gap-2 rounded-lg bg-card p-4 transition-opacity duration-200 ${busy ? "opacity-60" : ""}`}
+      className={`app-tile paper-card relative flex min-h-37 flex-1 flex-col gap-1 rounded-lg bg-card p-3 transition-opacity sm:p-4 duration-200 ${busy ? "opacity-60" : ""}`}
     >
       {/* Under the "…" circle, over the rest: the card's tap opens the app or the paywall, and says which.
           Disabled while busy, so it offers no click either. */}
@@ -465,20 +466,24 @@ function InstalledAppCard({ app, bundled, status, busy, onOpen, onUpgrade, onOpt
         />
       )}
       <div className="flex items-start justify-between">
-        <AppTile icon={appIconOf(app.id, bundled, app.icon)} accent={accentOf(app.id, bundled)} size={48} />
-        {/* The 30px gray circle in a 48px target: it opens the menu, never the app. */}
+        {pose ? (
+          <span className="pointer-events-none flex"><Mascot pose={pose} size={68} /></span>
+        ) : (
+          <AppTile icon={appIconOf(app.id, bundled, app.icon)} accent={accentOf(app.id, bundled)} size={48} />
+        )}
+        {/* The 32px menu in a 44px target: it opens the menu, never the app. */}
         <button
           type="button"
           aria-label={t("cd_app_options", name)}
           onClick={onOptions}
-          className="relative z-10 grid size-12 place-items-center rounded-full transition-opacity duration-200 active:opacity-60"
+          className="app-menu relative z-10 grid size-11 place-items-center rounded-md transition-opacity duration-200 active:opacity-60"
         >
-          <span className="grid size-[30px] place-items-center rounded-full bg-gray-fill text-label2">
+          <span className="grid size-8 place-items-center rounded-xs hover:bg-gray-fill text-label2">
             <Icon name="superin_ic_more_horiz" size={18} />
           </span>
         </button>
       </div>
-      <span id={nameId} className="line-clamp-2 pt-2 text-title-medium text-label">{name}</span>
+      <span id={nameId} className="line-clamp-2 pt-1 text-title-medium text-label">{name}</span>
       {isBundled ? <AppStatusLine status={status} /> : <span className="text-body-small text-label2">{t("store_needs_update")}</span>}
     </div>
   );

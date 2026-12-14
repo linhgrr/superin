@@ -3,11 +3,10 @@ import { useRef, type ReactNode } from "react";
 import { useT } from "@/platform/i18n";
 import { CircleButton } from "@/platform/ui/CircleButton";
 import { Icon } from "@/platform/ui/Icon";
-import { AgentAvatar } from "@/platform/ui/Mascot";
 
 /**
  * A pushed detail's frame (PluginDestinations.kt DetailChrome): "‹" (a paywall's "✕") top left and, on
- * a plugin, the Ask Superin avatar top right, floating over content that scrolls under them. Plugin
+ * a plugin, the Ask Superin action top right, floating over content that scrolls under them. Plugin
  * routes, Activity and the paywall all go through it, so the three cannot drift.
  *
  * @param onBack at most once per visit: a second tap during the exit fade would pop the tab below too.
@@ -35,23 +34,27 @@ export function DetailChrome({
   return (
     <div className="relative h-full">
       {/* First in DOM order, so VoiceOver reads the circles before the content they float over.
-          10px under the safe area: with the 44px circle and an 8px gap, the content's 62px. */}
-      <div className="pointer-events-none absolute inset-x-0 top-[calc(env(safe-area-inset-top)+10px)] z-10 flex justify-between px-4">
+          The toolbar reserves 12px above the 44px targets and 8px below. */}
+      <div className="pointer-events-none absolute inset-x-0 top-[calc(env(safe-area-inset-top)+12px)] z-10 flex justify-between px-4">
         <CircleButton label={t(closeIcon ? "billing_cd_close" : "superin_cd_back")} onClick={back}>
           <Icon name={closeIcon ? "superin_ic_close" : "superin_ic_chevron_left"} />
         </CircleButton>
         {onAskSuperin && (
-          <CircleButton label={t("cd_ask_superin")} onClick={onAskSuperin}>
-            {/* The circle carries the name; the avatar saying it too would be read twice. */}
-            <AgentAvatar thinking={false} size={32} label={null} />
-          </CircleButton>
+          <button
+            type="button"
+            className="paper-button pointer-events-auto flex min-h-11 items-center gap-2 rounded-md px-3 text-label-large text-tint"
+            onClick={onAskSuperin}
+          >
+            <Icon name="superin_ic_chat" size={20} />
+            {t("cd_ask_superin")}
+          </button>
         )}
       </div>
       {/* Each child is at least its content's height, so the column scrolls it: unshrinkable, and sized from
           its content (basis auto), not from 0 as flex-1 would. Otherwise an overflow-hidden child (an
           InsetGroup) shrinks and clips its rows, and ScreenContent's `min-h-0 flex-1` root stops at the
           screen's height while its rows overflow it. They still grow into spare height (an error state). */}
-      <div className="flex h-full flex-col overflow-y-auto *:shrink-0 *:basis-auto pt-[calc(env(safe-area-inset-top)+62px)] pb-[calc(62px+16px+max(8px,calc(env(safe-area-inset-bottom)-16px))+var(--offline-note,0px))] transition-[padding] duration-200">
+      <div className="detail-scroll flex flex-col overflow-y-auto *:shrink-0 *:basis-auto pt-[calc(env(safe-area-inset-top)+64px)] pb-2">
         {children}
       </div>
     </div>

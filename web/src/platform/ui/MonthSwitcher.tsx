@@ -30,7 +30,7 @@ export function MonthSwitcher({ month, canGoNext, onPrevious, onNext, label, onL
   const tappable = onLabelClick != null;
   return (
     <div className="flex min-h-12 items-center">
-      <div className="flex h-9 w-full items-center rounded-full bg-gray-fill">
+      <div className="flex h-9 w-full items-center paper-card rounded-md bg-card">
         <button type="button" aria-label={t("superin_month_previous")} onClick={onPrevious} className={CHEVRON}>
           <Icon name="superin_ic_chevron_left" />
         </button>
@@ -52,7 +52,7 @@ export function MonthSwitcher({ month, canGoNext, onPrevious, onNext, label, onL
                   aria-label={labelDescription}
                   className="-my-1.5 flex min-h-12 max-w-full items-center"
                 >
-                  <span className="flex h-8 min-w-0 items-center gap-1 rounded-full ps-3 pe-2 transition-colors duration-200 active:bg-hairline">
+                  <span className="flex h-8 min-w-0 items-center gap-1 rounded-xs ps-3 pe-2 transition-colors duration-200 active:bg-hairline">
                     <span className="truncate">{shown}</span>
                     {/* Decorative: the button's label says what it opens. */}
                     <Icon name="superin_ic_expand_more" size={18} className="shrink-0 text-label2" />

@@ -290,12 +290,12 @@ function HabitList({ content, scrollToHabitId, onOpenHabit, onToggle, onResume }
     <div className="relative flex flex-1 flex-col">
       <AnimatePresence initial={false} mode="popLayout">
         <motion.div key="title" {...itemMotion}>
-          <LargeTitle>{t("habits_title")}</LargeTitle>
+          <LargeTitle companion="habits">{t("habits_title")}</LargeTitle>
         </motion.div>
         {habits.length === 0 && (
           // Centred in the spare height, and inside the pull, as the shell's empty states are.
           <motion.div key="empty" {...itemMotion} className="flex flex-1 flex-col justify-center">
-            <IllustratedState pose="rest" title={t("habits_empty_title")} body={t("habits_empty_body")} />
+            <IllustratedState pose="habits" title={t("habits_empty_title")} body={t("habits_empty_body")} />
           </motion.div>
         )}
         {active > 0 && (

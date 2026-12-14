@@ -14,7 +14,7 @@ import type { SuggestionState } from "./presentation";
 /** ActionCard's header tile. */
 const HEADER_TILE = 26;
 
-const BUTTON = "min-h-10 rounded-full text-label-large transition-opacity duration-200 active:opacity-60";
+const BUTTON = "min-h-10 rounded-md text-label-large transition-opacity duration-200 active:opacity-60";
 const FILLED = `${BUTTON} bg-tint px-5 text-grouped`;
 const TONAL = `${BUTTON} bg-tint-soft px-5 text-tint`;
 const TEXT = `${BUTTON} px-3 text-tint`;
@@ -57,7 +57,7 @@ export function AppSuggestionCard({
     </button>
   );
   return (
-    <div className="flex flex-col gap-2 rounded-lg bg-card px-4 py-3">
+    <div className="paper-card flex flex-col gap-3 rounded-lg bg-card p-4">
       <div className="flex items-center gap-2">
         <AppTile icon={appIconOf(app.id, { [app.id]: entry }, app.icon)} accent={entry.accent} size={HEADER_TILE} />
         <span className="min-w-0 flex-1 truncate text-label-medium font-semibold text-label2">{name}</span>

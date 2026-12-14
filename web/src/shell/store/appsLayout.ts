@@ -9,6 +9,14 @@ const MARGIN = 16;
 export const tileColumns = (widthPx: number): number =>
   Math.max(2, Math.floor((widthPx - MARGIN * 2 + GAP) / (TILE_MIN + GAP)));
 
+/** Balance the last row with its neighbours, including the Add more tile. */
+export function appGridColumns(widthPx: number, installedCount: number): number {
+  const capacity = tileColumns(widthPx);
+  const cells = installedCount + 1;
+  if (cells <= capacity) return capacity;
+  return Math.max(2, Math.ceil(cells / Math.ceil(cells / capacity)));
+}
+
 /** The grid's rows: every item, then the Add more tile as the last cell, `columns` to a row. */
 export function gridRows<T>(items: readonly T[], columns: number): (T | "add")[][] {
   const cells: (T | "add")[] = [...items, "add"];

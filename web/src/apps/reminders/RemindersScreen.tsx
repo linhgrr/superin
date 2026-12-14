@@ -222,12 +222,12 @@ function RemindersList({ items, today, timeZone, onOpen, onDelete }: {
     <div className="relative flex flex-1 flex-col">
       <AnimatePresence initial={false} mode="popLayout">
         <motion.div key="title" {...itemMotion}>
-          <LargeTitle>{t("reminders_title")}</LargeTitle>
+          <LargeTitle companion="reminders">{t("reminders_title")}</LargeTitle>
         </motion.div>
         {items.length === 0 && (
           // Centred in the spare height, and inside the pull, as the shell's empty states are.
           <motion.div key="empty" {...itemMotion} className="flex flex-1 flex-col justify-center">
-            <IllustratedState pose="rest" title={t("reminders_empty")} body={t("reminders_empty_body")} />
+            <IllustratedState pose="reminders" title={t("reminders_empty")} body={t("reminders_empty_body")} />
           </motion.div>
         )}
         {/* "day-", so a day's key can never equal a reminder's id or the keys above. */}
@@ -275,8 +275,9 @@ function ReminderRow({ reminder, separator, today, timeZone, onOpen, onDelete }:
         aria-labelledby={textId}
         aria-describedby={linesId}
         onClick={onOpen}
-        className="absolute inset-0 transition-colors duration-200 active:bg-hairline"
+        className="absolute inset-0 transition-colors duration-200 hover:bg-hairline active:bg-hairline"
       />
+      <Icon name="reminders_ic_app" size={20} className="me-2 shrink-0 text-tint" />
       <div aria-hidden className="flex min-w-0 flex-1 flex-col gap-1">
         <span id={textId} className="text-title-small break-words text-label">{reminder.text}</span>
         <span id={linesId} className="flex flex-col gap-1">
@@ -292,7 +293,7 @@ function ReminderRow({ reminder, separator, today, timeZone, onOpen, onDelete }:
         type="button"
         aria-label={t("reminders_cd_delete", reminder.text)}
         onClick={onDelete}
-        className="relative grid size-12 shrink-0 place-items-center rounded-full text-label2"
+        className="relative grid size-12 shrink-0 place-items-center rounded-md text-label2 hover:bg-red-soft hover:text-red"
       >
         <Icon name="superin_ic_delete" />
       </button>

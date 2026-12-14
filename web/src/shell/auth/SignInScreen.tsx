@@ -3,14 +3,14 @@ import { AnimatePresence, motion } from "motion/react";
 import type { IconName } from "@/generated/icons";
 import { useT } from "@/platform/i18n";
 import { Icon } from "@/platform/ui/Icon";
-import { Mascot } from "@/platform/ui/Mascot";
+import { Welcome } from "./Welcome";
 import { fast } from "@/platform/ui/motion";
 import { resolve, type UserMessage } from "@/platform/userMessage";
 import { legalUrl } from "../billing/plan";
 
 const FEATURES: { icon: IconName; label: string }[] = [
-  { icon: "superin_ic_auto_awesome", label: "sign_in_feature_answers" },
-  { icon: "superin_ic_extension", label: "sign_in_feature_apps" },
+  { icon: "superin_ic_chat", label: "web_draft" },
+  { icon: "superin_ic_apps", label: "web_manage" },
 ];
 
 function GoogleG() {
@@ -47,34 +47,31 @@ function ConsentLine() {
   );
 }
 
-/** Sign-in as Android draws it: brand, two value props, Google button, consent line. */
 export function SignInScreen({ error, onSignIn }: { error: UserMessage | null; onSignIn: () => void }) {
   const tr = useT();
   const { t } = tr;
   return (
-    <div className="mx-auto flex h-full w-full max-w-[480px] flex-col items-center justify-center overflow-y-auto px-4 pt-[max(16px,env(safe-area-inset-top))] pb-[max(16px,env(safe-area-inset-bottom))]">
-      <Mascot pose="idle" size={112} />
-      <h1 className="mt-4 text-headline-large text-label">{t("app_name")}</h1>
-      <p className="mt-1 text-center text-body-medium text-label2">{t("sign_in_tagline")}</p>
-      <ul className="mt-8 w-full overflow-hidden rounded-md bg-card">
-        {FEATURES.map((f, i) => (
-          <li key={f.label} className={`flex items-center gap-3 p-4 ${i > 0 ? "border-t border-hairline" : ""}`}>
-            <span className="grid size-9 place-items-center rounded-md bg-tint-soft text-tint">
+    <Welcome pose={error ? "oops" : "key"}>
+      <h1>{t("web_start")}</h1>
+      <ul className="mt-5 w-full">
+        {FEATURES.map((f) => (
+          <li key={f.label} className="flex items-center gap-3 py-2">
+            <span className="grid size-6 shrink-0 place-items-center text-tint">
               <Icon name={f.icon} size={20} />
             </span>
             <span className="text-body-large text-label">{t(f.label)}</span>
           </li>
         ))}
       </ul>
-      <div className="mt-8 w-full">
+      <div className="signin-actions mt-6 w-full">
         <AnimatePresence initial={false}>
           {error && (
             <motion.p
               key="error"
               role="alert"
-              initial={{ opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: "auto" }}
-              exit={{ opacity: 0, height: 0 }}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
               transition={fast}
               className="mb-3 overflow-hidden text-center text-body-medium text-red"
             >
@@ -85,13 +82,13 @@ export function SignInScreen({ error, onSignIn }: { error: UserMessage | null; o
         <button
           type="button"
           onClick={onSignIn}
-          className="flex h-[52px] w-full items-center justify-center gap-2 rounded-full border border-outline bg-card text-title-small text-label"
+          className="flex h-[52px] w-full items-center justify-center gap-2 rounded-md border border-hairline bg-card hover:border-tint transition-colors text-title-small text-label"
         >
           <GoogleG />
           {t("sign_in_google_button")}
         </button>
         <ConsentLine />
       </div>
-    </div>
+    </Welcome>
   );
 }

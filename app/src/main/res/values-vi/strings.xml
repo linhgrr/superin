@@ -208,4 +208,15 @@
     <string name="first_apps_body">Mỗi app cho Superin thêm một khả năng. Bạn có thể đổi bất cứ lúc nào trong Cửa hàng.</string>
     <string name="first_apps_start">Bắt đầu</string>
     <string name="first_apps_skip">Bỏ qua</string>
+
+    <!-- Web onboarding -->
+    <string name="web_meet_title">Một tin nhắn, bớt một việc</string>
+    <string name="web_meet_body">Nhắn cho Superin để thêm việc cần làm, ghi chú ý tưởng hoặc đặt lời nhắc.</string>
+    <string name="web_say_title">Cứ nhắn như thường ngày</string>
+    <string name="web_say_body">Cho Superin biết việc gì, lúc nào. Lời nhắc sẽ hiện ngay trong cuộc trò chuyện.</string>
+    <string name="web_apps_title">Chọn app cho riêng bạn</string>
+    <string name="web_apps_body">Thêm app để theo dõi chi tiêu, tạo thói quen hay lên danh sách mua sắm.</string>
+    <string name="web_start">Bắt đầu với Superin</string>
+    <string name="web_draft">Hỏi đáp và soạn thảo ngay trong chat</string>
+    <string name="web_manage">Quản lý công việc, ghi chú và lời nhắc</string>
 </resources>

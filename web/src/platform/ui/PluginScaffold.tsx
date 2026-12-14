@@ -6,7 +6,7 @@ import { Icon } from "./Icon";
 
 /**
  * A plugin screen's body with its bottom accessory (FloatingChrome.kt SuperinScaffold): the accessory
- * floats 8px above the tab bar, and a spacer lets the last row scroll clear of it. With an iOS keyboard
+ * floats above the tab bar. DetailChrome reserves its height outside the scrolling content. With an iOS keyboard
  * up (`data-keyboard`, useVisualViewport) the tab bar hides and the accessory rides 8px above the
  * keyboard instead, as Android's `ime.union` does. While mounted with an accessory it sets
  * `data-accessory` on <html>, so the shell's snackbar sits above the accessory, not over it. Offline it
@@ -26,12 +26,9 @@ export function PluginScaffold({ accessory, children }: { accessory?: ReactNode;
     <>
       {children}
       {hasAccessory && (
-        <>
-          <div aria-hidden className="h-16 shrink-0" />
-          <div className="fixed inset-x-4 bottom-[calc(62px+8px+max(8px,calc(env(safe-area-inset-bottom)-16px))+var(--offline-note,0px))] z-10 transition-[bottom] duration-200 [[data-keyboard]_&]:bottom-[calc(100%-var(--vv-top)-var(--vv-height)+8px)]">
-            {accessory}
-          </div>
-        </>
+        <div className="app-accessory fixed bottom-[var(--dock)] z-10 [[data-keyboard]_&]:bottom-[calc(100%-var(--vv-top)-var(--vv-height)+8px)]">
+          {accessory}
+        </div>
       )}
     </>
   );
@@ -54,7 +51,7 @@ export function AccessoryField({ value, onChange, placeholder, onSubmit, leading
   return (
     <div className="flex items-center gap-2">
       {leading}
-      <div className="flex min-h-12 min-w-0 flex-1 items-center rounded-lg border border-hairline bg-frosted backdrop-blur-xl">
+      <div className="flex min-h-12 min-w-0 flex-1 items-center entry-field rounded-lg">
         <input
           type="text"
           enterKeyHint="done"
@@ -93,7 +90,7 @@ export function AccessoryButton({ icon, label, onClick, disabled }: {
       type="button"
       onClick={onClick}
       disabled={disabled || !online}
-      className="group flex min-h-12 w-full items-center gap-2 rounded-full border border-hairline bg-frosted px-5 text-tint backdrop-blur-xl"
+      className="group flex min-h-12 w-full items-center gap-2 paper-button justify-center rounded-md px-5 text-tint"
     >
       {/* The icon and the label ease to 38%, not the capsule. */}
       <Icon name={icon} size={24} className="shrink-0 transition-opacity duration-200 group-disabled:opacity-38" />

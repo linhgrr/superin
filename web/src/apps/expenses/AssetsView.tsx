@@ -241,7 +241,7 @@ function AssetsEmpty({ onAdd, onAddLoan }: { onAdd(kind: string): void; onAddLoa
   ];
   return (
     <div className="flex flex-col items-center">
-      <IllustratedState pose="present" title={t("expenses_assets_empty_title")} body={t("expenses_assets_empty_body")} />
+      <IllustratedState pose="expenses" title={t("expenses_assets_empty_title")} body={t("expenses_assets_empty_body")} />
       {/* Three buttons may not fit one line in Vietnamese: they wrap, centred. */}
       <div className="flex flex-wrap justify-center gap-x-2 px-4 pb-4">
         {actions.map(({ key, label, onClick }) => (

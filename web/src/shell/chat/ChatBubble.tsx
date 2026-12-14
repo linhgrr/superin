@@ -22,7 +22,7 @@ import { shownSuggestions, suggestionState, type AskState } from "./presentation
 const BUNDLED_IDS: ReadonlySet<string> = new Set(Object.keys(BUNDLED_BY_ID));
 
 /** A bubble is at most three quarters of the transcript; code fences scroll inside it. */
-const BUBBLE = "max-w-[75%] rounded-[19px] px-3 py-2";
+const BUBBLE = "max-w-[85%] rounded-lg px-4 py-3";
 
 /** Three dots whose opacity cycles while Superin has nothing to show yet; still under reduced motion. */
 export function ThinkingDots() {
@@ -47,7 +47,7 @@ export function PendingTurn() {
   const { t } = useT();
   return (
     <div className="flex min-h-6 items-center gap-2">
-      <AgentAvatar thinking size={22} label={t("superin_agent_name")} />
+      <AgentAvatar thinking size={28} label={t("superin_agent_name")} />
       <ThinkingDots />
     </div>
   );
@@ -171,12 +171,12 @@ export function ChatBubble({
           </motion.div>
         ) : (
           <motion.div key="avatar" {...rowMotion}>
-            <AgentAvatar thinking={avatarThinking} size={22} label={t.t("superin_agent_name")} />
+            <AgentAvatar thinking={avatarThinking} size={28} label={t.t("superin_agent_name")} />
           </motion.div>
         )}
         {body !== "" && (
           // Position only: a full layout animation would scale-stretch the text on every streamed delta.
-          <motion.div key="reply" {...rowMotion} layout="position" className={`${BUBBLE} rounded-bl-[4px] bg-received text-label`}>
+          <motion.div key="reply" {...rowMotion} layout="position" className={`${BUBBLE} rounded-bl-[4px] paper-card bg-card text-label`}>
             <ChatMarkdown content={body} />
           </motion.div>
         )}

@@ -11,6 +11,7 @@ import { idbKv } from "@/platform/session";
 import { pruneSnapshots } from "@/platform/snapshots";
 import { I18nProvider, makeTranslator, pickLocale, useT } from "@/platform/i18n";
 import { useAppearance, type Appearance } from "@/platform/theme";
+import { Mascot } from "@/platform/ui/Mascot";
 import { fast } from "@/platform/ui/motion";
 import { ScreenContent } from "@/platform/ui/ScreenContent";
 import { SnackbarHost, SnackbarProvider, useSnackbar } from "@/platform/ui/Snackbar";
@@ -108,7 +109,7 @@ function Fade({ children }: { children: ReactNode }) {
 }
 
 const TAB_SCROLL =
-  "flex h-full flex-col overflow-y-auto pt-[max(16px,env(safe-area-inset-top))] pb-[calc(62px+16px+max(8px,calc(env(safe-area-inset-bottom)-16px))+var(--offline-note,0px))] transition-[padding] duration-200";
+  "tab-scroll flex flex-col overflow-y-auto pt-[max(16px,env(safe-area-inset-top))] pb-3";
 
 /** The root's two settings, which Profile shows and changes. */
 type Settings = {
@@ -238,7 +239,7 @@ function SignedIn({ services, settings }: { services: Services; settings: Settin
   const key =
     screen.kind === "tab" ? `tab:${screen.tab}` : screen.kind === "detail" ? `detail:${screen.name}` : `plugin:${route}:${visit}`;
   return (
-    <div className="relative h-full">
+    <div className="workspace">
       <AnimatePresence mode="wait" initial={false}>
         <motion.div
           key={key}
@@ -249,7 +250,7 @@ function SignedIn({ services, settings }: { services: Services; settings: Settin
           // Chat scrolls its transcript itself and a detail inside its chrome; the other tabs share this scroll.
           // Isolated, so a z-indexed control in a screen (a row's Install, z-10) never paints or takes taps
           // over the tab bar and snackbar below, which, as on Android, always draw above the content.
-          className={`isolate ${screen.kind === "tab" && screen.tab !== "chat" ? TAB_SCROLL : "h-full"}`}
+          className={`workspace-panel isolate ${screen.kind === "tab" && screen.tab !== "chat" ? TAB_SCROLL : "h-full"}`}
         >
           {screen.kind === "tab" ? (
             screen.tab === "profile" ? (
@@ -315,9 +316,17 @@ function SignedIn({ services, settings }: { services: Services; settings: Settin
         </motion.div>
       </AnimatePresence>
       {/* Behind an iOS keyboard (data-keyboard, useVisualViewport) the bar would ride into the visible part. */}
-      <div className="absolute inset-x-0 bottom-0 px-4 pt-2 pb-[max(8px,calc(env(safe-area-inset-bottom)-16px))] [[data-keyboard]_&]:hidden">
+      <div className="workspace-nav [[data-keyboard]_&]:hidden">
         <OfflineNote />
-        <CapsuleTabBar selected={litTab(screen, lastTab)} onSelect={(r) => navigate(r, { replace: true })} />
+        <CapsuleTabBar
+          selected={litTab(screen, lastTab)}
+          onSelect={(r) => navigate(r, { replace: true })}
+          shortcuts={catalogueApps(storeState)
+            .filter((app) => app.installed && app.entitled && Object.hasOwn(BUNDLED_BY_ID, app.id))
+            .map((app) => BUNDLED_BY_ID[app.id])}
+          current={screen.kind === "plugin" ? screen.appId : undefined}
+          onOpen={onOpenApp}
+        />
       </div>
       {/* Above the bar, not behind it: lifted by the bar's height, its gap and its bottom offset. With an
           iOS keyboard up the bar is hidden and the layout viewport does not shrink, so it sits 8px above
@@ -325,7 +334,7 @@ function SignedIn({ services, settings }: { services: Services; settings: Settin
           Under a plugin's accessory (data-accessory, PluginScaffold) it sits 56px higher, above the
           accessory, not over it; the both-at-once rule is the more specific, so it wins either order.
           While offline it also clears the offline note (`--offline-note`, OfflineNote). */}
-      <SnackbarHost className="absolute inset-x-4 transition-[bottom] duration-200 bottom-[calc(62px+8px+max(8px,calc(env(safe-area-inset-bottom)-16px))+var(--offline-note,0px))] [[data-keyboard]_&]:bottom-[calc(100%-var(--vv-top)-var(--vv-height)+8px)] [[data-accessory]_&]:bottom-[calc(62px+8px+max(8px,calc(env(safe-area-inset-bottom)-16px))+56px+var(--offline-note,0px))] [[data-accessory][data-keyboard]_&]:bottom-[calc(100%-var(--vv-top)-var(--vv-height)+8px+56px)]" />
+      <SnackbarHost className="app-accessory absolute bottom-[var(--dock)] [[data-keyboard]_&]:bottom-[calc(100%-var(--vv-top)-var(--vv-height)+8px)] [[data-accessory]_&]:bottom-[calc(var(--dock)+56px)] [[data-accessory][data-keyboard]_&]:bottom-[calc(100%-var(--vv-top)-var(--vv-height)+8px+56px)]" />
     </div>
   );
 }
@@ -402,7 +411,11 @@ export default function Shell() {
     <I18nProvider value={translator}>
       <MotionConfig reducedMotion="user">
         <div className="fixed inset-0 bg-grouped">
-          {state && <Gates boot={state} settings={settings} />}
+          {state ? (
+            <Gates boot={state} settings={settings} />
+          ) : (
+            <div className="grid h-full place-items-center"><Mascot pose="avatar" size={72} /></div>
+          )}
         </div>
       </MotionConfig>
     </I18nProvider>

@@ -95,7 +95,7 @@ function HistoryList({ content, onChoose, onDelete, onLoadMore }: {
     <div className="flex flex-col pb-4">
       <AnimatePresence initial={false}>
         {groups.flatMap(([bucket, rows]) => [
-          <motion.h3 key={bucket} {...rowMotion} className="px-4 pt-4 pb-2 text-body-small text-label2 uppercase">
+          <motion.h3 key={bucket} {...rowMotion} className="px-4 pt-4 pb-2 text-body-small text-label2">
             {t(BUCKET_LABEL[bucket])}
           </motion.h3>,
           ...rows.map((row, i) => (

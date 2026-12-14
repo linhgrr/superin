@@ -351,7 +351,7 @@ export function AppDetailSheet({
                   key={prompt.textKey}
                   type="button"
                   onClick={() => slideAway(() => onPrompt(text, prompt.sendNow))}
-                  className="min-h-10 rounded-full bg-tint-soft px-4 py-2 text-start text-label-large text-tint transition-opacity duration-200 active:opacity-60"
+                  className="min-h-10 rounded-md bg-tint-soft px-4 py-2 text-start text-label-large text-tint transition-opacity duration-200 active:opacity-60"
                 >
                   {t("store_prompt_quoted", text)}
                 </button>

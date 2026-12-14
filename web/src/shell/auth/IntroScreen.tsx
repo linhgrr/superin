@@ -1,64 +1,56 @@
 "use client";
 import { useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { preload } from "react-dom";
 import { useT } from "@/platform/i18n";
-import { Mascot, type MascotPose } from "@/platform/ui/Mascot";
-import { fast, medium } from "@/platform/ui/motion";
+import { Icon } from "@/platform/ui/Icon";
+import { Welcome } from "./Welcome";
 
-const PAGES: { pose: MascotPose; title: string; body: string }[] = [
-  { pose: "idle", title: "intro_meet_title", body: "intro_meet_body" },
-  { pose: "listen", title: "intro_say_title", body: "intro_say_body" },
-  { pose: "happy", title: "intro_apps_title", body: "intro_apps_body" },
-];
+const PAGES = [
+  { pose: "wave", title: "web_meet_title", body: "web_meet_body" },
+  { pose: "bell", title: "web_say_title", body: "web_say_body" },
+  { pose: "unpack", title: "web_apps_title", body: "web_apps_body" },
+] as const;
 
-/** Three pages that sell the idea; reaching the end, by Next or Skip, is what counts as seeing them. */
 export function IntroScreen({ onFinish }: { onFinish: () => void }) {
   const { t } = useT();
   const [page, setPage] = useState(0);
   const { pose, title, body } = PAGES[page];
   const last = page === PAGES.length - 1;
+  // Fetch the next scene ahead of a swipe, even on the first uncached visit.
+  preload(`/owl/${PAGES[page + 1]?.pose ?? "key"}.webp`, { as: "image", fetchPriority: "low" });
   return (
-    <div className="mx-auto flex h-full w-full max-w-[480px] flex-col pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
-      <div className="relative flex-1 overflow-hidden">
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.div
-            key={page}
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={fast}
-            className="absolute inset-0 flex flex-col items-center justify-center gap-4 overflow-y-auto p-4 text-center"
-          >
-            <Mascot pose={pose} size={160} />
-            <h1 className="text-headline-large text-label">{t(title)}</h1>
-            <p className="text-body-large text-label2">{t(body)}</p>
-          </motion.div>
-        </AnimatePresence>
+    <Welcome
+      pose={pose}
+      step={page}
+      onSwipe={(direction) => setPage((current) => Math.min(PAGES.length - 1, Math.max(0, current + direction)))}
+      skip={<button type="button" onClick={onFinish} className="min-h-11 px-3 text-label-large text-label2 hover:text-tint">{t("intro_skip")}</button>}
+    >
+      <div aria-live="polite" aria-atomic>
+        <div key={page} className="intro-copy">
+          <h1>{t(title)}</h1>
+          <p>{t(body)}</p>
+        </div>
       </div>
-      <div className="flex items-center justify-between px-4 py-2">
-        <button type="button" onClick={onFinish} className="px-4 py-3 text-label-large text-tint">
-          {t("intro_skip")}
+      <div className="intro-controls">
+        <button type="button" onClick={() => last ? onFinish() : setPage(page + 1)} className="primary-action">
+          {t("intro_next")}
+          <Icon name="superin_ic_chevron_right" size={20} />
         </button>
-        <div role="img" aria-label={t("intro_page", page + 1, PAGES.length)} className="flex items-center gap-2">
+        <div className="flex">
           {PAGES.map((_, i) => (
-            // A layout (transform) animation, so reduced motion snaps it; a scaleX would squash the pill's ends.
-            <motion.span
+            <button
               key={i}
-              layout
-              transition={medium}
-              style={{ borderRadius: 4 }}
-              className={`h-2 transition-colors duration-200 ${i === page ? "w-5 bg-tint" : "w-2 bg-outline"}`}
-            />
+              type="button"
+              className="grid size-11 place-items-center rounded-md"
+              aria-current={page === i ? "step" : undefined}
+              aria-label={t("intro_page", i + 1, PAGES.length)}
+              onClick={() => setPage(i)}
+            >
+              <span className={`h-1 w-8 rounded-xs transition-colors ${i === page ? "bg-tint" : "bg-gray-fill"}`} />
+            </button>
           ))}
         </div>
-        <button
-          type="button"
-          onClick={() => (last ? onFinish() : setPage(page + 1))}
-          className="rounded-full bg-tint px-6 py-3 text-label-large text-grouped"
-        >
-          {t("intro_next")}
-        </button>
       </div>
-    </div>
+    </Welcome>
   );
 }

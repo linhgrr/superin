@@ -145,7 +145,7 @@ export function StoreScreen({
     <div className="flex flex-1 flex-col">
       {/* The floating search circle, level with the large title, staying as the list scrolls under it.
           Outside ScreenContent so it does not blink through a load or an error. */}
-      <div className="pointer-events-none sticky top-[max(16px,env(safe-area-inset-top))] z-20 flex h-0 justify-end px-4">
+      <div className="tab-action pointer-events-none sticky top-[max(16px,env(safe-area-inset-top))] z-20 flex h-0 justify-end px-4">
         <CircleButton label={t(searching ? "store_search_close" : "store_search")} onClick={toggleSearch}>
           <AnimatePresence initial={false}>
             <motion.span
@@ -241,7 +241,7 @@ function StoreList({
               </p>
             </motion.div>
           )}
-          <motion.div key="segments" {...itemMotion} className="mx-4 my-2">
+          <motion.div key="segments" {...itemMotion} className="mx-4">
             <CapsuleSegmentedControl
               options={SEGMENTS.map((s) => ({ value: s.value, label: t(s.labelKey) }))}
               selected={segment}

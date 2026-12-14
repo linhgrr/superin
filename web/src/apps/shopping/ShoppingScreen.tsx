@@ -12,6 +12,7 @@ import { ConfirmDialog } from "@/platform/ui/Dialog";
 import { Icon } from "@/platform/ui/Icon";
 import { IllustratedState } from "@/platform/ui/IllustratedState";
 import { InsetGroup, Separator } from "@/platform/ui/InsetGroup";
+import { Wing } from "@/platform/ui/Brand";
 import { LargeTitle } from "@/platform/ui/LargeTitle";
 import { fast, itemMotion, medium } from "@/platform/ui/motion";
 import { AccessoryField, PluginScaffold } from "@/platform/ui/PluginScaffold";
@@ -237,12 +238,12 @@ function ShoppingList({ content, onToggle, onOpen, onDelete, onAskClear }: {
     <div className="relative flex flex-1 flex-col">
       <AnimatePresence initial={false} mode="popLayout">
         <motion.div key="title" {...itemMotion}>
-          <LargeTitle>{t("shopping_title")}</LargeTitle>
+          <LargeTitle companion="shopping">{t("shopping_title")}</LargeTitle>
         </motion.div>
         {content.items.length === 0 && (
           // Centred in the spare height, and inside the pull, as the shell's empty states are.
           <motion.div key="empty" {...itemMotion} className="flex flex-1 flex-col justify-center">
-            <IllustratedState pose="rest" title={t("shopping_empty_title")} body={t("shopping_empty_body")} />
+            <IllustratedState pose="shopping" title={t("shopping_empty_title")} body={t("shopping_empty_body")} />
           </motion.div>
         )}
         {/* An aisle's code is never "title", "empty" or "bought", so the keys cannot collide. */}
@@ -276,14 +277,14 @@ function ShoppingList({ content, onToggle, onOpen, onDelete, onAskClear }: {
 }
 
 /**
- * An aisle's or Bought's header over its inset group: glyph and uppercase label at SectionHeader's metrics.
+ * An aisle's or Bought's header over its inset group: glyph and section label at SectionHeader's metrics.
  * Shown in capitals by CSS, spoken as written: a screen reader can spell an all-caps word out.
  */
 function ListHeader({ text, icon, action }: { text: string; icon?: IconName; action?: ReactNode }) {
   return (
     <div className="ms-8 me-4 mt-5 mb-2 flex items-center gap-2 text-label2">
       {icon && <Icon name={icon} size={18} className="shrink-0" />}
-      <h2 aria-label={text} className="min-w-0 flex-1 text-body-small uppercase">{text}</h2>
+      <h2 aria-label={text} className="min-w-0 flex-1 text-label-large">{text}</h2>
       {action}
     </div>
   );
@@ -410,7 +411,7 @@ export function ItemCheckbox({ checked, disabled = false }: { checked: boolean; 
             transition={fast}
             className="grid"
           >
-            <Icon name="superin_ic_check" size={14} />
+            <Wing size={14} />
           </motion.span>
         )}
       </AnimatePresence>

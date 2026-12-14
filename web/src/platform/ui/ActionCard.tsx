@@ -5,8 +5,8 @@ import type { components } from "@/generated/api";
 import type { Accent } from "../AppEntry";
 import type { AppIcon } from "../appIdentity";
 import { useT } from "../i18n";
+import { Wing } from "./Brand";
 import { AppTile } from "./AppTile";
-import { Icon } from "./Icon";
 import { fadeMotion, fast } from "./motion";
 
 /**
@@ -34,7 +34,7 @@ export function ActionCard({ icon, accent, appName, event, onClick, openLabel, a
   const { t } = useT();
   const bodyId = useId();
   return (
-    <div className="relative flex flex-col gap-2 rounded-lg bg-card px-4 py-3 text-start">
+    <div className="paper-card relative flex flex-col gap-3 rounded-lg bg-card p-4 text-start">
       {/* First, so every positioned (`relative`) child after it paints above it by tree order, while
           plain content (header, title, pill) stays under it and still opens the card. */}
       {onClick && (
@@ -53,7 +53,7 @@ export function ActionCard({ icon, accent, appName, event, onClick, openLabel, a
         <span className="min-w-16 flex-1 truncate text-label-medium font-semibold text-label2">{appName}</span>
         {event !== null && (
           <>
-            <Icon name="superin_ic_check" size={14} className="shrink-0 text-label2" />
+            <span className="text-tint"><Wing size={16} /></span>
             <span className="truncate text-label-medium text-label2">{event}</span>
           </>
         )}
@@ -125,7 +125,7 @@ export function CardAction({ label, onClick, disabled, destructive, describedBy 
         e.stopPropagation();
         if (!disabled) onClick();
       }}
-      className={`min-h-12 rounded-full px-4 text-label-large transition-[opacity,background-color,color] duration-200 aria-disabled:opacity-38 ${
+      className={`min-h-12 rounded-md px-4 text-label-large transition-[opacity,background-color,color] duration-200 aria-disabled:opacity-38 ${
         destructive ? "bg-red-soft text-red" : "bg-tint-soft text-tint"
       }`}
     >
@@ -136,7 +136,7 @@ export function CardAction({ label, onClick, disabled, destructive, describedBy 
 
 /** A small gray capsule inside a card body: a count, a due time, a tag. */
 export function CardPill({ children }: { children: ReactNode }) {
-  return <span className="w-fit rounded-full bg-gray-fill px-2 py-1 text-label-medium text-label">{children}</span>;
+  return <span className="w-fit rounded-md bg-gray-fill px-2 py-1 text-label-medium text-label">{children}</span>;
 }
 
 /**

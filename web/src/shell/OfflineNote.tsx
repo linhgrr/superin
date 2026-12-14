@@ -34,7 +34,7 @@ export function OfflineNote() {
             animate={{ opacity: 1, y: 0, transition: { ...fast, delay: 0.1 } }}
             exit={{ opacity: 0, y: 8 }}
             transition={fast}
-            className="mb-2 h-8 max-w-full truncate rounded-full border border-hairline bg-frosted px-4 text-label-medium leading-8 text-label2 backdrop-blur-xl"
+            className="mb-2 h-8 max-w-full truncate rounded-md border border-hairline bg-card px-4 text-label-medium leading-8 text-label2"
           >
             {t("superin_offline_banner")}
           </motion.p>

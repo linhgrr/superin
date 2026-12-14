@@ -13,6 +13,8 @@ import { FormDialog } from "@/platform/ui/Dialog";
 import { Icon } from "@/platform/ui/Icon";
 import { IllustratedState } from "@/platform/ui/IllustratedState";
 import { InsetGroup, LoadMoreRow, RaisedCard, Separator } from "@/platform/ui/InsetGroup";
+import { Mascot } from "@/platform/ui/Mascot";
+import { Wing } from "@/platform/ui/Brand";
 import { LargeTitle } from "@/platform/ui/LargeTitle";
 import { fast, itemMotion, medium } from "@/platform/ui/motion";
 import { AccessoryField, PluginScaffold } from "@/platform/ui/PluginScaffold";
@@ -215,12 +217,12 @@ function TodoList({
     <div className="relative flex flex-1 flex-col">
       <AnimatePresence initial={false} mode="popLayout">
         <motion.div key="title" {...itemMotion}>
-          <LargeTitle>{t("todo_title")}</LargeTitle>
+          <LargeTitle companion="todo">{t("todo_title")}</LargeTitle>
         </motion.div>
         {tasks.length === 0 && (
           // Centred in the spare height, as the shell's empty states are; the pull still reaches it.
           <motion.div key="empty" {...itemMotion} className="flex flex-1 flex-col justify-center">
-            <IllustratedState pose="rest" title={t("todo_empty")} body={t("todo_empty_body")} />
+            <IllustratedState pose="todo" title={t("todo_empty")} body={t("todo_empty_body")} />
           </motion.div>
         )}
         {tasks.length > 0 && (
@@ -288,7 +290,10 @@ function TodoProgressCard({ done, total }: { done: number; total: number }) {
   return (
     <RaisedCard className="p-4">
       <div role="img" aria-label={plural("todo_progress_cd", total, done, total)} className="flex flex-col gap-2">
-        <span className="text-title-medium text-label">{t("todo_progress", done, total)}</span>
+        <span className="flex items-center justify-between text-title-medium text-label">
+          {t("todo_progress", done, total)}
+          {fraction === 1 && <Mascot pose="happy" size={40} />}
+        </span>
         <div className="h-1 overflow-hidden rounded-full bg-gray-fill">
           {/* A check-off moves the bar rather than snapping it; a transform, so reduced motion snaps it. */}
           <motion.div
@@ -296,7 +301,7 @@ function TodoProgressCard({ done, total }: { done: number; total: number }) {
             animate={{ scaleX: fraction }}
             style={{ originX: 0 }}
             transition={medium}
-            className="h-full w-full rounded-full bg-accent-green"
+            className="h-full w-full rounded-full bg-tint"
           />
         </div>
       </div>
@@ -307,7 +312,7 @@ function TodoProgressCard({ done, total }: { done: number; total: number }) {
 /** Where a task's text starts: the row's 4px, then the ring's 48px box. Separators line up on it. */
 const TEXT_INDENT = 52;
 
-/** One task: its ring and title (one checkbox) and delete, then its deadline line under the title. */
+/** The deadline sits under its task on phones and next to the title on wider screens. */
 function TodoTaskRow({
   task, separator, highlighted, scrollRef, now, timeZone, onToggle, onDelete, onEditDeadline, onClearDeadline,
 }: {
@@ -329,7 +334,7 @@ function TodoTaskRow({
   return (
     <div
       ref={scrollRef}
-      className={`relative grid grid-cols-[3rem_1fr_auto] items-center px-1 pb-1 transition-colors duration-200 ${
+      className={`relative grid grid-cols-[3rem_1fr_auto] items-center px-1 transition-colors duration-200 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:py-1 ${
         highlighted ? "bg-tint-soft" : "bg-transparent"
       }`}
     >
@@ -343,13 +348,13 @@ function TodoTaskRow({
         aria-checked={task.done}
         aria-label={task.title}
         onClick={onToggle}
-        className="col-span-2 flex min-h-12 min-w-0 items-center text-start"
+        className="col-span-2 flex min-h-12 min-w-0 items-center rounded-xs text-start hover:bg-hairline sm:col-[1/2] sm:row-start-1"
       >
         <span className="grid size-12 shrink-0 place-items-center">
           <CheckRing checked={task.done} />
         </span>
         <span
-          className={`min-w-0 py-3 text-title-medium break-words transition-colors duration-200 ${
+          className={`min-w-0 py-3 text-body-large font-medium break-words transition-colors duration-200 ${
             task.done ? "text-label2 line-through" : "text-label"
           }`}
         >
@@ -360,23 +365,23 @@ function TodoTaskRow({
         type="button"
         aria-label={t("todo_cd_delete", task.title)}
         onClick={onDelete}
-        className="grid size-12 place-items-center rounded-full text-label2"
+        className="col-start-3 row-start-1 grid size-12 place-items-center rounded-md text-label2 hover:bg-red-soft hover:text-red"
       >
         <Icon name="superin_ic_delete" />
       </button>
-      {/* Under the title, the button's own padding pulled back so its text lines up with it. */}
-      <div className="col-span-2 col-start-2 -ms-3 flex items-center justify-between gap-2">
+      {/* Align the deadline text with the title without narrowing the touch target. */}
+      <div className="col-[2/4] -ms-3 flex items-center justify-between gap-2 sm:col-[2/3] sm:row-start-1 sm:ms-2">
         <button
           type="button"
           onClick={onEditDeadline}
-          className={`min-h-12 rounded-full px-3 text-start text-label-large transition-colors duration-200 ${
-            overdue ? "text-red" : "text-tint"
+          className={`min-h-11 rounded-xs px-3 pb-2 text-start text-label-medium tracking-normal transition-colors hover:bg-hairline sm:pb-0 ${
+            overdue ? "text-red" : dated ? "text-label" : "text-tint"
           }`}
         >
           {dated ? t("todo_due_at", formatDateTimeAbbrev(dueMs, now, locale, timeZone)) : t("todo_set_deadline")}
         </button>
         {task.due_at && (
-          <button type="button" onClick={onClearDeadline} className="min-h-12 shrink-0 rounded-full px-3 text-label-large text-tint">
+          <button type="button" onClick={onClearDeadline} className="min-h-11 shrink-0 rounded-xs px-3 pb-2 text-label-medium text-label2 hover:text-red sm:pb-0">
             {t("todo_clear_deadline")}
           </button>
         )}
@@ -394,8 +399,8 @@ export function CheckRing({ checked }: { checked: boolean }) {
   return (
     <span
       aria-hidden
-      className={`grid size-6 shrink-0 place-items-center rounded-full border-2 text-white transition-colors duration-200 ${
-        checked ? "border-accent-green bg-accent-green" : "border-outline bg-transparent"
+      className={`grid size-6 shrink-0 place-items-center rounded-xs border-2 text-grouped transition-colors duration-200 ${
+        checked ? "border-tint bg-tint" : "border-outline bg-transparent"
       }`}
     >
       <AnimatePresence initial={false}>
@@ -408,7 +413,7 @@ export function CheckRing({ checked }: { checked: boolean }) {
             transition={fast}
             className="grid"
           >
-            <Icon name="superin_ic_check" size={16} />
+            <Wing size={16} />
           </motion.span>
         )}
       </AnimatePresence>

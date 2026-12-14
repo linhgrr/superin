@@ -223,4 +223,15 @@
     <string name="first_apps_body">Each one gives Superin a new ability. You can change them anytime in the Store.</string>
     <string name="first_apps_start">Start</string>
     <string name="first_apps_skip">Skip</string>
+
+    <!-- Web onboarding -->
+    <string name="web_meet_title">One message, one less thing</string>
+    <string name="web_meet_body">Send Superin a message to add a task, save an idea or set a reminder.</string>
+    <string name="web_say_title">Say it in your own words</string>
+    <string name="web_say_body">Tell Superin what to remember and when. Your reminder appears right in the chat.</string>
+    <string name="web_apps_title">Pick your apps</string>
+    <string name="web_apps_body">Add apps to track expenses, build habits or make a shopping list.</string>
+    <string name="web_start">Start with Superin</string>
+    <string name="web_draft">Ask questions and draft messages in chat</string>
+    <string name="web_manage">Manage tasks, notes and reminders</string>
 </resources>

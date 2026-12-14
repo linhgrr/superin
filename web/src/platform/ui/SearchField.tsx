@@ -14,7 +14,7 @@ export function SearchField({ value, onChange, placeholder, inputRef, maxLength 
   maxLength?: number;
 }) {
   return (
-    <label className="flex min-h-12 items-center gap-2 rounded-full bg-gray-fill px-3">
+    <label className="flex min-h-12 items-center gap-2 entry-field rounded-md px-3">
       <Icon name="superin_ic_search" size={20} className="shrink-0 text-label2" />
       <input
         ref={inputRef}

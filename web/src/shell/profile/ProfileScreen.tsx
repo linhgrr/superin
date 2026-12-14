@@ -276,11 +276,11 @@ function IdentityGroup({ identity }: { identity: UserIdentity | null }) {
   const mail = identity?.email?.trim() ? identity.email : null;
   return (
     <InsetGroup>
-      <div className="flex items-center gap-3 p-4">
+      <div className="flex items-center gap-4 p-5">
         {name || mail ? (
           <>
             {/* Decorative next to the visible name: the initials would be read before it. */}
-            <span aria-hidden className="grid size-12 shrink-0 place-items-center rounded-full bg-tint-soft text-title-medium text-tint">
+            <span aria-hidden className="grid size-14 shrink-0 place-items-center rounded-lg bg-tint-soft text-title-medium text-tint">
               {initialsOf(name, mail)}
             </span>
             <span className="flex min-w-0 flex-1 flex-col">

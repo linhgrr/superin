@@ -43,7 +43,7 @@ function Chip({ label, index, entering, toggle, selected, destructive, enabled, 
       className="flex min-h-12 max-w-full min-w-0 items-center text-left"
     >
       <span
-        className={`flex min-h-8 max-w-full min-w-0 items-center rounded-full px-4 py-1 text-label-large transition-[color,background-color,opacity] duration-200 ${look} ${
+        className={`flex min-h-8 max-w-full min-w-0 items-center rounded-md px-4 py-1 text-label-large transition-[color,background-color,opacity] duration-200 ${look} ${
           enabled || selected ? "" : "opacity-38"
         }`}
       >
@@ -140,7 +140,7 @@ export function ChatAskChips({ ask, state, enabled, onAnswer, onOther }: {
             onClick={(e) => send(byKeyboard(e))}
             className="group flex min-h-12 items-center"
           >
-            <span className="flex h-10 items-center rounded-full bg-tint px-5 text-label-large text-grouped transition-opacity duration-200 group-active:opacity-60">
+            <span className="flex h-10 items-center rounded-md bg-tint px-5 text-label-large text-grouped transition-opacity duration-200 group-active:opacity-60">
               {t("chat_ask_send")}
             </span>
           </motion.button>

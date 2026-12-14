@@ -69,7 +69,7 @@ export function ChatAppsSheet({ open, installed, bundled, apps, streaming, onPro
       <SheetClose ref={close} hidden />
       {installed.length === 0 ? (
         <IllustratedState
-          pose="present"
+          pose="unpack"
           title={t("chat_apps_empty_title")}
           body={t("chat_apps_empty_body")}
           action={{ label: t("chat_browse_store"), onClick: () => slideAway(onBrowseStore) }}
@@ -98,7 +98,7 @@ export function ChatAppsSheet({ open, installed, bundled, apps, streaming, onPro
                         type="button"
                         disabled={streaming && prompt.sendNow}
                         onClick={() => (prompt.sendNow ? slideAway(() => onPrompt(text, true)) : fillNow(text))}
-                        className="min-h-10 rounded-full bg-tint-soft px-4 py-2 text-start text-label-large text-tint transition-opacity duration-200 active:opacity-60 disabled:opacity-40"
+                        className="min-h-10 rounded-md bg-tint-soft px-4 py-2 text-start text-label-large text-tint transition-opacity duration-200 active:opacity-60 disabled:opacity-40"
                       >
                         {text}
                       </button>

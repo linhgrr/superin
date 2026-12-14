@@ -256,7 +256,7 @@ function JournalList({
     <div ref={list} className="relative flex flex-1 flex-col">
       <AnimatePresence initial={false} mode="popLayout">
         <motion.div key="title" {...itemMotion}>
-          <LargeTitle>{t("journal_title")}</LargeTitle>
+          <LargeTitle companion="journal">{t("journal_title")}</LargeTitle>
         </motion.div>
         {/* There on an empty month too: one the user can step back from. */}
         <motion.div key="month" {...itemMotion} className="px-4">
@@ -265,7 +265,7 @@ function JournalList({
         {entries.length === 0 && (
           // Centred in the spare height, and inside the pull, as the shell's empty states are.
           <motion.div key="empty" {...itemMotion} className="flex flex-1 flex-col justify-center">
-            <IllustratedState pose="rest" title={t("journal_empty_title")} body={t("journal_empty_body")} />
+            <IllustratedState pose="journal" title={t("journal_empty_title")} body={t("journal_empty_body")} />
           </motion.div>
         )}
         {entries.length > 0 && (
@@ -312,14 +312,14 @@ function EntryRow({ entry, separator, today, timeZone, onOpen }: {
         type="button"
         data-entry-id={entry.id}
         onClick={onOpen}
-        className="flex w-full items-start gap-3 px-4 py-3 text-start transition-colors duration-200 active:bg-hairline"
+        className="flex w-full items-start gap-4 p-4 text-start transition-colors duration-200 hover:bg-hairline active:bg-hairline"
       >
         <MoodTile mood={entry.mood} className="size-10" />
         <span className="flex min-w-0 flex-1 flex-col gap-1">
           <span className="text-title-small text-label">{t(moodHeadingKey(entry.mood))}</span>
           {/* "Today · 9:40 PM", or the day alone when the entry was written on another day (spec §5.4). */}
           <span className="text-body-small text-label2">{time === null ? day : t("journal_day_time", day, formatTime(time, locale))}</span>
-          <span className="line-clamp-4 text-body-medium break-words whitespace-pre-line text-label">{entry.text}</span>
+          <span className="mt-1 line-clamp-4 text-body-large leading-relaxed break-words whitespace-pre-line text-label">{entry.text}</span>
         </span>
       </button>
     </div>

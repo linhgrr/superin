@@ -178,6 +178,22 @@ export function ChatScreen({
   const [reportId, setReportId] = useState<string | null>(null);
   const [appsOpen, setAppsOpen] = useState(false);
   const appsHintId = useId();
+  // Celebrate only the end of a live, successful turn, never a restored transcript.
+  const [wasStreaming, setWasStreaming] = useState(state.streaming);
+  const [celebrating, setCelebrating] = useState(false);
+  if (wasStreaming !== state.streaming) {
+    setWasStreaming(state.streaming);
+    const reply = state.messages.at(-1);
+    setCelebrating(
+      !state.streaming && !state.error && !state.quotaExhausted &&
+      reply?.fromUser === false && !reply.ask && reply.steps.every((step) => step.ok === true),
+    );
+  }
+  useEffect(() => {
+    if (!celebrating) return;
+    const timer = setTimeout(() => setCelebrating(false), 1400);
+    return () => clearTimeout(timer);
+  }, [celebrating]);
 
   // Null while the plan is unknown: no offer or upgrade card promises anything about it (shownSuggestions).
   const premiumActive = entitlement === null ? null : entitlement.premium_active;
@@ -276,6 +292,7 @@ export function ChatScreen({
       atBottom.current = true;
       el.scrollTop = el.scrollHeight;
     }
+    if (prev.firstKey !== undefined && first === undefined) el.scrollTop = 0;
     shown.current = { height: el.scrollHeight, firstKey: first, lastKey: newest?.displayKey };
   }, [visible, newest]);
 
@@ -286,7 +303,7 @@ export function ChatScreen({
     const inner = content.current;
     if (!el || !inner) return;
     const ro = new ResizeObserver(() => {
-      if (atBottom.current) el.scrollTop = el.scrollHeight;
+      if (shown.current.firstKey !== undefined && atBottom.current) el.scrollTop = el.scrollHeight;
     });
     ro.observe(el);
     ro.observe(inner);
@@ -306,29 +323,27 @@ export function ChatScreen({
   return (
     // Sized to the visible part while an iOS keyboard is up (useVisualViewport), 100dvh otherwise.
     <div className="flex h-[var(--vv-height,100dvh)] translate-y-[var(--vv-top,0px)] flex-col">
-      <header className="flex items-start justify-between gap-2 px-4 pt-[max(16px,env(safe-area-inset-top))] pb-2">
+      <header className="flex items-center justify-between gap-2 px-4 pt-[max(12px,env(safe-area-inset-top))] pb-3">
         <CircleButton label={t("chat_history_title")} disabled={state.streaming} onClick={onOpenHistory}>
           <Icon name="superin_ic_history" />
         </CircleButton>
-        <div className="flex min-w-0 flex-col items-center">
-          <AgentAvatar thinking={state.streaming} size={52} label={null} className="rounded-full bg-tint-soft" />
-          {/* Opens the Apps sheet. Disabled, not dimmed, while the catalogue is unanswered (the "+"'s rule):
-              it still shows the status. Named by the words it shows, so "tap Superin" finds it (Label in
-              Name), with the action as its description. The 44px button is the touch target around the
-              32px pill; its negative margins keep the pill where the 32px alone would sit. */}
+        <div className="flex min-w-0 items-center">
           <button
             type="button"
             aria-label={statusText}
             aria-describedby={appsHintId}
             disabled={installed === null}
             onClick={() => setAppsOpen(true)}
-            className="mt-0.5 -mb-1.5 flex h-11 max-w-full items-center"
+            className="flex h-11 max-w-full items-center gap-2 rounded-md px-2 transition-colors enabled:hover:bg-hairline"
           >
+            {(visible.length > 0 || state.streaming) && (
+              <AgentAvatar thinking={state.streaming} happy={celebrating} size={40} label={null} />
+            )}
             <motion.span
               layout
               transition={fast}
               aria-hidden
-              className="flex h-8 max-w-full items-center gap-1 overflow-hidden rounded-full border border-hairline bg-frosted pr-3 pl-4 backdrop-blur-xl"
+              className="flex h-8 min-w-0 items-center gap-1 overflow-hidden"
             >
               <AnimatePresence mode="popLayout" initial={false}>
                 <motion.span
@@ -338,7 +353,7 @@ export function ChatScreen({
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -5 }}
                   transition={fast}
-                  className="min-w-0 truncate text-title-small text-label"
+                  className="min-w-0 truncate text-title-medium text-label"
                 >
                   {statusText}
                 </motion.span>
@@ -368,11 +383,12 @@ export function ChatScreen({
         }}
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 [overflow-anchor:none]"
       >
-        <div ref={content} className="flex min-h-full flex-col">
+        <div ref={content} className="mx-auto flex min-h-full max-w-[760px] flex-col">
           <AnimatePresence mode="wait" initial={false}>
             {visible.length === 0 ? (
               <motion.div key="empty" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={fast} className="flex flex-1 flex-col">
                 <ChatEmptyState
+                  writing={draft.trim().length > 0}
                   installed={installed}
                   bundled={BUNDLED_BY_ID}
                   apps={apps}
@@ -451,7 +467,7 @@ export function ChatScreen({
       </motion.div>
 
       {/* Clears the floating tab bar exactly as the shell's shared scroll container does; under a keyboard, which hides the bar, a gap. */}
-      <div className="flex flex-col gap-2 px-4 pt-2 pb-[calc(62px+16px+max(8px,calc(env(safe-area-inset-bottom)-16px))+var(--offline-note,0px))] transition-[padding] duration-200 [[data-keyboard]_&]:pb-2 [[data-keyboard]_&]:transition-none">
+      <div className="mx-auto flex w-full max-w-[792px] flex-col gap-2 px-4 pt-2 pb-[calc(var(--dock)+8px)] [[data-keyboard]_&]:pb-2">
         <AnimatePresence initial={false}>
           {/* Keyed by kind, not text: 10 left becoming 9 updates in place, while a row that comes, goes, or
               turns from low to out crossfades. Position only: the out card grows when its apps line arrives. */}
@@ -511,10 +527,8 @@ export function ChatScreen({
             </motion.div>
           )}
         </AnimatePresence>
-        <div className="flex items-end gap-2">
-          {/* Not while the catalogue is unanswered: the sheet would claim "no apps" for what is only unknown.
-              Lifted by half of the field's 6px over the circle, so a one-line field, the "+" and send share a midline. */}
-          <div className="shrink-0 pb-[3px]">
+        <div className="composer flex items-end gap-2 rounded-lg p-2">
+          <div className="shrink-0">
             <CircleButton label={t("cd_open_apps")} disabled={state.streaming || installed === null} onClick={() => setAppsOpen(true)}>
               <Icon name="superin_ic_add" />
             </CircleButton>
@@ -524,7 +538,7 @@ export function ChatScreen({
               e.preventDefault();
               send();
             }}
-            className="flex min-w-0 flex-1 items-end gap-2 rounded-lg border border-hairline bg-card py-1 pr-1 pl-4"
+            className="flex min-w-0 flex-1 items-end gap-2"
           >
             {/* Enter inserts a newline (the iOS keyboard has no other way to); the button sends. */}
             <textarea
@@ -534,13 +548,13 @@ export function ChatScreen({
               onChange={(e) => setDraft(e.target.value)}
               placeholder={t("chat_input_placeholder")}
               aria-label={t("chat_input_placeholder")}
-              className="max-h-[148px] min-w-0 flex-1 resize-none bg-transparent py-2 text-body-large text-label outline-none placeholder:text-label2"
+              className="max-h-[148px] min-w-0 flex-1 resize-none bg-transparent py-2.5 text-body-large leading-6 text-label outline-none placeholder:text-label2"
             />
             <button
               type="submit"
               aria-label={t("cd_send")}
               disabled={!canSend}
-              className="grid size-10 shrink-0 place-items-center rounded-full bg-tint text-grouped transition-opacity duration-200 disabled:opacity-40"
+              className="grid size-11 shrink-0 place-items-center rounded-xs bg-tint text-grouped transition-colors disabled:bg-gray-fill disabled:text-label2"
             >
               <Icon name="superin_ic_send" size={20} />
             </button>

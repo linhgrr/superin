@@ -4,7 +4,7 @@ import { Icon } from "./Icon";
 
 /** A card around its rows (FloatingChrome.kt InsetGroup); rows draw their own separators. */
 export function InsetGroup({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={`mx-4 overflow-hidden rounded-lg bg-card ${className ?? ""}`}>{children}</div>;
+  return <div className={`mx-4 overflow-hidden paper-card rounded-lg bg-card ${className ?? ""}`}>{children}</div>;
 }
 
 /**
@@ -56,11 +56,11 @@ export function InsetRow({
     <div className="relative">
       {separator && <Separator indent={indent} />}
       {href ? (
-        <a href={href} target="_blank" rel="noopener noreferrer" aria-label={label} className={cls}>
+        <a href={href} target="_blank" rel="noopener noreferrer" aria-label={label} className={`${cls} hover:bg-hairline`}>
           {body}
         </a>
       ) : onClick ? (
-        <button type="button" onClick={onClick} disabled={disabled} aria-label={label} className={`${cls} disabled:opacity-50`}>
+        <button type="button" onClick={onClick} disabled={disabled} aria-label={label} className={`${cls} transition-colors enabled:hover:bg-hairline disabled:opacity-50`}>
           {body}
         </button>
       ) : (
@@ -70,9 +70,9 @@ export function InsetRow({
   );
 }
 
-/** A plain card (Components.kt RaisedCard): the card fill and the large corner, no border, no shadow. */
+/** A plain card (Components.kt RaisedCard): the card fill and the large corner, a subtle border. */
 export function RaisedCard({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={`rounded-lg bg-card ${className ?? ""}`}>{children}</div>;
+  return <div className={`paper-card rounded-lg bg-card ${className ?? ""}`}>{children}</div>;
 }
 
 /** The centred "Load more" text button under a paged list (ScreenChrome.kt SuperinLoadMoreRow). */

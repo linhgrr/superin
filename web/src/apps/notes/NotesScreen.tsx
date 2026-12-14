@@ -231,7 +231,7 @@ function NotesList({
     <div className="relative flex flex-1 flex-col">
       <AnimatePresence initial={false} mode="popLayout">
         <motion.div key="title" {...itemMotion}>
-          <LargeTitle>{t("notes_title")}</LargeTitle>
+          <LargeTitle companion="notes">{t("notes_title")}</LargeTitle>
         </motion.div>
         {/* Every keystroke goes out; the debounce is the controller's, a fact about the request. */}
         <motion.div key="search" {...itemMotion} className="px-4 py-2">
@@ -259,7 +259,7 @@ function NotesList({
           // Keyed on the sentence, so a search miss and a tag miss cross-fade; centred in the spare height,
           // and inside the pull, as the shell's empty states are.
           <motion.div key={`empty:${emptyTitle}`} {...itemMotion} className="flex flex-1 flex-col justify-center">
-            <IllustratedState pose="rest" title={emptyTitle} body={emptyBody} />
+            <IllustratedState pose="notes" title={emptyTitle} body={emptyBody} />
           </motion.div>
         )}
         {notes.length > 0 && (
@@ -319,11 +319,11 @@ function NoteListRow({ note, separator, highlighted, scrollRef, now, timeZone, o
         ref={scrollRef}
         type="button"
         onClick={onOpen}
-        className="flex w-full flex-col gap-1 p-4 text-start"
+        className="flex w-full flex-col gap-2 p-4 text-start transition-colors hover:bg-hairline"
       >
         <span className="flex w-full items-start gap-2">
           {/* The title takes the slack and clamps, so a long one never pushes the time off the row. */}
-          <span className="line-clamp-2 min-w-0 flex-1 text-title-small break-words text-label">{note.title}</span>
+          <span className="line-clamp-2 min-w-0 flex-1 text-title-medium break-words text-label">{note.title}</span>
           <span className="shrink-0 text-label-small text-label2">{relativeTimeOf(note.updatedAtMillis, now, locale, timeZone)}</span>
         </span>
         {note.body.trim() !== "" && (
