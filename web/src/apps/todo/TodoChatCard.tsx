@@ -2,6 +2,7 @@
 import { useId, useState } from "react";
 import type { ChatCardProps, PlatformContext } from "@/platform/AppEntry";
 import { deviceTimeZone, formatDateTimeAbbrev } from "@/platform/dates";
+import { useOnline } from "@/platform/online";
 import { useT } from "@/platform/i18n";
 import { useCardController, useControllerState } from "@/platform/PluginController";
 import { ActionCard, CardAction, CardPill, DefaultChatCard } from "@/platform/ui/ActionCard";
@@ -29,6 +30,7 @@ export function TodoChatCard({ card, platform, onOpen }: ChatCardProps) {
  */
 export function TodoChatCardView({ card, platform, onOpen }: { card: TodoCard; platform: PlatformContext; onOpen: (() => void) | null }) {
   const translator = useT();
+  const online = useOnline();
   const { t, locale } = translator;
   const c = useCardController(todoCardKey(card), () => new TodoCardController(createTodoApi(platform.http), card.taskId, card.done));
   const ui = useControllerState(c);
@@ -49,6 +51,7 @@ export function TodoChatCardView({ card, platform, onOpen }: { card: TodoCard; p
         type="button"
         role="checkbox"
         aria-checked={ui.done}
+        disabled={!online}
         onClick={(e) => {
           e.stopPropagation();
           c.toggle();

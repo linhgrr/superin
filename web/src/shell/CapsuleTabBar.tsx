@@ -5,6 +5,7 @@ import { useT } from "@/platform/i18n";
 import { Icon } from "@/platform/ui/Icon";
 import type { AppEntry } from "@/platform/AppEntry";
 import { Wordmark } from "@/platform/ui/Brand";
+import { reserveHeight } from "@/platform/ui/reserveHeight";
 import { medium } from "@/platform/ui/motion";
 
 export type TabRoute = "chat" | "store" | "apps" | "profile";
@@ -15,6 +16,8 @@ export const TABS: { route: TabRoute; labelKey: string; icon: IconName; iconSele
   { route: "apps", labelKey: "tab_apps", icon: "superin_ic_apps", iconSelected: "superin_ic_apps_filled" },
   { route: "profile", labelKey: "tab_profile", icon: "superin_ic_account_circle", iconSelected: "superin_ic_account_circle_filled" },
 ];
+
+const measureTabs = reserveHeight("--tabs-space");
 
 /** One navigation tree keeps the selected tab when the viewport changes. */
 export function CapsuleTabBar({ selected, onSelect, shortcuts, current, onOpen }: {
@@ -28,14 +31,21 @@ export function CapsuleTabBar({ selected, onSelect, shortcuts, current, onOpen }
   return (
     <nav data-plugin={current}>
       <div className="sidebar-only mb-6 px-3"><Wordmark /></div>
-      <div role="tablist" className="tabs">
+      <div ref={measureTabs} className="tabs">
         {TABS.map((tab) => {
           const lit = tab.route === selected;
           return (
-            <button key={tab.route} type="button" role="tab" aria-selected={lit} onClick={() => onSelect(tab.route)} className="tab">
+            <button
+              key={tab.route}
+              type="button"
+              aria-current={lit && !current ? "page" : undefined}
+              data-selected={lit}
+              onClick={() => onSelect(tab.route)}
+              className="tab"
+            >
               {lit && <motion.span layoutId="tab-pill" transition={medium} className="absolute inset-0 rounded-[inherit] bg-tint-soft" />}
               <Icon name={lit ? tab.iconSelected : tab.icon} size={22} className="relative" />
-              <span className="tab-label relative max-w-full truncate text-label-small">{t(tab.labelKey)}</span>
+              <span className="tab-label relative max-w-full text-label-small">{t(tab.labelKey)}</span>
             </button>
           );
         })}

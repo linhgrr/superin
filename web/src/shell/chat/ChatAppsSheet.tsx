@@ -20,12 +20,14 @@ import type { StoreAppOut } from "../store/storeApi";
  * inside the tap instead: iOS raises the keyboard only for a focus() the gesture itself makes, so the
  * sheet lets go of the focus at once and keeps it from returning to the "+" as it unmounts.
  */
-export function ChatAppsSheet({ open, installed, bundled, apps, streaming, onPrompt, onBrowseStore, onClose }: {
+export function ChatAppsSheet({ open, installed, bundled, apps, streaming, online, onOpenApp, onPrompt, onBrowseStore, onClose }: {
   open: boolean;
   installed: readonly AppEntry[];
   bundled: Bundled;
   apps: readonly StoreAppOut[];
   streaming: boolean;
+  online: boolean;
+  onOpenApp(id: string): void;
   onPrompt(text: string, sendNow: boolean): void;
   onBrowseStore(): void;
   onClose(): void;
@@ -87,7 +89,16 @@ export function ChatAppsSheet({ open, installed, bundled, apps, streaming, onPro
                     accent={entry.accent}
                     size={40}
                   />
-                  <span className="text-title-small text-label">{t(entry.titleKey)}</span>
+                  <span className="min-w-0 flex-1 text-title-small text-label">{t(entry.titleKey)}</span>
+                  <button
+                    type="button"
+                    aria-label={[t("superin_action_open"), t(entry.titleKey)].join(" ")}
+                    onClick={() => slideAway(() => onOpenApp(entry.appId))}
+                    className="flex min-h-11 items-center gap-1 rounded-md px-3 text-label-large text-tint hover:bg-hairline"
+                  >
+                    {t("superin_action_open")}
+                    <Icon name="superin_ic_chevron_right" size={18} />
+                  </button>
                 </div>
                 <div className="flex flex-wrap gap-x-2 gap-y-1">
                   {entry.prompts.slice(0, 2).map((prompt) => {
@@ -96,11 +107,12 @@ export function ChatAppsSheet({ open, installed, bundled, apps, streaming, onPro
                       <button
                         key={prompt.textKey}
                         type="button"
-                        disabled={streaming && prompt.sendNow}
+                        disabled={(!online || streaming) && prompt.sendNow}
                         onClick={() => (prompt.sendNow ? slideAway(() => onPrompt(text, true)) : fillNow(text))}
-                        className="min-h-10 rounded-md bg-tint-soft px-4 py-2 text-start text-label-large text-tint transition-opacity duration-200 active:opacity-60 disabled:opacity-40"
+                        className="flex min-h-11 items-center gap-2 rounded-md bg-tint-soft px-4 py-2 text-start text-label-large text-tint transition-opacity duration-200 active:opacity-60 disabled:opacity-40"
                       >
                         {text}
+                        {prompt.sendNow && <Icon name="superin_ic_send" size={16} label={t("cd_send")} className="shrink-0" />}
                       </button>
                     );
                   })}

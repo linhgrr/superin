@@ -201,10 +201,14 @@ const CURRENCY = /^[A-Z]{3}$/;
 const amountOf = (d: { amount: string }): string => d.amount.trim().replaceAll(",", ".");
 const wireAmount = (d: { amount: string }): string => amountOf(d).replace(/\.$/, "");
 
+export const amountValid = (value: string): boolean => {
+  const amount = amountOf({ amount: value });
+  return AMOUNT.test(amount) && /[1-9]/.test(amount);
+};
+
 export const draftValid = (d: Pick<ExpenseDraft, "amount" | "title" | "currency">): boolean => {
-  const amount = amountOf(d);
   const title = d.title.trim().length;
-  return AMOUNT.test(amount) && /[1-9]/.test(amount) && title >= 1 && title <= 120 && CURRENCY.test(d.currency);
+  return amountValid(d.amount) && title >= 1 && title <= 120 && CURRENCY.test(d.currency);
 };
 
 /** The wire body; only for a valid draft. `fund` is always sent, null included (ruling 1). */

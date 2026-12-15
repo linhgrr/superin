@@ -19,7 +19,7 @@ import { PullToRefresh } from "@/platform/ui/PullToRefresh";
 import { ScreenContent } from "@/platform/ui/ScreenContent";
 import { SectionHeader } from "@/platform/ui/SectionHeader";
 import { useErrorSnackbar, useSnackbar } from "@/platform/ui/Snackbar";
-import type { UserMessage } from "@/platform/userMessage";
+import { resolve, type UserMessage } from "@/platform/userMessage";
 import { AccountSheet } from "./AccountSheet";
 import { AssetsController } from "./AssetsController";
 import { assetsItems, CurrencyChips, TEXT_INDENT, ViewItem, ViewSwitch, type ExpensesView } from "./AssetsView";
@@ -167,6 +167,11 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
   const translator = useT();
   const { t, locale } = translator;
   const snackbar = useSnackbar();
+  // The shell outlives this route. Remove only our own pending Undo or retry on departure.
+  const undoExpense = useRef<number | null>(null);
+  useEffect(() => () => {
+    if (undoExpense.current !== null) snackbar.cancel(undoExpense.current);
+  }, [snackbar]);
   const [today] = useState(() => ymdIn(Date.now(), deviceTimeZone()));
   const [editor, setEditor] = useState<ExpenseEditor | null>(null);
   // The categories sheet, and whether it tried a write: only then is the standing error its own.
@@ -618,7 +623,16 @@ export function ExpensesRoute({ platform, params }: { platform: PlatformContext;
     setEditor((e) => e && { ...e, attempted: true });
     c.delete(expense, (row) => {
       close(true);
-      snackbar.show({ text: t("expenses_deleted"), action: { label: t("expenses_undo"), onClick: () => c.restore(row) }, long: true });
+      const offerRetry = (message: UserMessage, retry: () => void) => {
+        undoExpense.current = snackbar.show({
+          text: resolve(translator, message),
+          action: { label: t("superin_action_retry"), onClick: retry },
+        });
+      };
+      undoExpense.current = snackbar.show({
+        text: t("expenses_deleted"),
+        action: { label: t("expenses_undo"), onClick: () => c.restore(row, offerRetry) },
+      });
     });
   };
 
@@ -1529,21 +1543,21 @@ function ExpenseRow({ expense, categories, separator, onOpen }: {
       <button
         type="button"
         onClick={onOpen}
-        className="flex min-h-12 w-full items-center gap-3 px-4 py-2 text-start transition-colors duration-200 active:bg-hairline"
+        className="flex min-h-12 w-full flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 text-start transition-colors duration-200 active:bg-hairline"
       >
         {/* Decorative: the category's name is the row's second line. */}
         <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-md bg-tint-soft text-tint">
           <CategoryGlyph look={look} />
         </span>
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate text-title-small text-label">{expense.title}</span>
+        <span className="flex min-w-0 flex-[1_1_6em] flex-col">
+          <span className="line-clamp-2 text-title-small text-label">{expense.title}</span>
           <span className="truncate text-body-medium text-label2">{look.label}</span>
           {/* Paid from a fund (spec §4.5, ruling 14): its own line, opening and closing as a reload changes it. */}
           <AnimatedRow shown={mark !== null}>
             {mark !== null && <span className="block truncate text-body-small text-tint">{mark}</span>}
           </AnimatedRow>
         </span>
-        <span className="shrink-0 text-title-small text-label">{formatMoney(expense.amount, expense.currency, locale)}</span>
+        <span className="ms-auto max-w-full text-end text-title-small text-label">{formatMoney(expense.amount, expense.currency, locale)}</span>
       </button>
     </div>
   );
@@ -1561,14 +1575,14 @@ function IncomeRow({ income, separator, onOpen }: { income: IncomeOut; separator
       <button
         type="button"
         onClick={onOpen}
-        className="flex min-h-12 w-full items-center gap-3 px-4 py-2 text-start transition-colors duration-200 active:bg-hairline"
+        className="flex min-h-12 w-full flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 text-start transition-colors duration-200 active:bg-hairline"
       >
         {/* Decorative: the "+" amount says it is money in. */}
         <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-md bg-tint-soft text-title-medium">
           {INCOME_GLYPH}
         </span>
-        <span className="min-w-0 flex-1 truncate text-title-small text-label">{income.title}</span>
-        <span className="shrink-0 text-title-small text-tint">{incomeAmountText(income.amount, income.currency, locale)}</span>
+        <span className="min-w-0 flex-[1_1_6em] line-clamp-2 text-title-small text-label">{income.title}</span>
+        <span className="ms-auto max-w-full text-end text-title-small text-tint">{incomeAmountText(income.amount, income.currency, locale)}</span>
       </button>
     </div>
   );

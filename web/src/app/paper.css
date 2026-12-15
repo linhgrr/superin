@@ -8,7 +8,7 @@
   --ease-paper: cubic-bezier(.22, 1, .36, 1);
   --book: "Newsreader Variable", Georgia, serif;
   --tab-height: 64px;
-  --dock: calc(var(--tab-height) + 8px + max(8px, env(safe-area-inset-bottom)) + var(--offline-note, 0px));
+  --dock: calc(var(--tabs-space, var(--tab-height)) + 8px + max(8px, env(safe-area-inset-bottom)) + var(--offline-note, 0px));
   --rail: 0px;
   --measure: 960px;
 }
@@ -171,7 +171,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .tabs {
   display: flex;
   max-width: 480px;
-  height: var(--tab-height);
+  min-height: var(--tab-height);
   padding: 4px;
   margin: auto;
   background: var(--c-card);
@@ -179,6 +179,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   box-shadow: var(--lift);
   border-radius: 20px;
 }
+.tab-label { overflow-wrap: anywhere; }
 .tab {
   position: relative;
   display: flex;
@@ -192,9 +193,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   border-radius: 16px;
   transition: color .16s var(--ease-paper), background-color .16s var(--ease-paper);
 }
-.tab[aria-selected=true] { color: var(--c-tint); }
+.tab[data-selected=true] { color: var(--c-tint); }
 @media (hover: hover) {
-  .tab:not([aria-selected=true]):hover { color: var(--c-label); background: var(--c-hairline); }
+  .tab:not([data-selected=true]):hover { color: var(--c-label); background: var(--c-hairline); }
 }
 .app-accessory { max-width: calc(var(--measure) - 32px); margin-inline: auto; left: calc(var(--rail) + 16px); right: 16px; }
 .sidebar-only { display: none; }
@@ -212,19 +213,19 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
     overflow-y: auto;
   }
   .sidebar-only { display: block; }
-  .tabs { flex-direction: column; height: auto; gap: 4px; padding: 0; border: none; background: none; box-shadow: none; }
+  .tabs { flex-direction: column; min-height: 0; gap: 4px; padding: 0; border: none; background: none; box-shadow: none; }
   .shortcuts { display: grid; gap: 4px; }
   .tab, .shortcut {
     flex-direction: row;
     flex: none;
     justify-content: start;
-    height: 44px;
+    min-height: 44px;
     border-radius: 8px;
     padding: 0 12px;
     gap: 12px;
   }
   @media (pointer: fine) {
-    .tab, .shortcut { height: 36px; }
+    .tab, .shortcut { min-height: 36px; }
   }
   .tab .tab-label { font-size: 15px; font-weight: 500; letter-spacing: normal; }
   .shortcut { display: flex; width: 100%; align-items: center; font-size: 15px; }
@@ -232,7 +233,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   .shortcut:is(:hover, [aria-current]) { background: var(--c-gray-fill); }
   .shortcut[aria-current], .shortcut[aria-current] svg { color: var(--c-tint); }
   .shortcut[aria-current] { background: var(--c-tint-soft); }
-  nav[data-plugin] .tab[aria-selected=true] { color: var(--c-label2); }
+  nav[data-plugin] .tab[data-selected=true] { color: var(--c-label2); }
   nav[data-plugin] .tab > .bg-tint-soft { visibility: hidden; }
 }
 
@@ -294,11 +295,11 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 }
 
 .tab-scroll, .detail-scroll { height: calc(100% - var(--dock)); }
-.detail-scroll { scroll-padding-top: calc(env(safe-area-inset-top) + 64px); }
+.detail-scroll { scroll-padding-block: 8px; overflow-wrap: anywhere; }
 .tab-scroll:has(.tab-action) { scroll-padding-top: calc(max(16px, env(safe-area-inset-top)) + 52px); }
 .tab-scroll:has(.tab-action) .page-title { padding-inline-end: 56px; }
-[data-accessory] .detail-scroll { height: calc(100% - var(--dock) - 56px); }
-[data-accessory][data-keyboard] .detail-scroll { height: calc(var(--vv-height) + var(--vv-top) - 64px); }
+[data-accessory] .detail-scroll { height: calc(100% - var(--dock) - var(--accessory-space, 72px)); }
+[data-accessory][data-keyboard] .detail-scroll { height: calc(var(--vv-height) + var(--vv-top) - env(safe-area-inset-top) - 72px - var(--accessory-space, 72px)); }
 @media (max-height: 760px) {
   .first-apps-header > .owl { max-width: 80px; }
   .detail-scroll .empty-illustration { width: 120px; }
@@ -319,13 +320,11 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 [data-vaul-drawer] .rounded-full.bg-tint.px-5 { border-radius: 12px; min-height: 44px; }
 @media (max-width: 440px) {
   .app-tile { align-items: center; text-align: center; }
-  .app-tile .owl { max-width: 64px; }
   .app-tile .app-menu { position: absolute; top: 0; right: 0; }
   .app-tile > :last-child { max-width: 100%; }
 }
 @media (max-width: 359px) {
   .workspace-nav { inset-inline: 8px; }
-  .app-tile .owl { max-width: 56px; }
   .app-tile .text-title-medium { font-size: 15px; }
   .page-title { font-size: 32px; }
 }

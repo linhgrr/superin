@@ -173,7 +173,7 @@ export function ShoppingScreen({
       <ScreenContent state={state} onRetry={onRefresh} title={t("shopping_title")} inlineError={false}>
         {(content) => (
           <PullToRefresh refreshing={refreshing} onRefresh={onRefresh} className="flex-1">
-            <ShoppingList content={content} onToggle={onToggle} onOpen={onOpen} onDelete={onDelete} onAskClear={onAskClear} />
+            <ShoppingList online={online} content={content} onToggle={onToggle} onOpen={onOpen} onDelete={onDelete} onAskClear={onAskClear} />
           </PullToRefresh>
         )}
       </ScreenContent>
@@ -208,7 +208,8 @@ export function ShoppingScreen({
  * its rows as one inset group, then "Bought · N" with Clear over the bought rows. Every row moves with rowMotion,
  * so a ticked item fades out of its aisle and into Bought.
  */
-function ShoppingList({ content, onToggle, onOpen, onDelete, onAskClear }: {
+function ShoppingList({ online, content, onToggle, onOpen, onDelete, onAskClear }: {
+  online: boolean;
   content: ShoppingContent;
   onToggle(item: ShoppingItem): void;
   onOpen(item: ShoppingItem): void;
@@ -223,6 +224,7 @@ function ShoppingList({ content, onToggle, onOpen, onDelete, onAskClear }: {
         {items.map((item, i) => (
           <motion.div key={item.id} {...itemMotion}>
             <ItemRow
+              online={online}
               item={item}
               separator={i > 0}
               onToggle={() => onToggle(item)}
@@ -261,8 +263,9 @@ function ShoppingList({ content, onToggle, onOpen, onDelete, onAskClear }: {
                 <button
                   type="button"
                   aria-label={t("shopping_cd_clear")}
+                  disabled={!online}
                   onClick={onAskClear}
-                  className="-my-3 min-h-12 shrink-0 rounded-full px-3 text-label-large text-tint"
+                  className="min-h-12 shrink-0 rounded-full px-3 text-label-large text-tint disabled:opacity-50"
                 >
                   {t("shopping_clear")}
                 </button>
@@ -297,7 +300,8 @@ function ListHeader({ text, icon, action }: { text: string; icon?: IconName; act
  * pan-y`, which motion sets for `drag="x"`). VoiceOver has no swipe and the web no custom actions: a Delete
  * button is there for it, hidden until focused.
  */
-function ItemRow({ item, separator, onToggle, onOpen, onDelete }: {
+function ItemRow({ online, item, separator, onToggle, onOpen, onDelete }: {
+  online: boolean;
   item: ShoppingItem;
   separator: boolean;
   onToggle(): void;
@@ -330,7 +334,7 @@ function ItemRow({ item, separator, onToggle, onOpen, onDelete }: {
         <motion.div
           ref={row}
           style={{ x }}
-          drag="x"
+          drag={online ? "x" : false}
           dragDirectionLock
           dragConstraints={SWIPE_LIMIT}
           dragElastic={0.1}
@@ -356,10 +360,11 @@ function ItemRow({ item, separator, onToggle, onOpen, onDelete }: {
             role="checkbox"
             aria-checked={item.checked}
             aria-label={item.name}
+            disabled={!online}
             onClick={tap(onToggle)}
             className="grid size-12 shrink-0 place-items-center"
           >
-            <ItemCheckbox checked={item.checked} />
+            <ItemCheckbox checked={item.checked} disabled={!online} />
           </button>
           <button type="button" onClick={tap(onOpen)} className="flex min-h-12 min-w-0 flex-1 items-center gap-1 py-3 text-start">
             <span
@@ -370,7 +375,7 @@ function ItemRow({ item, separator, onToggle, onOpen, onDelete }: {
             >
               {item.name}
             </span>
-            {item.quantity && <span className="shrink-0 text-body-medium text-label2">{item.quantity}</span>}
+            {item.quantity && <span className="max-w-[45%] text-end text-body-medium text-label2">{item.quantity}</span>}
           </button>
         </motion.div>
         {/* Described by the name, so a rotor of Delete buttons says which item each removes. */}
@@ -378,6 +383,7 @@ function ItemRow({ item, separator, onToggle, onOpen, onDelete }: {
           <button
             type="button"
             aria-describedby={nameId}
+            disabled={!online}
             onClick={onDelete}
             className="sr-only rounded-full text-label-large text-red focus:not-sr-only"
           >

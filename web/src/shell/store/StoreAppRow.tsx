@@ -76,7 +76,7 @@ export function StoreAppRow({
           className="absolute inset-0 transition-colors duration-200 hover:bg-hairline active:bg-hairline"
         />
       )}
-      {action && <StoreActionButton action={action} busy={busy} onAction={onAction} variant="gray" />}
+      {action && <StoreActionButton describedBy={nameId} action={action} busy={busy} onAction={onAction} variant="gray" />}
     </div>
   );
 }

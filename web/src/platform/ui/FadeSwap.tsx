@@ -11,7 +11,7 @@ import { fadeMotion } from "./motion";
  * child to pop it out of the flow.
  */
 export function FadeSwap({ presentProps, className, children, ref }: {
-  presentProps?: { role?: AriaRole; "aria-live"?: "polite" };
+  presentProps?: { role?: AriaRole; "aria-level"?: number; "aria-live"?: "polite" };
   className?: string;
   children: ReactNode;
   ref?: Ref<HTMLDivElement>;

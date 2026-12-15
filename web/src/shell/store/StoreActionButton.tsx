@@ -28,7 +28,9 @@ export function StoreActionButton({
   busy,
   onAction,
   variant,
+  describedBy,
 }: {
+  describedBy?: string;
   action: StoreAction;
   busy: boolean;
   onAction: (action: StoreAction) => void;
@@ -44,6 +46,7 @@ export function StoreActionButton({
       type="button"
       disabled={busy || resting}
       aria-label={name}
+      aria-describedby={describedBy}
       aria-busy={busy}
       onClick={() => onAction(action)}
       className={`relative z-10 grid min-h-11 min-w-16 shrink-0 place-items-center rounded-xs px-3 text-label-large font-medium tracking-normal transition-colors enabled:hover:border-tint border border-transparent duration-200 ${resting ? "opacity-38" : ""} ${colors(variant, action)}`}

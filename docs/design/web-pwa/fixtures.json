@@ -1,0 +1,384 @@
+{
+  "store/apps": [
+    {
+      "id": "todo",
+      "name": "todo",
+      "icon": null,
+      "installed": true,
+      "notifications": false,
+      "premium": false,
+      "entitled": true
+    },
+    {
+      "id": "notes",
+      "name": "notes",
+      "icon": null,
+      "installed": true,
+      "notifications": false,
+      "premium": false,
+      "entitled": true
+    },
+    {
+      "id": "reminders",
+      "name": "reminders",
+      "icon": null,
+      "installed": true,
+      "notifications": false,
+      "premium": false,
+      "entitled": true
+    },
+    {
+      "id": "expenses",
+      "name": "expenses",
+      "icon": null,
+      "installed": true,
+      "notifications": false,
+      "premium": false,
+      "entitled": true
+    },
+    {
+      "id": "shopping",
+      "name": "shopping",
+      "icon": null,
+      "installed": true,
+      "notifications": false,
+      "premium": false,
+      "entitled": true
+    },
+    {
+      "id": "habits",
+      "name": "habits",
+      "icon": null,
+      "installed": true,
+      "notifications": false,
+      "premium": false,
+      "entitled": true
+    },
+    {
+      "id": "journal",
+      "name": "journal",
+      "icon": null,
+      "installed": true,
+      "notifications": false,
+      "premium": false,
+      "entitled": true
+    }
+  ],
+  "billing/entitlement": {
+    "premium_active": true,
+    "premium_until": null,
+    "messages_used": 2,
+    "messages_limit": 100,
+    "messages_reset_at": "2026-12-16T03:00:00Z"
+  },
+  "notifications/prefs": {
+    "prefs": []
+  },
+  "chat": [
+    {
+      "type": "tool_started",
+      "tool": "todo.add"
+    },
+    {
+      "type": "tool_finished",
+      "tool": "todo.add",
+      "ok": true
+    },
+    {
+      "type": "text",
+      "text": "Added to Todo."
+    },
+    {
+      "type": "card",
+      "card": {
+        "id": "ca",
+        "app_id": "todo",
+        "title": "Buy milk",
+        "subtitle": null,
+        "params": {
+          "taskId": "1",
+          "event": "added",
+          "done": "false"
+        }
+      }
+    },
+    {
+      "type": "done",
+      "message_id": "m1",
+      "conversation_id": "conv"
+    }
+  ],
+  "apps/todo/tasks": {
+    "items": [
+      {
+        "id": "1",
+        "created_at": "2026-12-14T03:00:00Z",
+        "title": "Buy milk",
+        "done": false,
+        "due_at": null
+      },
+      {
+        "id": "2",
+        "created_at": "2026-12-14T03:00:00Z",
+        "title": "Check the delivery schedule",
+        "done": false,
+        "due_at": null
+      },
+      {
+        "id": "3",
+        "created_at": "2026-12-14T03:00:00Z",
+        "title": "Confirm appointment",
+        "done": false,
+        "due_at": null
+      },
+      {
+        "id": "4",
+        "created_at": "2026-12-14T03:00:00Z",
+        "title": "Book train tickets",
+        "done": false,
+        "due_at": null
+      },
+      {
+        "id": "5",
+        "created_at": "2026-12-14T03:00:00Z",
+        "title": "Plan weekly meals",
+        "done": false,
+        "due_at": null
+      },
+      {
+        "id": "6",
+        "created_at": "2026-12-14T03:00:00Z",
+        "title": "Call the library",
+        "done": false,
+        "due_at": null
+      },
+      {
+        "id": "7",
+        "created_at": "2026-12-14T03:00:00Z",
+        "title": "Water plants",
+        "done": false,
+        "due_at": null
+      },
+      {
+        "id": "8",
+        "created_at": "2026-12-14T03:00:00Z",
+        "title": "Check the delivery schedule for next week and contact the supplier",
+        "done": false,
+        "due_at": null
+      },
+      {
+        "id": "9",
+        "created_at": "2026-12-14T03:00:00Z",
+        "title": "Order supplies",
+        "done": false,
+        "due_at": null
+      },
+      {
+        "id": "10",
+        "created_at": "2026-12-14T03:00:00Z",
+        "title": "Pay electricity bill",
+        "done": false,
+        "due_at": null
+      },
+      {
+        "id": "11",
+        "created_at": "2026-12-14T03:00:00Z",
+        "title": "Read a chapter",
+        "done": true,
+        "due_at": null
+      },
+      {
+        "id": "12",
+        "created_at": "2026-12-14T03:00:00Z",
+        "title": "Buy stamps",
+        "done": true,
+        "due_at": null
+      }
+    ],
+    "next_cursor": null
+  },
+  "apps/expenses/expenses": {
+    "month": "2026-12",
+    "current_month": "2026-12",
+    "start_day": 1,
+    "from_day": "2026-12-01",
+    "to_day": "2026-12-31",
+    "categories": [
+      {
+        "key": "food",
+        "name": "Food",
+        "emoji": "🍎",
+        "is_default": true
+      }
+    ],
+    "custom_categories": false,
+    "items": [
+      {
+        "id": "1",
+        "created_at": "2026-12-14T03:00:00Z",
+        "title": "Coffee",
+        "spent_on": "2026-12-14",
+        "category": "food",
+        "currency": "VND",
+        "amount": "42000",
+        "fund": null,
+        "fund_name": null
+      },
+      {
+        "id": "2",
+        "created_at": "2026-12-14T03:00:00Z",
+        "title": "Market 1",
+        "spent_on": "2026-12-14",
+        "category": "food",
+        "currency": "VND",
+        "amount": "42000",
+        "fund": null,
+        "fund_name": null
+      },
+      {
+        "id": "3",
+        "created_at": "2026-12-14T03:00:00Z",
+        "title": "Market 2",
+        "spent_on": "2026-12-14",
+        "category": "food",
+        "currency": "VND",
+        "amount": "42000",
+        "fund": null,
+        "fund_name": null
+      },
+      {
+        "id": "4",
+        "created_at": "2026-12-14T03:00:00Z",
+        "title": "Market 3",
+        "spent_on": "2026-12-14",
+        "category": "food",
+        "currency": "VND",
+        "amount": "42000",
+        "fund": null,
+        "fund_name": null
+      },
+      {
+        "id": "5",
+        "created_at": "2026-12-14T03:00:00Z",
+        "title": "Market 4",
+        "spent_on": "2026-12-14",
+        "category": "food",
+        "currency": "VND",
+        "amount": "42000",
+        "fund": null,
+        "fund_name": null
+      },
+      {
+        "id": "6",
+        "created_at": "2026-12-14T03:00:00Z",
+        "title": "Market 5",
+        "spent_on": "2026-12-14",
+        "category": "food",
+        "currency": "VND",
+        "amount": "42000",
+        "fund": null,
+        "fund_name": null
+      },
+      {
+        "id": "7",
+        "created_at": "2026-12-14T03:00:00Z",
+        "title": "Market 6",
+        "spent_on": "2026-12-14",
+        "category": "food",
+        "currency": "VND",
+        "amount": "42000",
+        "fund": null,
+        "fund_name": null
+      },
+      {
+        "id": "8",
+        "created_at": "2026-12-14T03:00:00Z",
+        "title": "Market 7",
+        "spent_on": "2026-12-14",
+        "category": "food",
+        "currency": "VND",
+        "amount": "42000",
+        "fund": null,
+        "fund_name": null
+      },
+      {
+        "id": "9",
+        "created_at": "2026-12-14T03:00:00Z",
+        "title": "Market 8",
+        "spent_on": "2026-12-14",
+        "category": "food",
+        "currency": "VND",
+        "amount": "42000",
+        "fund": null,
+        "fund_name": null
+      },
+      {
+        "id": "10",
+        "created_at": "2026-12-14T03:00:00Z",
+        "title": "Market 9",
+        "spent_on": "2026-12-14",
+        "category": "food",
+        "currency": "VND",
+        "amount": "42000",
+        "fund": null,
+        "fund_name": null
+      },
+      {
+        "id": "11",
+        "created_at": "2026-12-14T03:00:00Z",
+        "title": "Market 10",
+        "spent_on": "2026-12-14",
+        "category": "food",
+        "currency": "VND",
+        "amount": "42000",
+        "fund": null,
+        "fund_name": null
+      },
+      {
+        "id": "12",
+        "created_at": "2026-12-14T03:00:00Z",
+        "title": "Market 11",
+        "spent_on": "2026-12-14",
+        "category": "food",
+        "currency": "VND",
+        "amount": "1234105890",
+        "fund": null,
+        "fund_name": null
+      }
+    ],
+    "totals": [
+      {
+        "currency": "VND",
+        "total": "1234567890",
+        "by_category": [
+          {
+            "category": "food",
+            "total": "1234567890"
+          }
+        ]
+      }
+    ],
+    "previous_totals": [],
+    "budgets": [],
+    "funds": [],
+    "incomes": [
+      {
+        "id": "a",
+        "currency": "VND",
+        "received_on": "2026-12-14",
+        "title": "Salary",
+        "amount": "20000000"
+      }
+    ],
+    "figures": [
+      {
+        "currency": "VND",
+        "income": "20000000",
+        "spent": "1234567890",
+        "into_funds": "0",
+        "left": "-1214567890",
+        "fund_spent": "0"
+      }
+    ]
+  }
+}

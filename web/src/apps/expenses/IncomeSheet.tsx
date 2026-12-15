@@ -9,7 +9,7 @@ import { InsetTextField } from "@/platform/ui/InsetTextField";
 import { InlineError } from "@/platform/ui/ScreenContent";
 import { resolve, type UserMessage } from "@/platform/userMessage";
 import { CurrencySelect } from "./ExpenseEditorSheet";
-import { currencyOptions, groupAmount, incomeDraftValid, type IncomeDraft } from "./expensesLogic";
+import { amountValid, currencyOptions, groupAmount, incomeDraftValid, type IncomeDraft } from "./expensesLogic";
 
 /** The server's title bound (apps/expenses/service/models.py IncomeTitle): 1..120 characters. */
 const TITLE_MAX = 120;
@@ -50,6 +50,7 @@ export function IncomeSheet({ open, editing, draft, dirty, currencies, today, er
           <InsetTextField
             label={t("expenses_field_amount")}
             value={draft.amount}
+            error={draft.amount && !amountValid(draft.amount) ? t("superin_error_invalid_input") : undefined}
             onChange={(amount) => onDraft({ ...draft, amount })}
             shown={(amount) => groupAmount(amount, locale)}
             inputMode="decimal"

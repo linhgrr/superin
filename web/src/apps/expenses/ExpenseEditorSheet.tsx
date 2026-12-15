@@ -17,7 +17,7 @@ import { resolve, type UserMessage } from "@/platform/userMessage";
 import { addCategoryLabel, CATEGORY_NAME_MAX, EmojiField } from "./CategoriesSheet";
 import type { CategoryIn, CategoryOut, FundOption } from "./expensesApi";
 import {
-  currencyOptions, defaultIcon, draftValid, draftWithCurrency, fundsIn, GOAL_GLYPH, groupAmount, lookOf, OTHER_KEY,
+  amountValid, currencyOptions, defaultIcon, draftValid, draftWithCurrency, fundsIn, GOAL_GLYPH, groupAmount, lookOf, OTHER_KEY,
   type ExpenseDraft,
 } from "./expensesLogic";
 
@@ -103,6 +103,7 @@ export function ExpenseEditorSheet({
           <InsetTextField
             label={t("expenses_field_amount")}
             value={draft.amount}
+            error={draft.amount && !amountValid(draft.amount) ? t("superin_error_invalid_input") : undefined}
             onChange={(amount) => onDraft({ ...draft, amount })}
             shown={(amount) => groupAmount(amount, locale)}
             // KeyboardType.Decimal, ImeAction.Next (ExpenseEditor.kt): the decimal keypad, and Return moves on.

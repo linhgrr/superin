@@ -60,7 +60,7 @@ function ModalDialog({
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.96 }}
             transition={fast}
-            className="flex flex-col rounded-xl bg-elevated p-6"
+            className="flex max-h-[calc(100dvh-48px)] flex-col overflow-y-auto overscroll-contain rounded-xl bg-elevated p-6"
           >
             {children}
           </motion.div>

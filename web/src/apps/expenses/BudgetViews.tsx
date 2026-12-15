@@ -57,12 +57,12 @@ export function CategoryBarRow({ look, trailing, fraction, tone }: { look: Categ
   return (
     <div className="flex flex-col gap-1">
       <span className="sr-only">{`${look.label} ${trailing}`}</span>
-      <div aria-hidden className="flex items-center gap-2">
+      <div aria-hidden className="flex flex-wrap items-center gap-2">
         <span className="grid shrink-0 place-items-center text-tint">
           <CategoryGlyph look={look} />
         </span>
-        <span className="min-w-0 flex-1 truncate text-body-medium text-label">{look.label}</span>
-        <span className="shrink-0 text-label-large text-label">{trailing}</span>
+        <span className="min-w-0 flex-[1_1_5em] truncate text-body-medium text-label">{look.label}</span>
+        <span className="ms-auto max-w-full text-end text-label-large text-label">{trailing}</span>
       </div>
       <ProgressBar fraction={fraction} tone={tone} />
     </div>

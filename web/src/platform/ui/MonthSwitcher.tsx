@@ -10,7 +10,7 @@ const CHEVRON = "grid size-12 shrink-0 place-items-center text-label transition-
 /**
  * "‹ October 2026 ›" in a gray capsule (MonthSwitcher.kt), for a screen that reads one month at a
  * time. The caller owns the month and whether a later one exists; this draws it and forwards the
- * taps. The capsule is 36px tall; the chevrons keep their 48px targets.
+ * taps. The month can wrap without shrinking the 48px chevron targets.
  *
  * @param label shown in place of the month's name (a range of days); none keeps the name.
  * @param onLabelClick makes the label a button: a 32px pill with a trailing expand-more, inside a 48px target.
@@ -30,7 +30,7 @@ export function MonthSwitcher({ month, canGoNext, onPrevious, onNext, label, onL
   const tappable = onLabelClick != null;
   return (
     <div className="flex min-h-12 items-center">
-      <div className="flex h-9 w-full items-center paper-card rounded-md bg-card">
+      <div className="flex min-h-11 w-full items-center paper-card rounded-md bg-card">
         <button type="button" aria-label={t("superin_month_previous")} onClick={onPrevious} className={CHEVRON}>
           <Icon name="superin_ic_chevron_left" />
         </button>
@@ -41,11 +41,11 @@ export function MonthSwitcher({ month, canGoNext, onPrevious, onNext, label, onL
             {/* One month spoken, and only it is the heading. */}
             <FadeSwap
               key={`${shown}|${tappable}`}
-              presentProps={{ role: "heading" }}
+              presentProps={{ role: "heading", "aria-level": 2 }}
               className={`${tappable ? "min-w-0 max-w-full " : ""}text-center text-title-small text-label`}
             >
               {tappable ? (
-                // A 48px touch box overhanging the 36px capsule by 6px a side, around a 32px pill (MonthSwitcher.kt labelButton).
+                // Keep the label target as tall as the chevrons.
                 <button
                   type="button"
                   onClick={onLabelClick}

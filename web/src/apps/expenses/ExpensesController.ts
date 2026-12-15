@@ -1,4 +1,7 @@
 import { addMonths, deviceTimeZone, monthOf, ymdIn } from "@/platform/dates";
+import { ApiError, toUserMessage } from "@/platform/errors";
+import { isOnline, OFFLINE_WRITE } from "@/platform/online";
+import type { UserMessage } from "@/platform/userMessage";
 import { PluginController } from "@/platform/PluginController";
 import { refreshing } from "@/platform/screenState";
 import { canSnapshot, snapshotEpoch, writeSnapshot } from "@/platform/snapshots";
@@ -213,8 +216,39 @@ export class ExpensesController extends PluginController<ExpensesContent> {
     });
   }
 
-  restore(row: Expense): void {
-    this.mutate(async () => void (await this.api.restore(row.id, expenseToInput(row))));
+  /**
+   * Only a user action may repeat Undo. A failed response can follow a committed restore, so first
+   * check the expense's pay period, independent of the month now on screen. The server atomically
+   * claims the deleted ID once. Never fall back to creating a new expense.
+   */
+  restore(row: Expense, offerRetry?: (message: UserMessage, retry: () => void) => void): void {
+    const scope = this.signal;
+    const input = expenseToInput(row);
+    const attempt = (retry: boolean) => {
+      if (scope.aborted) return;
+      this.mutate(async (signal) => {
+        if (retry && (await this.alreadyRestored(row, signal) || signal.aborted)) return;
+        try {
+          await this.api.restore(row.id, input);
+        } catch (e) {
+          // Another request may have won between our check and POST. A missing marker alone
+          // does not prove success: expired markers also return expenses_not_found.
+          if (retry && !signal.aborted && e instanceof ApiError && e.code === "expenses_not_found"
+            && await this.alreadyRestored(row, signal)) return;
+          throw e;
+        }
+      }, undefined, offerRetry && ((message) => offerRetry(message, () => attempt(true))));
+    };
+    attempt(false);
+  }
+
+  private async alreadyRestored(row: Expense, signal: AbortSignal): Promise<boolean> {
+    const month = monthOf(row.spent_on);
+    const today = this.today();
+    let page = await this.api.month(month, today);
+    const period = this.stepOf(page, month, row.spent_on);
+    if (!signal.aborted && period !== month) page = await this.api.month(period, today);
+    return page.items.some((item) => item.id === row.id);
   }
 
   /** `onCreated` gets the stored row, so the editor's inline add can select it. */
@@ -412,13 +446,24 @@ export class ExpensesController extends PluginController<ExpensesContent> {
    * reloads nothing and runs no `onSuccess`; a disposed scope reloads nothing: the screen is gone.
    * Offline it is refused before the flag is taken (refusedOffline): a refused block never runs, so it could not release one.
    */
-  private mutate(call: (signal: AbortSignal) => Promise<void>, onSuccess?: () => void): void {
+  private mutate(
+    call: (signal: AbortSignal) => Promise<void>,
+    onSuccess?: () => void,
+    onTransientFailure?: (message: UserMessage) => void,
+  ): void {
     // A start-day PUT holds the slot too, waiting or in flight (setStartDay).
-    if (this.writing || this.settingStartDay || this.refusedOffline()) return;
+    if (this.writing || this.settingStartDay) return;
+    if (onTransientFailure && !isOnline()) return onTransientFailure(OFFLINE_WRITE);
+    if (this.refusedOffline()) return;
     this.writing = true;
     this.write = this.guarded(async (signal) => {
       try {
         await call(signal);
+      } catch (e) {
+        if (signal.aborted) return;
+        if (!onTransientFailure || !(e instanceof TypeError || (e instanceof ApiError && e.status >= 500))) throw e;
+        onTransientFailure(toUserMessage(e, EXPENSES_MESSAGES));
+        return;
       } finally {
         this.writing = false;
       }

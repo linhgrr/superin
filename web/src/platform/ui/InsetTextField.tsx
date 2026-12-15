@@ -15,7 +15,7 @@ import { Separator } from "./InsetGroup";
  *   `onChange` only ever hands back typed text.
  */
 export function InsetTextField({
-  label, value, onChange, multiline, minRows, maxLength, help, placeholder, inputMode, enterKeyHint, autoCapitalize, onEnter, separator,
+  label, value, onChange, multiline, minRows, maxLength, help, error, placeholder, inputMode, enterKeyHint, autoCapitalize, onEnter, separator,
   inputRef, shown,
 }: {
   label: string;
@@ -27,6 +27,7 @@ export function InsetTextField({
   minRows?: number;
   maxLength?: number;
   help?: string;
+  error?: string;
   inputMode?: "text" | "decimal";
   enterKeyHint?: "next" | "done";
   autoCapitalize?: "sentences" | "words" | "none";
@@ -46,7 +47,8 @@ export function InsetTextField({
     enterKeyHint,
     autoCapitalize,
     placeholder,
-    "aria-describedby": help ? helpId : undefined,
+    "aria-invalid": error ? true : undefined,
+    "aria-describedby": error || help ? helpId : undefined,
     className: "w-full resize-none bg-transparent text-body-large text-label outline-none placeholder:text-label2",
   };
   return (
@@ -74,7 +76,9 @@ export function InsetTextField({
           />
         )}
       </label>
-      {help && <p id={helpId} className="text-body-small text-label2">{help}</p>}
+      {error ? (
+        <p id={helpId} role="alert" className="text-body-small text-red">{error}</p>
+      ) : help && <p id={helpId} className="text-body-small text-label2">{help}</p>}
     </div>
   );
 }

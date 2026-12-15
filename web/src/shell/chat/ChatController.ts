@@ -58,6 +58,29 @@ type Turn = {
  * `cancelChildren`). `generation` is Kotlin's `conversationGeneration`, unchanged.
  */
 export class ChatController {
+  // Memory only. An outgoing panel can finish fading after the next conversation opens.
+  private visit = 0;
+  private draft = "";
+  private reading: { top: number; card?: string } | null = null;
+
+  resume() {
+    const visit = this.visit;
+    return {
+      visit, draft: this.draft, reading: this.reading,
+      remember: (draft: string, reading: typeof this.reading) => {
+        if (this.visit !== visit) return;
+        this.draft = draft;
+        this.reading = reading;
+      },
+    };
+  }
+
+  private resetVisit(): void {
+    this.visit++;
+    this.draft = "";
+    this.reading = null;
+  }
+
   private state: ChatUiState = INITIAL_CHAT_STATE;
   private listeners = new Set<() => void>();
   private scope = new AbortController();
@@ -466,6 +489,7 @@ export class ChatController {
   }
 
   private showConversation(id: string, messages: ChatMessage[], cursor: string | null, fromCopy: boolean): void {
+    if (this.conversationId !== id) this.resetVisit();
     this.conversationId = id;
     this.fromCopy = fromCopy;
     this.failedTurn = null;
@@ -518,6 +542,7 @@ export class ChatController {
   newConversation(): void {
     if (this.conversationId === null && this.state.messages.length === 0) return;
     this.generation++;
+    this.resetVisit();
     this.conversationId = null;
     this.fromCopy = false;
     this.failedTurn = null;
@@ -600,6 +625,7 @@ export class ChatController {
     this.scope.abort();
     this.scope = new AbortController();
     this.generation++;
+    this.resetVisit();
     this.conversationId = null;
     this.fromCopy = false;
     this.failedTurn = null;

@@ -155,6 +155,7 @@ export function TodoScreen({
         {(content) => (
           <PullToRefresh refreshing={refreshing} onRefresh={onRefresh} className="flex-1">
             <TodoList
+              online={online}
               content={content}
               highlightedTaskId={highlightedTaskId}
               now={now}
@@ -193,8 +194,9 @@ export function TodoScreen({
 }
 
 function TodoList({
-  content, highlightedTaskId, now, timeZone, filter, onFilter, onToggle, onDelete, onLoadMore, onEditDeadline, onClearDeadline,
+  online, content, highlightedTaskId, now, timeZone, filter, onFilter, onToggle, onDelete, onLoadMore, onEditDeadline, onClearDeadline,
 }: {
+  online: boolean;
   content: TodoContent;
   highlightedTaskId: string | null;
   now: number;
@@ -255,6 +257,7 @@ function TodoList({
                   return (
                     <motion.div key={task.id} {...itemMotion}>
                       <TodoTaskRow
+                        online={online}
                         task={task}
                         separator={i > 0}
                         highlighted={highlighted}
@@ -314,8 +317,9 @@ const TEXT_INDENT = 52;
 
 /** The deadline sits under its task on phones and next to the title on wider screens. */
 function TodoTaskRow({
-  task, separator, highlighted, scrollRef, now, timeZone, onToggle, onDelete, onEditDeadline, onClearDeadline,
+  online, task, separator, highlighted, scrollRef, now, timeZone, onToggle, onDelete, onEditDeadline, onClearDeadline,
 }: {
+  online: boolean;
   task: TodoTask;
   separator: boolean;
   highlighted: boolean;
@@ -334,7 +338,7 @@ function TodoTaskRow({
   return (
     <div
       ref={scrollRef}
-      className={`relative grid grid-cols-[3rem_1fr_auto] items-center px-1 transition-colors duration-200 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:py-1 ${
+      className={`relative grid grid-cols-[3rem_minmax(0,1fr)_auto] items-center px-1 transition-colors duration-200 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:py-1 ${
         highlighted ? "bg-tint-soft" : "bg-transparent"
       }`}
     >
@@ -347,6 +351,7 @@ function TodoTaskRow({
         role="checkbox"
         aria-checked={task.done}
         aria-label={task.title}
+        disabled={!online}
         onClick={onToggle}
         className="col-span-2 flex min-h-12 min-w-0 items-center rounded-xs text-start hover:bg-hairline sm:col-[1/2] sm:row-start-1"
       >
@@ -364,8 +369,9 @@ function TodoTaskRow({
       <button
         type="button"
         aria-label={t("todo_cd_delete", task.title)}
+        disabled={!online}
         onClick={onDelete}
-        className="col-start-3 row-start-1 grid size-12 place-items-center rounded-md text-label2 hover:bg-red-soft hover:text-red"
+        className="col-start-3 row-start-1 grid size-12 place-items-center rounded-md text-label2 enabled:hover:bg-red-soft enabled:hover:text-red disabled:opacity-50"
       >
         <Icon name="superin_ic_delete" />
       </button>
@@ -373,15 +379,16 @@ function TodoTaskRow({
       <div className="col-[2/4] -ms-3 flex items-center justify-between gap-2 sm:col-[2/3] sm:row-start-1 sm:ms-2">
         <button
           type="button"
+          disabled={!online}
           onClick={onEditDeadline}
-          className={`min-h-11 rounded-xs px-3 pb-2 text-start text-label-medium tracking-normal transition-colors hover:bg-hairline sm:pb-0 ${
+          className={`min-h-11 rounded-xs px-3 pb-2 text-start disabled:opacity-50 text-label-medium tracking-normal transition-colors hover:bg-hairline sm:pb-0 ${
             overdue ? "text-red" : dated ? "text-label" : "text-tint"
           }`}
         >
           {dated ? t("todo_due_at", formatDateTimeAbbrev(dueMs, now, locale, timeZone)) : t("todo_set_deadline")}
         </button>
         {task.due_at && (
-          <button type="button" onClick={onClearDeadline} className="min-h-11 shrink-0 rounded-xs px-3 pb-2 text-label-medium text-label2 hover:text-red sm:pb-0">
+          <button type="button" disabled={!online} onClick={onClearDeadline} className="min-h-11 shrink-0 rounded-xs px-3 pb-2 text-label-medium text-label2 hover:text-red sm:pb-0">
             {t("todo_clear_deadline")}
           </button>
         )}

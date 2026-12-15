@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { envelope, fakeHttp, flush, json, memSnapshots, setOnline } from "@/platform/fakeHttp";
 import { OFFLINE_WRITE } from "@/platform/online";
 import type { ScreenState } from "@/platform/screenState";
@@ -315,6 +315,124 @@ test("delete then restore puts the same row back under its id", async () => {
     expect(restores[0]).toContain(part);
   }
   expect(content(c).items.map((i) => i.id)).toEqual(["id1"]);
+});
+
+test("retry checks the expense's pay period, restores the deleted payload once and keeps the month on screen", async () => {
+  const deleted = { ...row("id1", "45000", "VND"), fund: "g1", fund_name: "Trip" };
+  const writes: string[] = [];
+  const { http, seen } = await fakeHttp(async (req) => {
+    if (req.method === "POST") {
+      writes.push(await req.text());
+      return writes.length === 1 ? envelope("internal_error", 500) : json(200, deleted);
+    }
+    const key = new URL(req.url).searchParams.get("month") ?? "2026-09";
+    return json(200, { ...page([]), ...period(key, "2026-09") });
+  });
+  const c = new ExpensesController(createExpensesApi(http), clock);
+  c.refresh();
+  await flush();
+  const offer = vi.fn();
+  c.restore(deleted, offer);
+  await flush();
+  expect(offer).toHaveBeenCalledWith({ key: "superin_error_server_down" }, expect.any(Function));
+  expect(data(c).error).toBeUndefined();
+  expect(writes).toHaveLength(1);
+  c.previousMonth();
+  await flush();
+  const retry = offer.mock.calls[0][1];
+  retry();
+  retry();
+  await flush();
+  expect(seen.slice(-4).map((r) => new URL(r.url).searchParams.get("month"))).toEqual(["2026-10", "2026-09", null, "2026-08"]);
+  expect(seen.filter((r) => r.method === "POST").map((r) => new URL(r.url).pathname))
+    .toEqual([EXPENSES + "/id1/restore", EXPENSES + "/id1/restore"]);
+  expect(writes).toHaveLength(2);
+  expect(writes[1]).toBe(writes[0]);
+  expect(JSON.parse(writes[1])).toEqual({
+    title: "Tid1", amount: "45000", currency: "VND", category: "food", spent_on: clock(), fund: "g1",
+  });
+  expect(content(c).month).toBe("2026-08");
+});
+
+test("a response lost after restore only needs a read, even if the restored row was edited elsewhere", async () => {
+  const deleted = row("id1", "10");
+  const edited = { ...deleted, amount: "20" };
+  let saved = false;
+  const { http, seen } = await fakeHttp((req) => {
+    if (req.method === "GET") return month(saved ? [edited] : []);
+    saved = true;
+    throw new TypeError("Failed to fetch");
+  });
+  const c = new ExpensesController(createExpensesApi(http), clock);
+  c.refresh();
+  await flush();
+  const offer = vi.fn();
+  c.restore(deleted, offer);
+  await flush();
+  offer.mock.calls[0][1]();
+  await flush();
+  expect(seen.filter((r) => r.method === "POST")).toHaveLength(1);
+  expect(content(c).items).toEqual([edited]);
+});
+
+test("a failed check and an offline retry offer another attempt without a blind write", async () => {
+  const deleted = row("id1", "10");
+  const { http, seen } = await fakeHttp(() => envelope("internal_error", 500));
+  const c = new ExpensesController(createExpensesApi(http), clock);
+  const offer = vi.fn();
+  c.restore(deleted, offer);
+  await flush();
+  offer.mock.calls[0][1]();
+  await flush();
+  expect(offer).toHaveBeenCalledTimes(2);
+  setOnline(false);
+  offer.mock.calls[1][1]();
+  expect(offer).toHaveBeenLastCalledWith(OFFLINE_WRITE, expect.any(Function));
+  setOnline(true);
+  c.dispose();
+  offer.mock.calls[2][1]();
+  await flush();
+  expect(seen.map((r) => r.method)).toEqual(["POST", "GET"]);
+});
+
+test("leaving during the retry check prevents a restore in the next session", async () => {
+  const held = Promise.withResolvers<void>();
+  const { http, seen } = await fakeHttp(async (req) => {
+    if (req.method === "POST") return envelope("internal_error", 500);
+    await held.promise;
+    return month([]);
+  });
+  const c = new ExpensesController(createExpensesApi(http), clock);
+  const offer = vi.fn();
+  c.restore(row("id1", "10"), offer);
+  await flush();
+  offer.mock.calls[0][1]();
+  await flush();
+  c.dispose();
+  held.resolve();
+  await flush();
+  expect(seen.map((r) => r.method)).toEqual(["POST", "GET"]);
+  expect(offer).toHaveBeenCalledTimes(1);
+});
+
+test.each([true, false])("a spent restore marker succeeds only if the row is present (%s)", async (wonRace) => {
+  const deleted = row("id1", "10");
+  let writes = 0;
+  const { http } = await fakeHttp((req) => {
+    if (req.method === "GET") return month(writes === 2 && wonRace ? [deleted] : []);
+    return ++writes === 1 ? envelope("internal_error", 500) : envelope("expenses_not_found", 404);
+  });
+  const c = new ExpensesController(createExpensesApi(http), clock);
+  c.refresh();
+  await flush();
+  const offer = vi.fn();
+  c.restore(deleted, offer);
+  await flush();
+  offer.mock.calls[0][1]();
+  await flush();
+  expect(content(c).items).toEqual(wonRace ? [deleted] : []);
+  expect(data(c).error).toEqual(wonRace ? undefined : { key: "expenses_not_found" });
+  expect(offer).toHaveBeenCalledTimes(1);
 });
 
 test("the month carries the user's categories and whether new ones are allowed", async () => {

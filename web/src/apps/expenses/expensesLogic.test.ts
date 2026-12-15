@@ -5,7 +5,7 @@ import { makeTranslator, type Locale } from "@/platform/strings";
 import type { AccountOut, CategoryOut, CurrencyBudget, Expense, GoalOut, IncomeOut, LoanOut, MonthFigures } from "./expensesApi";
 import { dayRowsOf, monthCardOf, type ExpensesContent } from "./ExpensesController";
 import {
-  accountBalanceChanged, accountDetailsChanged, accountDraftNew, accountDraftOf, accountDraftToBalance, accountDraftToEdit,
+  amountValid, accountBalanceChanged, accountDetailsChanged, accountDraftNew, accountDraftOf, accountDraftToBalance, accountDraftToEdit,
   accountDraftToInput, accountDraftValid, accountDraftWithDetailsOf, accountDraftWithKind, accountGlyph, ASSET_TYPES, assetAccounts,
   assetsTargetOf, countedAmount, DEBT_TYPES, debtAccounts, monthInSentence, netWorthCardOf, newAccountCurrency, parseBalance,
   signedMoney, sparkline, type AccountDraft,
@@ -33,6 +33,11 @@ const day = "2026-10-05";
 const ok: ExpenseDraft = { amount: "14.5", currency: "USD", title: "Lunch", category: "food", day };
 
 // ExpenseFormatTest.kt
+test("the inline amount error uses the positive decimal rule for both editors", () => {
+  for (const value of ["0", "0.00", "-1", "1.234", "12345678901"]) expect(amountValid(value)).toBe(false);
+  for (const value of ["45000", "0,01", " 12.5 "]) expect(amountValid(value)).toBe(true);
+});
+
 test("USD shows two decimals", () => {
   expect(formatMoney("14", "USD", "en-US")).toBe("$14.00");
   expect(formatMoney("326.5", "USD", "en-US")).toBe("$326.50");

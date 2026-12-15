@@ -55,6 +55,8 @@ export function ChatEmptyState({ installed, bundled, apps, pendingInstalls, give
           <h2 className="chat-title mt-2 text-label">{t("chat_empty_prompt")}</h2>
         </div>
       </div>
+      {/* Reserve the usual four prompt slots while the catalogue loads, without guessing the apps. */}
+      {installed === null && <div aria-hidden className="h-66 min-[480px]:h-34 sm:h-49" />}
       <AnimatePresence initial={false}>
         {installed !== null && cards.length > 0 && (
           // On phones, give longer prompts the full line next to their app icon.
@@ -67,8 +69,9 @@ export function ChatEmptyState({ installed, bundled, apps, pendingInstalls, give
                     key={`${card.appId}:${card.textKey}`}
                     {...rowMotion}
                     type="button"
+                    disabled={card.sendNow && !online}
                     onClick={() => onPrompt(text, card.sendNow)}
-                    className="prompt-card paper-card flex min-h-14 items-center gap-3 rounded-md bg-card px-3 py-2 text-start active:bg-hairline sm:min-h-20 sm:px-4 sm:py-3"
+                    className="prompt-card paper-card flex disabled:grayscale disabled:bg-gray-fill min-h-14 items-center gap-3 rounded-md bg-card px-3 py-2 text-start active:bg-hairline sm:min-h-20 sm:px-4 sm:py-3"
                   >
                     {card.appId === null ? (
                       <AgentAvatar thinking={false} size={28} label={null} />
@@ -80,6 +83,7 @@ export function ChatEmptyState({ installed, bundled, apps, pendingInstalls, give
                       />
                     )}
                     <span className="text-body-medium tracking-normal text-pretty text-label">{text}</span>
+                    {card.sendNow && <Icon name="superin_ic_send" size={18} label={t("cd_send")} className="ms-auto shrink-0 text-tint" />}
                   </motion.button>
                 );
               })}

@@ -38,6 +38,26 @@ const make = (api: ChatApi) => {
   return new ChatController(api, { now: () => 1000, delay: async () => {}, uuid: () => `k${++n}` });
 };
 
+test("returning to Chat restores the draft and reading position only within the same visit", async () => {
+  const c = make(fakeApi(() => events()));
+  c.loadConversation("first");
+  await flush();
+  const visit = c.resume();
+  visit.remember("first\nsecond", { top: 340, card: "result" });
+  expect(c.resume()).toMatchObject({ draft: "first\nsecond", reading: { top: 340, card: "result" } });
+  c.loadConversation("second");
+  await flush();
+  visit.remember("late", { top: 500 });
+  expect(c.resume()).toMatchObject({ draft: "", reading: null });
+  c.resume().remember("private", { top: 12 });
+  c.newConversation();
+  expect(c.resume()).toMatchObject({ draft: "", reading: null });
+  const last = c.resume();
+  c.signOut();
+  last.remember("old account", { top: 12 });
+  expect(c.resume()).toMatchObject({ draft: "", reading: null });
+});
+
 test("the user message appears immediately and the reply accumulates", async () => {
   const c = make(fakeApi(() => events({ type: "text", text: "a" } as ChatEvent, { type: "text", text: "b" } as ChatEvent, { type: "done" } as ChatEvent)));
   c.send("  hi ");

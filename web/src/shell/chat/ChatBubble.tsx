@@ -119,7 +119,7 @@ export function ChatBubble({
   /** Resolves true once the text is on the clipboard. */
   onCopy: (text: string) => Promise<boolean>;
   onReport: (messageId: string) => void;
-  onOpenCard: (route: string) => void;
+  onOpenCard: (route: string, key: string) => void;
   onInstall: (appId: string) => void;
   onDismissSuggestion: (appId: string) => void;
   /** The plan, or null while unknown: then no offer or upgrade card draws (shownSuggestions). */
@@ -199,10 +199,11 @@ export function ChatBubble({
         {message.cards.map((card, i) => {
           const route = routeForCard(card, entitledAppIds, BUNDLED_IDS);
           const Card = BUNDLED_BY_ID[card.app_id]?.ChatCard;
-          const onOpen = route === null ? null : () => onOpenCard(route);
+          const key = JSON.stringify([message.displayKey, card.id ?? i]);
+          const onOpen = route === null ? null : () => onOpenCard(route, key);
           const app = Card ? undefined : apps.find((a) => a.id === card.app_id);
           return (
-            <motion.div key={`card-${card.id ?? i}`} {...rowMotion} className="self-stretch">
+            <motion.div data-result={key} key={`card-${card.id ?? i}`} {...rowMotion} className="self-stretch">
               {Card ? (
                 <Card card={card} platform={platform} onOpen={onOpen} />
               ) : (

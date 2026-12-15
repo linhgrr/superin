@@ -241,7 +241,7 @@ function SignedIn({ services, settings }: { services: Services; settings: Settin
   return (
     <div className="workspace">
       <AnimatePresence mode="wait" initial={false}>
-        <motion.div
+        <motion.main
           key={key}
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
@@ -313,7 +313,7 @@ function SignedIn({ services, settings }: { services: Services; settings: Settin
               <Entry.Content platform={platform} params={screen.params} />
             </DetailChrome>
           ) : null /* an unbundled plugin is leaving for the Store */}
-        </motion.div>
+        </motion.main>
       </AnimatePresence>
       {/* Behind an iOS keyboard (data-keyboard, useVisualViewport) the bar would ride into the visible part. */}
       <div className="workspace-nav [[data-keyboard]_&]:hidden">
@@ -331,10 +331,10 @@ function SignedIn({ services, settings }: { services: Services; settings: Settin
       {/* Above the bar, not behind it: lifted by the bar's height, its gap and its bottom offset. With an
           iOS keyboard up the bar is hidden and the layout viewport does not shrink, so it sits 8px above
           the visible part's bottom edge instead (useVisualViewport's variables, as Chat sizes itself).
-          Under a plugin's accessory (data-accessory, PluginScaffold) it sits 56px higher, above the
+          Under a plugin's accessory (data-accessory, PluginScaffold) it sits one control higher, above the
           accessory, not over it; the both-at-once rule is the more specific, so it wins either order.
           While offline it also clears the offline note (`--offline-note`, OfflineNote). */}
-      <SnackbarHost className="app-accessory absolute bottom-[var(--dock)] [[data-keyboard]_&]:bottom-[calc(100%-var(--vv-top)-var(--vv-height)+8px)] [[data-accessory]_&]:bottom-[calc(var(--dock)+56px)] [[data-accessory][data-keyboard]_&]:bottom-[calc(100%-var(--vv-top)-var(--vv-height)+8px+56px)]" />
+      <SnackbarHost className="app-accessory absolute bottom-[var(--dock)] [[data-keyboard]_&]:bottom-[calc(100%-var(--vv-top)-var(--vv-height)+8px)] [[data-accessory]_&]:bottom-[calc(var(--dock)+var(--accessory-space,72px))] [[data-accessory][data-keyboard]_&]:bottom-[calc(100%-var(--vv-top)-var(--vv-height)+8px+var(--accessory-space,72px))]" />
     </div>
   );
 }
@@ -414,7 +414,10 @@ export default function Shell() {
           {state ? (
             <Gates boot={state} settings={settings} />
           ) : (
-            <div className="grid h-full place-items-center"><Mascot pose="avatar" size={72} /></div>
+            <div role="status" className="grid h-full place-items-center">
+              <span className="sr-only">{translator.t("superin_cd_loading")}</span>
+              <Mascot pose="avatar" size={72} />
+            </div>
           )}
         </div>
       </MotionConfig>

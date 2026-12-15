@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>J2 · J4 | A / B / C</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;font:16px/1.45 system-ui;background:#f2f4f7;color:#142132}
+button,input,textarea{font:inherit;padding:10px;border:1px solid #8493a9;border-radius:8px;background:white;color:inherit;min-height:44px;max-width:100%}button{cursor:pointer}nav,header,footer{display:flex;gap:8px;align-items:center;justify-content:center;padding:8px}header{background:white}a{padding:10px 16px}article,section{padding:16px}section{background:white;border-radius:12px}main{max-width:760px;margin:auto}textarea,label,article>button{display:block;width:100%}label{padding:9px;border-bottom:1px solid #dde3ea}input{vertical-align:middle}input[type=checkbox]{min-height:22px;width:22px;margin-right:12px}
+nav{background:#192d47;position:sticky;bottom:0}nav button{background:transparent;border:none;color:white}
+.primary,nav [aria-current]{background:#2758bb;color:white}strong{display:block}p{white-space:pre-line}
+dialog{width:min(100%,540px);border:none;border-radius:16px;margin:auto auto 0}dialog::backdrop{background:#14213277}
+[role=alert]{color:#a02a16}b{float:right;font-variant-numeric:tabular-nums}
+.B label{padding:6px}.C nav{border-radius:24px;margin:10px auto;width:fit-content}.C article>button{text-align:left;margin:8px 0;padding:18px}
+@media(min-width:960px){.A nav{position:fixed;left:0;top:0;width:200px;flex-direction:column;align-items:stretch}.A main{padding-left:50px}.B dialog{margin:auto 0 auto auto;height:100%}.C main{display:grid;grid-template-columns:1fr 1fr;max-width:1040px}}
+</style>
+<header><a href="#A">A</a><a href="#B">B</a><a href="#C">C</a></header>
+<div id="app"></div><dialog></dialog>
+<script>
+const tasks=["Buy milk","Check the delivery schedule","Confirm appointment","Book train tickets","Plan weekly meals","Call the library","Water plants","Check the delivery schedule for next week and contact the supplier","Order supplies","Pay electricity bill","Read a chapter","Buy stamps"], request='Buy milk\nand check the delivery schedule'
+let mode,view,sent,draft,price,checked,app=document.querySelector('#app'),dialog=document.querySelector('dialog')
+function start(){mode=location.hash.slice(1)||'A';document.body.className=mode;sent=false;draft='';price=42000;checked=new Set([10,11]);show('Chat')}
+function content(name){
+ if(name==='Todo')return '<article><h2>Todo · 12</h2><section>'+tasks.map((t,i)=>'<label><input type=checkbox onchange="this.checked?checked.add('+i+'):checked.delete('+i+')" '+(checked.has(i)?'checked':'')+'>'+t+'</label>').join('')+'</section></article>'
+ if(name==='Expenses')return '<article><h2>December 2026</h2><strong>Expenses · VND</strong><button onclick="edit()">Coffee <b>'+price.toLocaleString('en')+'</b></button><div id="edit"></div>'+tasks.slice(1).map((_,i)=>'<label>Market '+(i+1)+'<b>'+(i===10?'1,234,105,890':'42,000')+'</b></label>').join('')+'</article>'
+ return '<article><h2>Chat</h2>'+(sent?'<p id="message"></p><section>Added to Todo.<strong>Buy milk</strong><button onclick="openTodo()">Open</button></section>':'<h3>What can I help with?</h3><button onclick="prefill()">Buy milk</button>')+'<footer><textarea aria-label="Message" oninput="draft=this.value"></textarea><button class="primary" onclick="send()">Send</button></footer></article>'
+}
+function prefill(){draft=request;show('Chat');document.querySelector('textarea').focus()}
+function send(){if(!draft.trim())return;sent=draft;draft='';show('Chat')}
+function show(name){
+ dialog.close();dialog.replaceChildren();view=name
+ const nav='<nav>'+['Chat','Todo','Expenses'].map(n=>'<button '+(n===name?'aria-current="page"':'')+' onclick="show(this.innerText)">'+n+'</button>').join('')+'</nav>'
+ app.innerHTML=(mode==='B'?nav:'')+'<main>'+(mode==='C'&&name!=='Chat'?content('Chat'):'')+'<div>'+(name==='Chat'?'':'<button onclick="show(&quot;Chat&quot;)">← Chat</button>')+content(name)+'</div></main>'+(mode==='B'?'':nav)
+ if(document.querySelector('textarea'))document.querySelector('textarea').value=draft
+ if(document.querySelector('#message'))document.querySelector('#message').textContent=sent
+}
+function openTodo(){if(mode!=='B')return show('Todo');dialog.innerHTML='<button onclick="dialog.close()">← Chat</button>'+content('Todo');dialog.showModal()}
+function edit(){
+ const target=mode==='C'?document.querySelector('#edit'):dialog
+ target.innerHTML='<label>Coffee · VND <input inputmode="decimal" value="'+price+'" oninput="validate(this)"></label><p role="alert"></p><button onclick="show(view)">Cancel</button> <button id="save" class="primary" onclick="price=Number(this.parentNode.querySelector(&quot;input&quot;).value);show(view)">Save</button>'
+ if(target===dialog)dialog.showModal()
+}
+function validate(el){const ok=Number(el.value)>0;document.querySelector('#save').disabled=!ok;el.closest('label').nextElementSibling.textContent=ok?'':'Amount must be greater than 0'}
+window.onhashchange=start;start()
+</script></html>

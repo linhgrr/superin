@@ -6,7 +6,7 @@ import { Icon } from "@/platform/ui/Icon";
 
 /**
  * A pushed detail's frame (PluginDestinations.kt DetailChrome): "‹" (a paywall's "✕") top left and, on
- * a plugin, the Ask Superin action top right, floating over content that scrolls under them. Plugin
+ * a plugin, the Ask Superin action top right, above a separate scroll region. Plugin
  * routes, Activity and the paywall all go through it, so the three cannot drift.
  *
  * @param onBack at most once per visit: a second tap during the exit fade would pop the tab below too.
@@ -32,7 +32,7 @@ export function DetailChrome({
     onBack();
   };
   return (
-    <div className="relative h-full">
+    <div className="relative h-full pt-[calc(env(safe-area-inset-top)+64px)]">
       {/* First in DOM order, so VoiceOver reads the circles before the content they float over.
           The toolbar reserves 12px above the 44px targets and 8px below. */}
       <div className="pointer-events-none absolute inset-x-0 top-[calc(env(safe-area-inset-top)+12px)] z-10 flex justify-between px-4">
@@ -54,7 +54,7 @@ export function DetailChrome({
           its content (basis auto), not from 0 as flex-1 would. Otherwise an overflow-hidden child (an
           InsetGroup) shrinks and clips its rows, and ScreenContent's `min-h-0 flex-1` root stops at the
           screen's height while its rows overflow it. They still grow into spare height (an error state). */}
-      <div className="detail-scroll flex flex-col overflow-y-auto *:shrink-0 *:basis-auto pt-[calc(env(safe-area-inset-top)+64px)] pb-2">
+      <div className="detail-scroll flex flex-col overflow-y-auto *:shrink-0 *:basis-auto pb-2">
         {children}
       </div>
     </div>

@@ -71,9 +71,9 @@ function FigureLine({ label, value, over = false, emphasised = false, className 
 }) {
   const type = emphasised ? "text-title-medium" : "text-body-large";
   return (
-    <div role="group" aria-label={`${label}: ${value}`} className={`flex items-center gap-3 ${className}`}>
-      <span aria-hidden className={`flex-1 ${type} text-label`}>{label}</span>
-      <span aria-hidden className="relative grid">
+    <div role="group" aria-label={`${label}: ${value}`} className={`flex flex-wrap items-center gap-x-3 gap-y-1 ${className}`}>
+      <span aria-hidden className={`flex-[1_1_5em] ${type} text-label`}>{label}</span>
+      <span aria-hidden className="relative ms-auto grid max-w-full text-end">
         <AnimatePresence mode="popLayout" initial={false}>
           <FadeSwap key={value} className={`${type} ${over ? "text-red" : "text-label"}`}>
             {value}

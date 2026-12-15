@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import type { components } from "@/generated/api";
 import type { AppEntry, PlatformContext } from "@/platform/AppEntry";
@@ -37,6 +37,7 @@ type EntitlementOut = components["schemas"]["EntitlementOut"];
 const BOTTOM_SLOP = 48;
 
 export type ChatScreenProps = {
+  resume: ReturnType<ChatController["resume"]>;
   state: ChatUiState;
   /** Handed through to the chat cards. */
   platform: PlatformContext;
@@ -135,8 +136,11 @@ export function ChatRoute({
     }),
     [controller],
   );
+  const resume = controller.resume();
   return (
     <ChatScreen
+      key={resume.visit}
+      resume={resume}
       state={state}
       platform={platform}
       now={now}
@@ -161,17 +165,20 @@ export function ChatRoute({
  * own scroll, and the quota, error and notice rows over the composer, whose "+" opens the Apps sheet.
  */
 export function ChatScreen({
+  resume,
   state, platform, now, givenName, apps, pendingInstalls, installed, entitledAppIds, entitlement, online, onInstall, onUninstall, onBrowseStore, onUpgrade, onSend,
   onAnswer, onRetry, onOpenHistory, onCloseHistory, onOpenConversation, onDeleteConversation, onLoadMoreHistory, onNewConversation, onLoadOlder,
   onReport, onDismissSuggestion, onCopy, onOpenCard, onConsumePrefill, onFocusHandled, onClearNotice,
 }: ChatScreenProps) {
   const tr = useT();
   const { t } = tr;
-  const [draft, setDraft] = useState("");
+  const [initial] = useState(resume);
+  const [draft, setDraft] = useState(initial.draft);
+  const returnCard = useRef<string | undefined>(undefined);
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
-  const atBottom = useRef(true);
+  const atBottom = useRef(initial.reading === null);
   const shown = useRef<{ height: number; firstKey?: string; lastKey?: string }>({ height: 0 });
   const [sentinel, setSentinel] = useState<HTMLDivElement | null>(null);
   // The reply whose flag opened the report sheet; null while it is closed.
@@ -298,6 +305,30 @@ export function ChatScreen({
 
   // Whatever grows the transcript or shrinks its window (a streamed delta, the keyboard, the
   // composer's next line) keeps the end in view, but only for a reader who was already there.
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!el || !initial.reading) return;
+    const { top, card } = initial.reading;
+    el.scrollTop = top;
+    const result = card && Array.from(el.querySelectorAll<HTMLElement>("[data-result]"))
+      .find((node) => node.dataset.result === card);
+    if (result) {
+      const button = result.querySelector("button");
+      button?.focus({ preventScroll: true });
+      button?.scrollIntoView({ block: "nearest" });
+    }
+  }, [initial]);
+
+  // Read the last committed draft on exit, without saving on every keystroke.
+  const remember = useEffectEvent((el: HTMLDivElement | null) => {
+    const card = returnCard.current;
+    initial.remember(draft, el && (card || !atBottom.current) ? { top: el.scrollTop, card } : null);
+  });
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    return () => remember(el);
+  }, []);
+
   useEffect(() => {
     const el = scroller.current;
     const inner = content.current;
@@ -437,7 +468,10 @@ export function ChatScreen({
                         timeOf={timeOf}
                         onCopy={onCopy}
                         onReport={setReportId}
-                        onOpenCard={onOpenCard}
+                        onOpenCard={(route, key) => {
+                          returnCard.current = key;
+                          onOpenCard(route);
+                        }}
                         onInstall={onInstall}
                         onDismissSuggestion={onDismissSuggestion}
                         premiumActive={premiumActive}
@@ -472,7 +506,7 @@ export function ChatScreen({
           {/* Keyed by kind, not text: 10 left becoming 9 updates in place, while a row that comes, goes, or
               turns from low to out crossfades. Position only: the out card grows when its apps line arrives. */}
           {quota?.out === true && (
-            <motion.div key="quota-out" {...rowMotion} layout="position" className="flex items-start gap-3 rounded-lg bg-card p-4">
+            <motion.div key="quota-out" {...rowMotion} layout="position" className="flex max-h-[calc(var(--vv-height,100dvh)*0.4)] shrink-0 items-start gap-3 overflow-y-auto overscroll-contain rounded-lg bg-card p-4">
               <Mascot pose="oops" size={56} />
               <div className="flex min-w-0 flex-1 flex-col gap-2">
                 <p aria-live="polite" className="text-body-medium text-label">{quotaText}</p>
@@ -527,6 +561,11 @@ export function ChatScreen({
             </motion.div>
           )}
         </AnimatePresence>
+        {!online && (
+          <p role="status" className="hidden text-center text-label-medium text-label2 [[data-keyboard]_&]:block">
+            {t("superin_offline_write")}
+          </p>
+        )}
         <div className="composer flex items-end gap-2 rounded-lg p-2">
           <div className="shrink-0">
             <CircleButton label={t("cd_open_apps")} disabled={state.streaming || installed === null} onClick={() => setAppsOpen(true)}>
@@ -578,6 +617,8 @@ export function ChatScreen({
         bundled={BUNDLED_BY_ID}
         apps={apps}
         streaming={state.streaming}
+        online={online}
+        onOpenApp={(id) => onOpenCard(routeOf(id))}
         onPrompt={onPrompt}
         onBrowseStore={onBrowseStore}
         onClose={() => setAppsOpen(false)}

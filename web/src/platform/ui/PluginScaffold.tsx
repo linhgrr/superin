@@ -2,7 +2,10 @@
 import { useEffect, type ReactNode } from "react";
 import type { IconName } from "@/generated/icons";
 import { useOnline } from "../online";
+import { reserveHeight } from "./reserveHeight";
 import { Icon } from "./Icon";
+
+const measureAccessory = reserveHeight("--accessory-space");
 
 /**
  * A plugin screen's body with its bottom accessory (FloatingChrome.kt SuperinScaffold): the accessory
@@ -26,8 +29,12 @@ export function PluginScaffold({ accessory, children }: { accessory?: ReactNode;
     <>
       {children}
       {hasAccessory && (
-        <div className="app-accessory fixed bottom-[var(--dock)] z-10 [[data-keyboard]_&]:bottom-[calc(100%-var(--vv-top)-var(--vv-height)+8px)]">
-          {accessory}
+        <div className="app-accessory fixed bottom-0 z-10 pb-[var(--dock)] [[data-keyboard]_&]:bottom-[calc(100%-var(--vv-top)-var(--vv-height)+8px)] [[data-keyboard]_&]:pb-0">
+          {/* Keep a full target's clearance between a partially scrolled row and the fixed controls.
+              Measure only that gap and the controls. The tab bar already reserves its own space. */}
+          <div ref={measureAccessory} className="pt-6">
+            {accessory}
+          </div>
         </div>
       )}
     </>

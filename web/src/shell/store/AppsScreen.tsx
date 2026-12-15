@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useEffectEvent, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import type { Bundled } from "@/platform/AppEntry";
 import { accentOf, appIconOf, appNameOf } from "@/platform/appIdentity";
@@ -11,7 +11,6 @@ import { CircleButton } from "@/platform/ui/CircleButton";
 import { Icon } from "@/platform/ui/Icon";
 import { IllustratedState } from "@/platform/ui/IllustratedState";
 import { InsetGroup, InsetRow, Separator } from "@/platform/ui/InsetGroup";
-import { appPose, Mascot } from "@/platform/ui/Mascot";
 import { LargeTitle } from "@/platform/ui/LargeTitle";
 import { fast, itemMotion, rowMotion } from "@/platform/ui/motion";
 import { PullToRefresh } from "@/platform/ui/PullToRefresh";
@@ -417,7 +416,7 @@ function AddMoreTile({ compact, onClick }: { compact: boolean; onClick: () => vo
       type="button"
       onClick={onClick}
       className={`flex flex-1 items-center justify-center gap-2 border border-dashed border-outline text-tint transition-colors hover:bg-tint-soft active:bg-hairline ${
-        compact ? "min-h-12 rounded-md" : "min-h-37 flex-col rounded-lg p-4"
+        compact ? "min-h-12 rounded-md" : "min-h-32 flex-col rounded-lg p-4"
       }`}
     >
       <span aria-hidden className={compact ? "flex" : "grid size-10 place-items-center rounded-md bg-tint-soft"}>
@@ -444,33 +443,26 @@ function InstalledAppCard({ app, bundled, status, busy, onOpen, onUpgrade, onOpt
   onOptions: () => void;
 }) {
   const { t } = useT();
-  const nameId = useId();
   const isBundled = Object.hasOwn(bundled, app.id);
-  const pose = appPose(app.id);
   const tap = installedCardTap(app, isBundled);
   const name = appNameOf(app.id, bundled, app.name, t);
   return (
     <div
-      className={`app-tile paper-card relative flex min-h-37 flex-1 flex-col gap-1 rounded-lg bg-card p-3 transition-opacity sm:p-4 duration-200 ${busy ? "opacity-60" : ""}`}
+      className={`app-tile paper-card relative flex min-h-32 flex-1 flex-col gap-1 rounded-lg bg-card p-3 transition-opacity sm:p-4 duration-200 ${busy ? "opacity-60" : ""}`}
     >
       {/* Under the "…" circle, over the rest: the card's tap opens the app or the paywall, and says which.
           Disabled while busy, so it offers no click either. */}
       {tap && (
         <button
           type="button"
-          aria-label={t(tap === "open" ? "action_open" : "action_upgrade")}
-          aria-describedby={nameId}
+          aria-label={[t(tap === "open" ? "action_open" : "action_upgrade"), name].join(" ")}
           disabled={busy}
           onClick={tap === "open" ? onOpen : onUpgrade}
           className="absolute inset-0 rounded-lg transition-colors duration-200 active:bg-hairline"
         />
       )}
       <div className="flex items-start justify-between">
-        {pose ? (
-          <span className="pointer-events-none flex"><Mascot pose={pose} size={68} /></span>
-        ) : (
-          <AppTile icon={appIconOf(app.id, bundled, app.icon)} accent={accentOf(app.id, bundled)} size={48} />
-        )}
+        <AppTile icon={appIconOf(app.id, bundled, app.icon)} accent={accentOf(app.id, bundled)} size={44} />
         {/* The 32px menu in a 44px target: it opens the menu, never the app. */}
         <button
           type="button"
@@ -483,7 +475,7 @@ function InstalledAppCard({ app, bundled, status, busy, onOpen, onUpgrade, onOpt
           </span>
         </button>
       </div>
-      <span id={nameId} className="line-clamp-2 pt-1 text-title-medium text-label">{name}</span>
+      <span className="line-clamp-2 pt-1 text-title-medium text-label">{name}</span>
       {isBundled ? <AppStatusLine status={status} /> : <span className="text-body-small text-label2">{t("store_needs_update")}</span>}
     </div>
   );
